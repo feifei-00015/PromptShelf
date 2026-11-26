@@ -30,6 +30,7 @@ struct WorkbenchEditorView: View {
                     Text(source.tags).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14)
                 }
                 PlaceholderEditor(identity: .prompt(source.id), editable: false,
+                                  palette: model.placeholderPalette,
                                   text: .constant(source.body),
                                   styles: .constant(source.placeholderStyles),
                                   insertion: .constant(nil))
@@ -76,6 +77,7 @@ struct WorkbenchEditorView: View {
                 Spacer()
             }
             PlaceholderEditor(identity: .module(module.id),
+                              palette: model.placeholderPalette,
                               text: bodyBinding(module.id), styles: stylesBinding(module.id),
                               insertion: .constant(nil))
                 .frame(minHeight: 100)

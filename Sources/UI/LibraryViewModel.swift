@@ -76,9 +76,12 @@ final class LibraryViewModel: ObservableObject {
     @Published var placeholderStyles: [PlaceholderStyle] = []
     @Published var placeholderInsertion: PlaceholderInsertion?
     @Published var placeholderLabel = ""
-    @Published var placeholderColor = Color(red: 0.91, green: 0.64, blue: 0.23)
     @Published var showPlaceholderPopover = false
-    @Published var favoriteColors: [String]
+    @Published var placeholderPalette: [String] = PlaceholderPalette.defaults {
+        didSet { savePlaceholderPalette() }
+    }
+    @Published var placeholderActiveIndex = 1
+    @Published var placeholderEditingIndex: Int?
 
     // 版本树界面状态
     @Published var selectedFoldIDs: Set<Int> = []
@@ -131,7 +134,7 @@ final class LibraryViewModel: ObservableObject {
     private var metadataSaveTask: Task<Void, Never>?
     private var isLoadingPrompt = false
 
-    private static let favoriteColorsKey = "placeholderFavoriteColors"
+    private static let placeholderPaletteKey = "PromptShelf.placeholderPalette"
     private static let sidebarWidthKey = "PromptShelf.sidebarWidth"
     private static let historyWidthKey = "PromptShelf.historyWidth"
     private static let workbenchWidthKey = "PromptShelf.workbenchSourceWidth"
@@ -140,7 +143,7 @@ final class LibraryViewModel: ObservableObject {
 
     init(store: LibraryStore) {
         self.store = store
-        self.favoriteColors = Self.loadFavoriteColors()
+        self.placeholderPalette = Self.loadPlaceholderPalette()
         self.workbench = (try? store.loadWorkbench()) ?? WorkbenchState()
         self.expandedFolders = Set(store.folders.map(\.id))
         self.sidebarWidth = Self.savedWidth(Self.sidebarWidthKey, fallback: 200)
@@ -761,28 +764,57 @@ final class LibraryViewModel: ObservableObject {
 
     func insertPlaceholder() {
         let label = placeholderLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        placeholderInsertion = PlaceholderInsertion(label: label, color: colorHex(placeholderColor))
+        placeholderInsertion = PlaceholderInsertion(label: label,
+                                                    index: placeholderActiveIndex,
+                                                    color: paletteHex(at: placeholderActiveIndex))
         showPlaceholderPopover = false
     }
 
-    func rememberColor(_ color: Color) {
-        let hex = colorHex(color)
-        favoriteColors = Array(([hex] + favoriteColors.filter { $0 != hex }).prefix(5))
-        if let data = try? JSONEncoder().encode(favoriteColors) {
-            UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: Self.favoriteColorsKey)
+    // MARK: - 占位符调色板（全局）
+
+    func paletteHex(at index: Int) -> String {
+        guard index >= 1, index <= placeholderPalette.count else {
+            return placeholderPalette.first ?? PlaceholderPalette.defaults[0]
         }
+        return placeholderPalette[index - 1]
+    }
+
+    func selectPlaceholderColor(index: Int) {
+        guard index >= 1, index <= placeholderPalette.count else { return }
+        placeholderActiveIndex = index
+        placeholderEditingIndex = index
+    }
+
+    func setPlaceholderColor(index: Int, hex: String) {
+        guard index >= 0, index < placeholderPalette.count else { return }
+        placeholderPalette[index] = hex
+    }
+
+    func addPlaceholderColor() {
+        guard placeholderPalette.count < PlaceholderPalette.maximum else { return }
+        let hue = Double(placeholderPalette.count) / Double(PlaceholderPalette.maximum)
+        let color = NSColor(hue: hue, saturation: 0.55, brightness: 0.85, alpha: 1)
+        placeholderPalette.append(colorHex(Color(nsColor: color)))
+        placeholderActiveIndex = placeholderPalette.count
+        placeholderEditingIndex = placeholderPalette.count
+    }
+
+    private func savePlaceholderPalette() {
+        if let data = try? JSONEncoder().encode(placeholderPalette) {
+            UserDefaults.standard.set(data, forKey: Self.placeholderPaletteKey)
+        }
+    }
+
+    private static func loadPlaceholderPalette() -> [String] {
+        guard let data = UserDefaults.standard.data(forKey: placeholderPaletteKey),
+              let decoded = try? JSONDecoder().decode([String].self, from: data),
+              !decoded.isEmpty else { return PlaceholderPalette.defaults }
+        return Array(decoded.prefix(PlaceholderPalette.maximum))
     }
 
     private static func savedWidth(_ key: String, fallback: CGFloat) -> CGFloat {
         let value = UserDefaults.standard.double(forKey: key)
         return value > 0 ? CGFloat(value) : fallback
-    }
-
-    private static func loadFavoriteColors() -> [String] {
-        guard let json = UserDefaults.standard.string(forKey: favoriteColorsKey),
-              let decoded = try? JSONDecoder().decode([String].self, from: Data(json.utf8)),
-              !decoded.isEmpty else { return defaultColors }
-        return decoded
     }
 
     // MARK: - 工具

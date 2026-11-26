@@ -2,6 +2,8 @@ import AppKit
 import Combine
 import Foundation
 
+UserDefaults.standard.removeObject(forKey: "PromptShelf.placeholderPalette")
+
 func check(_ value: @autoclosure () -> Bool, _ message: String) {
     if !value() { fatalError("FAIL: " + message) }
     print("ok -", message)
@@ -173,5 +175,23 @@ model.author = "测试作者"
 model.saveMetadataNow()
 check(store.prompts.first(where: { $0.id == id })?.summary == "这是一段简介", "简介已保存")
 check(store.prompts.first(where: { $0.id == id })?.author == "测试作者", "作者已保存")
+
+check(model.placeholderPalette.count == 7, "占位符默认七色")
+model.selectPlaceholderColor(index: 1)
+check(model.placeholderActiveIndex == 1 && model.placeholderEditingIndex == 1, "选中颜色序号")
+model.setPlaceholderColor(index: 0, hex: "#123456")
+check(model.paletteHex(at: 1) == "#123456", "单色修改不影响其他颜色")
+check(model.paletteHex(at: 2) == PlaceholderPalette.defaults[1], "其他颜色保持默认")
+while model.placeholderPalette.count < 20 { model.addPlaceholderColor() }
+check(model.placeholderPalette.count == 20, "最多加到 20 色")
+model.addPlaceholderColor()
+check(model.placeholderPalette.count == 20, "超过 20 色不再添加")
+model.placeholderLabel = "网址"
+model.selectPlaceholderColor(index: 2)
+model.insertPlaceholder()
+check(model.placeholderInsertion?.label == "网址", "插入占位符使用当前名称")
+check(model.placeholderInsertion?.index == 2, "插入占位符携带颜色序号")
+check(model.placeholderInsertion?.color == model.paletteHex(at: 2), "插入占位符使用当前颜色")
+model.placeholderInsertion = nil
 
 print("View model tests passed")

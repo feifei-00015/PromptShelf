@@ -46,6 +46,18 @@ check(VersionRules.nextForkName(forkingAt: 2, existing: []) == "从 #2 分出 1"
 check(VersionRules.nextForkName(forkingAt: 2, existing: ["从 #2 分出 1", "从 #2 分出 2"]) == "从 #2 分出 3", "increment fork name")
 check(TagText.normalized(" 科研, ,写作 ,") == "科研, 写作", "tag normalization")
 
+// MARK: - 占位符语法
+
+let syntaxText = "访问【网页网址】与【Url（c1）】和【A(c12)】"
+let syntaxTokens = PlaceholderSyntax.tokens(in: syntaxText)
+check(syntaxTokens.count == 3, "识别三个占位符")
+check(syntaxTokens[0].colorIndex == nil && syntaxTokens[0].suffixRange == nil, "普通占位符没有颜色序号")
+check(syntaxTokens[1].colorIndex == 1 && syntaxTokens[1].suffixRange != nil, "全角 c1 后缀")
+check((syntaxText as NSString).substring(with: syntaxTokens[1].suffixRange!) == "（c1）", "后缀范围不包含 ]")
+check(syntaxTokens[2].colorIndex == 12, "半角 cN 后缀")
+check(PlaceholderSyntax.tokens(in: "【】").isEmpty, "空占位符不识别")
+check(PlaceholderPalette.defaults.count == 7, "默认七色")
+
 // MARK: - 持久化与用户操作
 
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PromptShelfTests-\(UUID())")

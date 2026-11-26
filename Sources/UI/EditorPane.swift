@@ -112,7 +112,8 @@ struct EditorPane: View {
             if model.authorEditorVisible { authorEditor }
 
             Divider()
-            PlaceholderEditor(identity: .prompt(prompt.id), text: $model.draftBody,
+            PlaceholderEditor(identity: .prompt(prompt.id), palette: model.placeholderPalette,
+                              text: $model.draftBody,
                               styles: $model.placeholderStyles, insertion: $model.placeholderInsertion)
         }
         .padding(18)
@@ -241,10 +242,10 @@ struct EditorPane: View {
                         model.placeholderLabel = ""
                         model.showPlaceholderPopover = true
                     } label: {
-                        Label("插入占位符", systemImage: "tag")
+                        Label("占位符设置", systemImage: "tag")
                     }
                     .popover(isPresented: $model.showPlaceholderPopover, arrowEdge: .top) {
-                        PlaceholderComposer(model: model)
+                        PlaceholderSettingsView(model: model)
                     }
                 }
                 Spacer()
@@ -258,7 +259,7 @@ struct EditorPane: View {
                 .disabled(model.removeVersionReason != nil)
                 .help(model.removeVersionReason ?? "移到灰色节点并回到上一版")
             }
-            .font(.caption).padding(12)
+            .font(.callout).padding(14)
         }
     }
 }
