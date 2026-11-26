@@ -55,6 +55,6 @@ struct HistoryPane: View {
                 )
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }

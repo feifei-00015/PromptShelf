@@ -30,7 +30,7 @@ struct ExplorerPane: View {
                     tagPanel.frame(height: tagHeight)
                 }
             }
-            .background(Color(nsColor: .controlBackgroundColor))
+            .background(Color(nsColor: .windowBackgroundColor))
         }
     }
 

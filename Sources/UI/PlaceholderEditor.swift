@@ -129,10 +129,10 @@ final class TokenTextView: NSTextView {
                     block.fill()
                     block.stroke()
                 } else {
-                    // 紧贴字形，只向左右各扩 1pt，避免颜色盖住相邻字符。
-                    let rect = NSRect(x: textRect.minX + textContainerOrigin.x - 1,
+                    // 严格贴合字形范围，不向左右或上下扩，避免影响相邻文字。
+                    let rect = NSRect(x: textRect.minX + textContainerOrigin.x,
                                       y: textRect.minY + textContainerOrigin.y,
-                                      width: textRect.width + 2,
+                                      width: textRect.width,
                                       height: textRect.height)
                     guard rect.intersects(dirtyRect) else { continue }
                     color.withAlphaComponent(0.28).setFill()

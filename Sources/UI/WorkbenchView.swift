@@ -134,7 +134,7 @@ struct WorkbenchPanel: View {
                 }.padding(10)
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func nextID(after id: UUID) -> UUID? {
