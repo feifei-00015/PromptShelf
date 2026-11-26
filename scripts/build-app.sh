@@ -15,8 +15,9 @@ if [[ -f "$STRAY" ]]; then
     FLAGS+=(-vfsoverlay build/vfs/overlay.yaml -Xcc -ivfsoverlay -Xcc build/vfs/overlay.yaml)
 fi
 
+SOURCES=("${(@f)$(find Sources -name '*.swift' | sort)}")
 mkdir -p "$APP/Contents/MacOS"
-xcrun swiftc "${FLAGS[@]}" -parse-as-library Sources/*.swift -o "$APP/Contents/MacOS/PromptShelf"
+xcrun swiftc "${FLAGS[@]}" -parse-as-library "${SOURCES[@]}" -o "$APP/Contents/MacOS/PromptShelf"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP" >/dev/null
 echo "$APP"

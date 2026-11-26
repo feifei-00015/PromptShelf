@@ -7,6 +7,12 @@ struct PlaceholderInsertion: Identifiable {
     let color: String
 }
 
+/// 编辑器的稳定身份。工作台模块使用 UUID，提示词使用数据库 ID，避免哈希值碰撞。
+enum EditorIdentity: Hashable {
+    case prompt(Int)
+    case module(UUID)
+}
+
 private extension NSAttributedString.Key {
     static let placeholderColor = NSAttributedString.Key("PromptShelfPlaceholderColor")
 }
@@ -69,7 +75,7 @@ private final class TokenTextView: NSTextView {
 }
 
 struct PlaceholderEditor: NSViewRepresentable {
-    let promptID: Int
+    let identity: EditorIdentity
     var editable = true
     @Binding var text: String
     @Binding var styles: [PlaceholderStyle]
@@ -77,7 +83,7 @@ struct PlaceholderEditor: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: PlaceholderEditor
-        var loadedPromptID: Int?
+        var loadedIdentity: EditorIdentity?
         var lastBoundText = ""
         var lastInsertionID: UUID?
 
@@ -119,11 +125,11 @@ struct PlaceholderEditor: NSViewRepresentable {
         guard let view = scroll.documentView as? TokenTextView else { return }
         context.coordinator.parent = self
         view.isEditable = editable
-        if context.coordinator.loadedPromptID != promptID ||
+        if context.coordinator.loadedIdentity != identity ||
             (context.coordinator.lastBoundText != text && view.string != text) {
             view.string = text
             view.applyStyles(styles)
-            context.coordinator.loadedPromptID = promptID
+            context.coordinator.loadedIdentity = identity
         }
         context.coordinator.lastBoundText = text
         if let insertion, context.coordinator.lastInsertionID != insertion.id {

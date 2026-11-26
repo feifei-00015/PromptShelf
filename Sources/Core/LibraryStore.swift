@@ -1,0 +1,302 @@
+import Foundation
+
+/// 应用操作层：把草稿保存、提交、分支切换、回退、折叠、垃圾桶等完整操作组织起来，
+/// 对外暴露界面需要的可观察数据。所有业务判断委托给 `VersionRules`，所有 SQL 委托给 `PromptRepository`。
+final class LibraryStore: ObservableObject {
+    @Published private(set) var folders: [Folder] = []
+    @Published private(set) var prompts: [Prompt] = []
+    @Published private(set) var revisions: [Revision] = []
+    @Published private(set) var branches: [PromptBranch] = []
+    @Published private(set) var foldGroups: [FoldGroup] = []
+
+    let repository: PromptRepository
+
+    init(databaseURL: URL? = nil) throws {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("PromptShelf", isDirectory: true)
+        let url = databaseURL ?? support.appendingPathComponent("prompts.sqlite")
+        let database = try Database(url: url)
+        try database.migrate()
+        repository = PromptRepository(database: database)
+        try reload()
+    }
+
+    /// 仅测试与调试使用：直接执行 SQL 或检查底层连接。
+    var database: Database { repository.database }
+
+    func reload() throws {
+        folders = try repository.folders()
+        prompts = try repository.prompts()
+    }
+
+    func loadRevisions(for promptID: Int?) throws {
+        guard let promptID else {
+            revisions = []; branches = []; foldGroups = []
+            return
+        }
+        revisions = try repository.revisions(promptID: promptID)
+        branches = try repository.branches(promptID: promptID)
+        foldGroups = try repository.foldGroups(promptID: promptID)
+    }
+
+    // MARK: - 文件夹
+
+    @discardableResult
+    func addFolder(name: String, parentID: Int?) throws -> Int {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw StoreError.invalidInput("文件夹名称不能为空") }
+        let id = try repository.insertFolder(name: name, parentID: parentID)
+        try reload()
+        return id
+    }
+
+    func renameFolder(_ id: Int, name: String) throws {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw StoreError.invalidInput("文件夹名称不能为空") }
+        try repository.renameFolder(id: id, name: name)
+        try reload()
+    }
+
+    func deleteFolder(_ id: Int) throws {
+        try repository.deleteFolder(id: id)
+        try reload()
+    }
+
+    // MARK: - 提示词与草稿
+
+    @discardableResult
+    func createDraftPrompt(folderID: Int?) throws -> Int {
+        let id = try repository.createPrompt(folderID: folderID)
+        try reload()
+        return id
+    }
+
+    func saveDraft(promptID: Int, title: String, body: String, tags: String,
+                   styles: [PlaceholderStyle] = []) throws {
+        guard prompts.contains(where: { $0.id == promptID }) else { throw StoreError.invalidInput("提示词不存在") }
+        try repository.updateDraft(promptID: promptID, title: title, body: body,
+                                   tags: TagText.normalized(tags), styles: styles, savedAt: Date())
+        try reload()
+    }
+
+    func movePrompt(_ promptID: Int, to folderID: Int?) throws {
+        try repository.movePrompt(id: promptID, folderID: folderID)
+        try reload()
+    }
+
+    func trashPrompt(_ id: Int) throws {
+        try repository.trashPrompt(id: id, at: Date())
+        try reload()
+    }
+
+    func restorePrompt(_ id: Int) throws {
+        try repository.restorePrompt(id: id)
+        try reload()
+    }
+
+    func deletePrompt(_ id: Int) throws {
+        guard prompts.contains(where: { $0.id == id && $0.deletedAt != nil }) else {
+            throw StoreError.invalidInput("只能永久删除垃圾桶中的提示词")
+        }
+        let wasLoaded = revisions.first?.promptID == id || branches.first?.promptID == id
+        try repository.deletePrompt(id: id)
+        if wasLoaded { try loadRevisions(for: nil) }
+        try reload()
+    }
+
+    // MARK: - 提交与分支
+
+    @discardableResult
+    func commit(promptID: Int, versionName: String, note: String) throws -> Int {
+        try commit(promptID: promptID, versionName: versionName, summary: note, details: "")
+    }
+
+    @discardableResult
+    func commit(promptID: Int, versionName: String, summary: String, details: String) throws -> Int {
+        guard let prompt = prompts.first(where: { $0.id == promptID }) else {
+            throw StoreError.invalidInput("提示词不存在")
+        }
+        let title = prompt.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { throw StoreError.invalidInput("提交前请填写标题") }
+        let name = versionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, try repository.revisionID(promptID: promptID, versionName: name) != nil {
+            throw StoreError.invalidInput("版本名已存在")
+        }
+        if let base = revisions.first(where: { $0.id == prompt.baseID }),
+           base.title == title && base.body == prompt.body && base.tags == prompt.tags &&
+           base.placeholderStyles == prompt.placeholderStyles {
+            throw StoreError.invalidInput("内容与工作起点相同，无需提交")
+        }
+
+        let newID = try repository.transaction {
+            var branchID = prompt.branchID
+            let tip = branches.first(where: { $0.id == branchID })?.tipID
+            if prompt.baseID != tip, let baseID = prompt.baseID {
+                let forkNumber = revisions.first { $0.id == baseID }?.number ?? 0
+                branchID = try repository.insertBranch(
+                    promptID: promptID,
+                    name: VersionRules.nextForkName(forkingAt: forkNumber, existing: Set(branches.map(\.name))),
+                    tipID: baseID, originID: baseID)
+            }
+            let revisionID = try repository.insertRevision(
+                promptID: promptID, number: try repository.nextNumber(promptID: promptID),
+                title: title, body: prompt.body, tags: prompt.tags, createdAt: Date(),
+                parentID: prompt.baseID, branchID: branchID, versionName: name,
+                summary: summary, details: details, styles: prompt.placeholderStyles)
+            if let branchID { try repository.updateBranchTip(branchID: branchID, tipID: revisionID) }
+            try repository.updateHeadAfterCommit(promptID: promptID, revisionID: revisionID, branchID: branchID)
+            return revisionID
+        }
+        try reload()
+        try loadRevisions(for: promptID)
+        return newID
+    }
+
+    @discardableResult
+    func newBranch(promptID: Int, from revisionID: Int, name: String) throws -> Int {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw StoreError.invalidInput("分支名称不能为空") }
+        guard revisions.contains(where: { $0.id == revisionID && !$0.archived }) else {
+            throw StoreError.invalidInput("只能从正常版本创建分支")
+        }
+        let branchID = try repository.transaction {
+            let branchID = try repository.insertBranch(promptID: promptID, name: clean, tipID: revisionID, originID: revisionID)
+            try repository.checkoutDraft(promptID: promptID, revisionID: revisionID, branchID: branchID, at: Date())
+            return branchID
+        }
+        try reload()
+        try loadRevisions(for: promptID)
+        return branchID
+    }
+
+    func renameBranch(_ id: Int, name: String, promptID: Int) throws {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw StoreError.invalidInput("分支名称不能为空") }
+        try repository.renameBranch(id: id, name: clean)
+        try loadRevisions(for: promptID)
+    }
+
+    func checkout(promptID: Int, revisionID: Int, branchID: Int? = nil) throws {
+        guard let revision = revisions.first(where: { $0.id == revisionID && !$0.archived }) else {
+            throw StoreError.invalidInput("版本不可用")
+        }
+        try repository.transaction {
+            try repository.checkoutDraft(promptID: promptID, revisionID: revisionID,
+                                         branchID: branchID ?? revision.branchID, at: Date())
+        }
+        try reload()
+        try loadRevisions(for: promptID)
+    }
+
+    func switchBranch(promptID: Int, branchID: Int) throws {
+        guard let branch = branches.first(where: { $0.id == branchID }), let tip = branch.tipID else {
+            throw StoreError.invalidInput("分支没有可用版本")
+        }
+        try checkout(promptID: promptID, revisionID: tip, branchID: branchID)
+    }
+
+    // MARK: - 折叠与灰色节点
+
+    func foldEligibility(promptID: Int, ids: [Int]) -> String? {
+        VersionRules.foldEligibility(in: graph(promptID: promptID), ids: ids)
+    }
+
+    func fold(promptID: Int, ids: [Int]) throws {
+        if let reason = foldEligibility(promptID: promptID, ids: ids) {
+            throw StoreError.invalidInput(reason)
+        }
+        let ordered = ids.compactMap { id in revisions.first { $0.id == id } }.sorted { $0.number < $1.number }
+        guard let branchID = ordered.first?.branchID else { throw StoreError.invalidInput("无法折叠所选版本") }
+        try repository.insertFoldGroup(promptID: promptID, branchID: branchID,
+                                       firstID: ordered.first!.id, lastID: ordered.last!.id, count: ids.count)
+        try loadRevisions(for: promptID)
+    }
+
+    func unfold(_ groupID: Int, promptID: Int) throws {
+        try repository.deleteFoldGroup(id: groupID)
+        try loadRevisions(for: promptID)
+    }
+
+    func archive(_ revisionID: Int, promptID: Int) throws {
+        if let reason = VersionRules.archiveEligibility(in: graph(promptID: promptID), revisionID: revisionID) {
+            throw StoreError.invalidInput(reason)
+        }
+        try repository.setArchived(revisionID: revisionID, archived: true)
+        try loadRevisions(for: promptID)
+    }
+
+    func unarchive(_ revisionID: Int, promptID: Int) throws {
+        guard let node = revisions.first(where: { $0.id == revisionID && $0.promptID == promptID && $0.archived }) else {
+            throw StoreError.invalidInput("灰色节点不存在")
+        }
+        var ancestorID = node.parentID
+        while let id = ancestorID, let ancestor = revisions.first(where: { $0.id == id }), ancestor.archived {
+            ancestorID = ancestor.parentID
+        }
+        let restoreTip = branches.contains { $0.id == node.branchID && $0.tipID == ancestorID }
+        try repository.transaction {
+            try repository.setArchived(revisionID: revisionID, archived: false)
+            if restoreTip, let branchID = node.branchID {
+                try repository.updateBranchTip(branchID: branchID, tipID: revisionID)
+            }
+        }
+        try loadRevisions(for: promptID)
+    }
+
+    func removeVersionEligibility(promptID: Int, revisionID: Int?) -> String? {
+        VersionRules.removeEligibility(in: graph(promptID: promptID), revisionID: revisionID)
+    }
+
+    func removeVersion(promptID: Int, revisionID: Int) throws {
+        if let reason = removeVersionEligibility(promptID: promptID, revisionID: revisionID) {
+            throw StoreError.invalidInput(reason)
+        }
+        guard let node = revisions.first(where: { $0.id == revisionID }) else {
+            throw StoreError.invalidInput("当前没有正式版本")
+        }
+        var parentID = node.parentID
+        while let id = parentID, let parent = revisions.first(where: { $0.id == id }), parent.archived {
+            parentID = parent.parentID
+        }
+        guard let parentID else { throw StoreError.invalidInput("找不到可恢复的上一版本") }
+        try repository.transaction {
+            try repository.setArchived(revisionID: revisionID, archived: true)
+            try repository.moveBranchTipIfNeeded(branchID: node.branchID, from: revisionID, to: parentID)
+            try repository.checkoutDraft(promptID: promptID, revisionID: parentID, branchID: node.branchID, at: Date())
+        }
+        try reload()
+        try loadRevisions(for: promptID)
+    }
+
+    // MARK: - 工作台
+
+    func loadWorkbench() throws -> WorkbenchState {
+        guard let json = try repository.workbenchJSON() else { return WorkbenchState() }
+        return try JSONDecoder().decode(WorkbenchState.self, from: Data(json.utf8))
+    }
+
+    func saveWorkbench(_ value: WorkbenchState) throws {
+        let data = try JSONEncoder().encode(value)
+        try repository.saveWorkbenchJSON(String(decoding: data, as: UTF8.self))
+    }
+
+    @discardableResult
+    func saveWorkbenchAsPrompt(_ value: WorkbenchState, title: String, tags: String, folderID: Int?) throws -> Int {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw StoreError.invalidInput("请填写标题") }
+        let combined = value.combined()
+        guard !combined.body.isEmpty else { throw StoreError.invalidInput("工作台没有可保存的内容") }
+        let id = try repository.createDraftPrompt(title: clean, body: combined.body, tags: tags,
+                                                  folderID: folderID, styles: combined.styles, savedAt: Date())
+        try reload()
+        return id
+    }
+
+    // MARK: - 内部
+
+    private func graph(promptID: Int) -> VersionGraph {
+        VersionGraph(promptID: promptID,
+                     baseID: prompts.first(where: { $0.id == promptID })?.baseID,
+                     revisions: revisions, branches: branches, foldGroups: foldGroups)
+    }
+}

@@ -1,0 +1,218 @@
+import Foundation
+
+/// 持久化层：只负责 SQL、行映射与事务单元，不含业务判断。
+final class PromptRepository {
+    let database: Database
+
+    init(database: Database) {
+        self.database = database
+    }
+
+    func transaction<T>(_ body: () throws -> T) throws -> T {
+        try database.transaction(body)
+    }
+
+    // MARK: - 读取
+
+    func folders() throws -> [Folder] {
+        try database.query("SELECT id, parent_id, name FROM folders ORDER BY name COLLATE NOCASE") { row in
+            Folder(id: row.int(0), parentID: row.optionalInt(1), name: row.text(2))
+        }
+    }
+
+    func prompts() throws -> [Prompt] {
+        try database.query("""
+            SELECT p.id, p.folder_id, COALESCE(p.draft_title, '未命名提示词'),
+                   COALESCE(p.draft_body, ''), COALESCE(p.draft_tags, ''),
+                   COALESCE(b.number, 0), COALESCE(p.draft_saved_at, 0), p.branch_id, p.base_revision_id,
+                   p.deleted_at, COALESCE(p.draft_placeholder_styles, '[]')
+            FROM prompts p LEFT JOIN revisions b ON b.id = p.base_revision_id
+            ORDER BY p.draft_saved_at DESC, p.id DESC
+            """) { row in
+            Prompt(id: row.int(0), folderID: row.optionalInt(1), title: row.text(2), body: row.text(3),
+                   tags: row.text(4), version: row.int(5), updatedAt: Date(timeIntervalSince1970: row.double(6)),
+                   branchID: row.optionalInt(7), baseID: row.optionalInt(8),
+                   deletedAt: row.optionalDouble(9).map(Date.init(timeIntervalSince1970:)),
+                   placeholderStyles: decodePlaceholderStyles(row.text(10)))
+        }
+    }
+
+    func revisions(promptID: Int) throws -> [Revision] {
+        try database.query("""
+            SELECT id, prompt_id, number, title, body, tags, created_at,
+                   parent_id, branch_id, COALESCE(version_name, ''), COALESCE(note, ''), COALESCE(archived, 0),
+                   COALESCE(summary, ''), COALESCE(details, ''), COALESCE(placeholder_styles, '[]')
+            FROM revisions WHERE prompt_id = ? ORDER BY number DESC
+            """, [String(promptID)]) { row in
+            Revision(id: row.int(0), promptID: row.int(1), number: row.int(2), title: row.text(3),
+                     body: row.text(4), tags: row.text(5), createdAt: Date(timeIntervalSince1970: row.double(6)),
+                     parentID: row.optionalInt(7), branchID: row.optionalInt(8), versionName: row.text(9),
+                     note: row.text(10), summary: row.text(12), details: row.text(13), archived: row.int(11) != 0,
+                     placeholderStyles: decodePlaceholderStyles(row.text(14)))
+        }
+    }
+
+    func branches(promptID: Int) throws -> [PromptBranch] {
+        try database.query("SELECT id, prompt_id, name, tip_id, origin_id FROM branches WHERE prompt_id = ? ORDER BY id",
+                           [String(promptID)]) { row in
+            PromptBranch(id: row.int(0), promptID: row.int(1), name: row.text(2), tipID: row.optionalInt(3), originID: row.optionalInt(4))
+        }
+    }
+
+    func foldGroups(promptID: Int) throws -> [FoldGroup] {
+        try database.query("SELECT id, prompt_id, branch_id, first_id, last_id, count FROM fold_groups WHERE prompt_id = ? ORDER BY id",
+                           [String(promptID)]) { row in
+            FoldGroup(id: row.int(0), promptID: row.int(1), branchID: row.int(2), firstID: row.int(3), lastID: row.int(4), count: row.int(5))
+        }
+    }
+
+    // MARK: - 文件夹
+
+    func insertFolder(name: String, parentID: Int?) throws -> Int {
+        try database.execute("INSERT INTO folders(parent_id, name) VALUES (?, ?)", [parentID.map(String.init), name])
+        return database.lastInsertID
+    }
+
+    func renameFolder(id: Int, name: String) throws {
+        try database.execute("UPDATE folders SET name = ? WHERE id = ?", [name, String(id)])
+    }
+
+    func deleteFolder(id: Int) throws {
+        try database.execute("DELETE FROM folders WHERE id = ?", [String(id)])
+    }
+
+    // MARK: - 提示词
+
+    /// 新建提示词，同时建立主线分支。返回提示词 ID。
+    func createPrompt(folderID: Int?) throws -> Int {
+        try database.transaction {
+            try database.execute("INSERT INTO prompts(folder_id) VALUES (?)", [folderID.map(String.init)])
+            let promptID = database.lastInsertID
+            let branchID = try insertBranch(promptID: promptID, name: "main", tipID: nil, originID: nil)
+            try database.execute("UPDATE prompts SET branch_id = ? WHERE id = ?", [String(branchID), String(promptID)])
+            return promptID
+        }
+    }
+
+    func updateDraft(promptID: Int, title: String, body: String, tags: String,
+                     styles: [PlaceholderStyle], savedAt: Date) throws {
+        try database.execute("""
+            UPDATE prompts SET draft_title = ?, draft_body = ?, draft_tags = ?, draft_placeholder_styles = ?, draft_saved_at = ?
+            WHERE id = ?
+            """, [title, body, tags, styles.jsonString, String(savedAt.timeIntervalSince1970), String(promptID)])
+    }
+
+    func movePrompt(id: Int, folderID: Int?) throws {
+        try database.execute("UPDATE prompts SET folder_id = ? WHERE id = ?", [folderID.map(String.init), String(id)])
+    }
+
+    func trashPrompt(id: Int, at date: Date) throws {
+        try database.execute("UPDATE prompts SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+                             [String(date.timeIntervalSince1970), String(id)])
+    }
+
+    func restorePrompt(id: Int) throws {
+        try database.execute("UPDATE prompts SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL", [String(id)])
+    }
+
+    func deletePrompt(id: Int) throws {
+        try database.execute("DELETE FROM prompts WHERE id = ?", [String(id)])
+    }
+
+    /// 把整段工作台拼装结果保存为一条新提示词草稿（不提交版本）。
+    func createDraftPrompt(title: String, body: String, tags: String, folderID: Int?,
+                           styles: [PlaceholderStyle], savedAt: Date) throws -> Int {
+        try database.transaction {
+            try database.execute("""
+                INSERT INTO prompts(folder_id, draft_title, draft_body, draft_tags, draft_saved_at, draft_placeholder_styles)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, [folderID.map(String.init), title, body, tags, String(savedAt.timeIntervalSince1970), styles.jsonString])
+            let promptID = database.lastInsertID
+            let branchID = try insertBranch(promptID: promptID, name: "main", tipID: nil, originID: nil)
+            try database.execute("UPDATE prompts SET branch_id = ? WHERE id = ?", [String(branchID), String(promptID)])
+            return promptID
+        }
+    }
+
+    // MARK: - 版本
+
+    func revisionID(promptID: Int, versionName: String) throws -> Int? {
+        try database.query("SELECT id FROM revisions WHERE prompt_id = ? AND version_name = ?",
+                           [String(promptID), versionName]) { $0.int(0) }.first
+    }
+
+    func nextNumber(promptID: Int) throws -> Int {
+        try database.query("SELECT next_number FROM prompts WHERE id = ?", [String(promptID)]) { $0.int(0) }.first ?? 1
+    }
+
+    func insertRevision(promptID: Int, number: Int, title: String, body: String, tags: String,
+                        createdAt: Date, parentID: Int?, branchID: Int?, versionName: String,
+                        summary: String, details: String, styles: [PlaceholderStyle]) throws -> Int {
+        try database.execute("""
+            INSERT INTO revisions(prompt_id, number, title, body, tags, created_at, parent_id, branch_id, version_name, note, summary, details, placeholder_styles)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [String(promptID), String(number), title, body, tags, String(createdAt.timeIntervalSince1970),
+                   parentID.map(String.init), branchID.map(String.init), versionName,
+                   summary, summary, details, styles.jsonString])
+        return database.lastInsertID
+    }
+
+    /// 提交后把工作起点、当前分支指向新版本，并推进版本号。
+    func updateHeadAfterCommit(promptID: Int, revisionID: Int, branchID: Int?) throws {
+        try database.execute("UPDATE prompts SET base_revision_id = ?, branch_id = ?, next_number = next_number + 1 WHERE id = ?",
+                             [String(revisionID), branchID.map(String.init), String(promptID)])
+    }
+
+    func insertBranch(promptID: Int, name: String, tipID: Int?, originID: Int?) throws -> Int {
+        try database.execute("INSERT INTO branches(prompt_id, name, tip_id, origin_id) VALUES (?, ?, ?, ?)",
+                             [String(promptID), name, tipID.map(String.init), originID.map(String.init)])
+        return database.lastInsertID
+    }
+
+    func updateBranchTip(branchID: Int, tipID: Int) throws {
+        try database.execute("UPDATE branches SET tip_id = ? WHERE id = ?", [String(tipID), String(branchID)])
+    }
+
+    func moveBranchTipIfNeeded(branchID: Int?, from revisionID: Int, to newTipID: Int) throws {
+        try database.execute("UPDATE branches SET tip_id = ? WHERE id = ? AND tip_id = ?",
+                             [String(newTipID), branchID.map(String.init), String(revisionID)])
+    }
+
+    func renameBranch(id: Int, name: String) throws {
+        try database.execute("UPDATE branches SET name = ? WHERE id = ?", [name, String(id)])
+    }
+
+    /// 把某个版本的内容写回草稿与工作起点。
+    func checkoutDraft(promptID: Int, revisionID: Int, branchID: Int?, at date: Date) throws {
+        try database.execute("""
+            UPDATE prompts SET base_revision_id = ?, branch_id = ?, draft_title = (SELECT title FROM revisions WHERE id = ?),
+            draft_body = (SELECT body FROM revisions WHERE id = ?), draft_tags = (SELECT tags FROM revisions WHERE id = ?),
+            draft_placeholder_styles = (SELECT placeholder_styles FROM revisions WHERE id = ?),
+            draft_saved_at = ? WHERE id = ?
+            """, [String(revisionID), branchID.map(String.init), String(revisionID), String(revisionID),
+                   String(revisionID), String(revisionID), String(date.timeIntervalSince1970), String(promptID)])
+    }
+
+    func setArchived(revisionID: Int, archived: Bool) throws {
+        try database.execute("UPDATE revisions SET archived = ? WHERE id = ?", [archived ? "1" : "0", String(revisionID)])
+    }
+
+    func insertFoldGroup(promptID: Int, branchID: Int, firstID: Int, lastID: Int, count: Int) throws {
+        try database.execute("INSERT INTO fold_groups(prompt_id, branch_id, first_id, last_id, count) VALUES (?, ?, ?, ?, ?)",
+                             [String(promptID), String(branchID), String(firstID), String(lastID), String(count)])
+    }
+
+    func deleteFoldGroup(id: Int) throws {
+        try database.execute("DELETE FROM fold_groups WHERE id = ?", [String(id)])
+    }
+
+    // MARK: - 工作台
+
+    func workbenchJSON() throws -> String? {
+        try database.query("SELECT data FROM workbench WHERE id = 1") { $0.text(0) }.first
+    }
+
+    func saveWorkbenchJSON(_ json: String) throws {
+        try database.execute("INSERT OR REPLACE INTO workbench(id, data) VALUES (1, ?)", [json])
+    }
+}

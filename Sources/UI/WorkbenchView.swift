@@ -1,26 +1,27 @@
 import SwiftUI
 
-private let workbenchColors = ["#5DADE2", "#66BB88", "#BF85D5", "#E8A23A", "#E87686"]
-
 struct WorkbenchEditorView: View {
-    @Binding var state: WorkbenchState
-    let source: Prompt?
-    @Binding var selectedID: UUID?
-    let copy: () -> Void
-    let saveAs: () -> Void
+    @ObservedObject var model: LibraryViewModel
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("来源提示词").font(.headline).padding(14)
                 Divider()
-                if let source, source.deletedAt == nil {
+                if let source = model.selectedPrompt, source.deletedAt == nil {
                     Text(source.title).font(.title3).padding(14)
-                    if !source.tags.isEmpty { Text(source.tags).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14) }
-                    PlaceholderEditor(promptID: source.id, editable: false, text: .constant(source.body),
-                                      styles: .constant(source.placeholderStyles), insertion: .constant(nil))
+                    if !source.tags.isEmpty {
+                        Text(source.tags).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14)
+                    }
+                    PlaceholderEditor(identity: .prompt(source.id), editable: false,
+                                      text: .constant(source.body),
+                                      styles: .constant(source.placeholderStyles),
+                                      insertion: .constant(nil))
                         .padding(14)
-                } else { ContentUnavailableView("选择来源提示词", systemImage: "doc.text").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                } else {
+                    ContentUnavailableView("选择来源提示词", systemImage: "doc.text")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
@@ -28,76 +29,83 @@ struct WorkbenchEditorView: View {
                 HStack {
                     Text("组合结果").font(.headline)
                     Spacer()
-                    Button("复制全部", action: copy).disabled(state.combined().body.isEmpty)
+                    Button("复制全部") { model.copy(model.workbench.combined().body) }
+                        .disabled(model.workbench.combined().body.isEmpty)
                         .keyboardShortcut("c", modifiers: [.command, .shift])
-                    Button("另存为新提示词", action: saveAs).disabled(state.combined().body.isEmpty)
+                    Button("另存为新提示词") { model.presentSaveWorkbench() }
+                        .disabled(model.workbench.combined().body.isEmpty)
                 }.padding(14)
                 Divider()
                 ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(spacing: 10) {
-                            ForEach(state.modules) { module in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Circle().fill(workbenchColor(module.color)).frame(width: 10, height: 10)
-                                        Text(module.name).font(.caption).foregroundStyle(.secondary)
-                                        Spacer()
-                                    }
-                                    PlaceholderEditor(promptID: module.id.hashValue,
-                                                      text: bodyBinding(module.id), styles: stylesBinding(module.id),
-                                                      insertion: .constant(nil))
-                                        .frame(minHeight: 100)
-                                }
-                                .padding(10)
-                                .background(workbenchColor(module.color).opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(selectedID == module.id ? workbenchColor(module.color) : .clear, lineWidth: 2))
-                                .id(module.id)
+                            ForEach(model.workbench.modules) { module in
+                                moduleEditor(module)
                             }
                         }.padding(12)
                     }
-                    .onChange(of: selectedID) { _, id in if let id { withAnimation { reader.scrollTo(id, anchor: .center) } } }
+                    .onChange(of: model.selectedWorkbenchID) { _, id in
+                        if let id { withAnimation { reader.scrollTo(id, anchor: .center) } }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
+    private func moduleEditor(_ module: WorkbenchModule) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Circle().fill(workbenchColor(module.color)).frame(width: 10, height: 10)
+                Text(module.name).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            PlaceholderEditor(identity: .module(module.id),
+                              text: bodyBinding(module.id), styles: stylesBinding(module.id),
+                              insertion: .constant(nil))
+                .frame(minHeight: 100)
+        }
+        .padding(10)
+        .background(workbenchColor(module.color).opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .stroke(model.selectedWorkbenchID == module.id ? workbenchColor(module.color) : .clear, lineWidth: 2))
+        .id(module.id)
+    }
+
     private func bodyBinding(_ id: UUID) -> Binding<String> {
-        Binding(get: { state.modules.first(where: { $0.id == id })?.body ?? "" },
-                set: { state.edit(id, body: $0, styles: state.modules.first(where: { $0.id == id })?.styles ?? []) })
+        Binding(get: { model.workbench.modules.first(where: { $0.id == id })?.body ?? "" },
+                set: { value in
+                    let styles = model.workbench.modules.first(where: { $0.id == id })?.styles ?? []
+                    model.workbench.edit(id, body: value, styles: styles)
+                })
     }
 
     private func stylesBinding(_ id: UUID) -> Binding<[PlaceholderStyle]> {
-        Binding(get: { state.modules.first(where: { $0.id == id })?.styles ?? [] },
-                set: { state.edit(id, body: state.modules.first(where: { $0.id == id })?.body ?? "", styles: $0) })
+        Binding(get: { model.workbench.modules.first(where: { $0.id == id })?.styles ?? [] },
+                set: { value in
+                    let body = model.workbench.modules.first(where: { $0.id == id })?.body ?? ""
+                    model.workbench.edit(id, body: body, styles: value)
+                })
     }
 }
 
-func workbenchColor(_ hex: String) -> Color {
-    let n = Int(hex.dropFirst(), radix: 16) ?? 0x5DADE2
-    return Color(red: Double((n >> 16) & 255) / 255, green: Double((n >> 8) & 255) / 255, blue: Double(n & 255) / 255)
-}
-
 struct WorkbenchPanel: View {
-    let state: WorkbenchState
-    @Binding var selectedID: UUID?
-    let prompts: [Prompt]
-    let change: (WorkbenchState) -> Void
-    let undo: () -> Void
-    let canUndo: Bool
-    let invalidDrop: (String) -> Void
+    @ObservedObject var model: LibraryViewModel
     @State private var target: String?
+
+    private var state: WorkbenchState { model.workbench }
+    private var fillablePrompts: [Prompt] { model.store.prompts.filter { $0.deletedAt == nil } }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text("工作台").font(.headline)
                 Spacer()
-                Button { var next = state; next.add(); change(next) } label: { Image(systemName: "plus") }
+                Button { var next = state; next.add(); model.changeWorkbench(next) } label: { Image(systemName: "plus") }
                     .help("新增空模块")
-                Button(action: undo) { Image(systemName: "arrow.uturn.backward") }
-                    .disabled(!canUndo).help("撤销结构操作")
-                Button { change(WorkbenchState()) } label: { Image(systemName: "trash") }
+                Button { model.undoWorkbench() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .disabled(model.workbenchUndo.isEmpty).help("撤销结构操作")
+                Button { model.changeWorkbench(WorkbenchState()) } label: { Image(systemName: "trash") }
                     .disabled(state.entries.isEmpty).help("清空工作台")
             }.buttonStyle(.plain).padding(12).frame(height: 54)
             Divider()
@@ -127,7 +135,7 @@ struct WorkbenchPanel: View {
                       let source = UUID(uuidString: String(payload.split(separator: ":").last ?? "")) else { return false }
                 var next = state
                 guard next.move(source, before: id) else { return false }
-                change(next)
+                model.changeWorkbench(next)
                 return true
             } isTargeted: { target = $0 ? "gap:\(id?.uuidString ?? "end")" : nil }
     }
@@ -139,8 +147,8 @@ struct WorkbenchPanel: View {
                     Image(systemName: "line.3.horizontal").draggable("entry:\(entry.id)")
                     Text("模块组").font(.caption)
                     Spacer()
-                    Button("解除分组") { var next = state; next.ungroup(entry.id); change(next) }
-                    Button(role: .destructive) { var next = state; next.deleteEntry(entry.id); change(next) } label: { Image(systemName: "trash") }
+                    Button("解除分组") { var next = state; next.ungroup(entry.id); model.changeWorkbench(next) }
+                    Button(role: .destructive) { var next = state; next.deleteEntry(entry.id); model.changeWorkbench(next) } label: { Image(systemName: "trash") }
                 }.font(.caption).buttonStyle(.plain)
             }
             ForEach(entry.modules) { module in moduleCard(module, entry: entry) }
@@ -158,7 +166,7 @@ struct WorkbenchPanel: View {
                 Circle().fill(workbenchColor(module.color)).frame(width: 11, height: 11)
                 Text(module.name).lineLimit(1)
                 Spacer()
-                Button(role: .destructive) { var next = state; next.delete(module.id); change(next) } label: { Image(systemName: "xmark") }
+                Button(role: .destructive) { var next = state; next.delete(module.id); model.changeWorkbench(next) } label: { Image(systemName: "xmark") }
                     .buttonStyle(.plain).help("删除模块")
             }.padding(9)
                 .background(target == "top:\(module.id)" ? Color.accentColor.opacity(0.35) : .clear)
@@ -175,26 +183,27 @@ struct WorkbenchPanel: View {
                     handleDrop(payloads.first, on: module.id, upper: false)
                 } isTargeted: { target = $0 ? "bottom:\(module.id)" : nil }
         }
-        .background(workbenchColor(module.color).opacity(selectedID == module.id ? 0.28 : 0.13), in: RoundedRectangle(cornerRadius: 6))
+        .background(workbenchColor(module.color).opacity(model.selectedWorkbenchID == module.id ? 0.28 : 0.13),
+                    in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
-        .onTapGesture { selectedID = module.id }
+        .onTapGesture { model.selectedWorkbenchID = module.id }
         .help(target == "top:\(module.id)" ? "放在前面并分组" : target == "bottom:\(module.id)" ? "放在后面并分组" : "拖入提示词或模块")
     }
 
     private func handleDrop(_ payload: String?, on id: UUID, upper: Bool) -> Bool {
         guard let payload else { return false }
         if payload.hasPrefix("prompt:"), let promptID = Int(payload.dropFirst(7)),
-           let prompt = prompts.first(where: { $0.id == promptID }) {
+           let prompt = fillablePrompts.first(where: { $0.id == promptID }) {
             var next = state
-            if next.fill(id, from: prompt) { change(next); return true }
-            invalidDrop("该模块已有内容，请先新增空模块")
+            if next.fill(id, from: prompt) { model.changeWorkbench(next); return true }
+            model.errorMessage = "该模块已有内容，请先新增空模块"
             return false
         }
         guard payload.hasPrefix("module:") || payload.hasPrefix("entry:"),
               let source = UUID(uuidString: String(payload.split(separator: ":").last ?? "")) else { return false }
         var next = state
         guard next.move(source, before: nil, groupWith: id, after: !upper) else { return false }
-        change(next)
+        model.changeWorkbench(next)
         return true
     }
 }

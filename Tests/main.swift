@@ -2,10 +2,56 @@ import Foundation
 import SQLite3
 
 func check(_ value: @autoclosure () -> Bool, _ message: String) { if !value() { fatalError(message) } }
+
+// MARK: - 纯规则：不触碰 SQLite，也不需要启动 SwiftUI
+
+func makeRevision(_ id: Int, _ number: Int, parent: Int?, branch: Int, archived: Bool = false) -> Revision {
+    Revision(id: id, promptID: 1, number: number, title: "t\(number)", body: "b\(number)", tags: "",
+             createdAt: Date(timeIntervalSince1970: Double(number)), parentID: parent, branchID: branch,
+             versionName: "", note: "", summary: "", details: "", archived: archived, placeholderStyles: [])
+}
+
+let mainBranch = PromptBranch(id: 1, promptID: 1, name: "main", tipID: 7, originID: nil)
+let sideBranch = PromptBranch(id: 2, promptID: 1, name: "side", tipID: 6, originID: 2)
+let graph = VersionGraph(
+    promptID: 1, baseID: 7,
+    revisions: [
+        makeRevision(1, 1, parent: nil, branch: 1),
+        makeRevision(2, 2, parent: 1, branch: 1),
+        makeRevision(3, 3, parent: 2, branch: 1),
+        makeRevision(4, 4, parent: 3, branch: 1),
+        makeRevision(5, 5, parent: 4, branch: 1),
+        makeRevision(6, 3, parent: 2, branch: 2),
+        makeRevision(7, 6, parent: 5, branch: 1)
+    ],
+    branches: [mainBranch, sideBranch], foldGroups: [])
+
+check(VersionRules.foldEligibility(in: graph, ids: []) == "至少框选两个连续版本", "fold needs two nodes")
+check(VersionRules.foldEligibility(in: graph, ids: [3, 4]) == nil, "contiguous fold allowed")
+check(VersionRules.foldEligibility(in: graph, ids: [3, 5]) == "所选版本必须连续", "gap rejected")
+check(VersionRules.foldEligibility(in: graph, ids: [2, 3]) == "起点、分叉点、分支末端和工作起点不能折叠", "fork point rejected")
+check(VersionRules.foldEligibility(in: graph, ids: [5, 7]) == "起点、分叉点、分支末端和工作起点不能折叠", "working base rejected")
+check(VersionRules.foldEligibility(in: graph, ids: [3, 3]) == "不能重复选择版本", "duplicate selection rejected")
+
+check(VersionRules.archiveEligibility(in: graph, revisionID: 3) == nil, "middle node archivable")
+check(VersionRules.archiveEligibility(in: graph, revisionID: 1) != nil, "root protected from archive")
+check(VersionRules.archiveEligibility(in: graph, revisionID: 2) != nil, "fork origin protected from archive")
+check(VersionRules.archiveEligibility(in: graph, revisionID: 7) != nil, "tip protected from archive")
+
+check(VersionRules.removeEligibility(in: graph, revisionID: 4) == nil, "middle node removable")
+check(VersionRules.removeEligibility(in: graph, revisionID: 1) == "首个版本不能移除", "root protected from removal")
+check(VersionRules.removeEligibility(in: graph, revisionID: 2) == "分叉点不能移除", "fork protected from removal")
+
+check(VersionRules.nextForkName(forkingAt: 2, existing: []) == "从 #2 分出 1", "first fork name")
+check(VersionRules.nextForkName(forkingAt: 2, existing: ["从 #2 分出 1", "从 #2 分出 2"]) == "从 #2 分出 3", "increment fork name")
+check(TagText.normalized(" 科研, ,写作 ,") == "科研, 写作", "tag normalization")
+
+// MARK: - 持久化与用户操作
+
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PromptShelfTests-\(UUID())")
 defer { try? FileManager.default.removeItem(at: dir) }
 let url = dir.appendingPathComponent("prompts.sqlite")
-let store = try PromptStore(databaseURL: url)
+let store = try LibraryStore(databaseURL: url)
 let id = try store.createDraftPrompt(folderID: nil)
 try store.loadRevisions(for: id)
 try store.saveDraft(promptID: id, title: "标题", body: "草稿 A", tags: "科研")
@@ -13,9 +59,14 @@ try store.saveDraft(promptID: id, title: "标题", body: "草稿 B", tags: "科�
 check(store.revisions.isEmpty, "draft saves must not create commits")
 let root = try store.commit(promptID: id, versionName: "v1", note: "初稿")
 check(store.revisions.first?.body == "草稿 B" && store.revisions.first?.note == "初稿", "commit snapshot and note")
+try store.saveDraft(promptID: id, title: "标题", body: "草稿 C", tags: "科研")
+do { _ = try store.commit(promptID: id, versionName: "v1", note: "重复"); fatalError("duplicate version name must fail") }
+catch StoreError.invalidInput { }
 try store.saveDraft(promptID: id, title: "标题", body: "第二稿", tags: "科研")
 let second = try store.commit(promptID: id, versionName: "v2", summary: "第二步", details: "1、调整结构\n2、增加限制")
 check(store.revisions.first?.summary == "第二步" && store.revisions.first?.details.contains("2、增加限制") == true, "brief and detailed notes")
+do { _ = try store.commit(promptID: id, versionName: "无改动", note: ""); fatalError("unchanged commit must fail") }
+catch StoreError.invalidInput { }
 try store.saveDraft(promptID: id, title: "标题", body: "第三稿", tags: "科研")
 let third = try store.commit(promptID: id, versionName: "v3", note: "第三步")
 check(store.revisions.first?.parentID == second && store.revisions.last?.id == root, "linear history")
@@ -30,6 +81,7 @@ check(store.prompts.first?.body == "第二稿" && store.revisions.contains { $0.
 try store.saveDraft(promptID: id, title: "标题", body: "回退后的路线", tags: "科研")
 let fork = try store.commit(promptID: id, versionName: "回退实验", note: "自动分支")
 check(store.branches.count == 12 && store.revisions.first(where: { $0.id == fork })?.parentID == second, "automatic fork")
+check(store.branches.first(where: { $0.tipID == fork })?.originID == second, "automatic fork names its origin")
 try store.checkout(promptID: id, revisionID: third)
 for n in 4...7 {
     try store.saveDraft(promptID: id, title: "标题", body: "主线 \(n)", tags: "科研")
@@ -48,7 +100,7 @@ try store.archive(main[3].id, promptID: id)
 check(store.revisions.first(where: { $0.id == main[3].id })?.archived == true, "gray node")
 try store.unarchive(main[3].id, promptID: id)
 do { try store.archive(root, promptID: id); fatalError("root must be protected") } catch StoreError.invalidInput { }
-let reopened = try PromptStore(databaseURL: url)
+let reopened = try LibraryStore(databaseURL: url)
 try reopened.loadRevisions(for: id)
 check(reopened.branches.count == 12 && reopened.prompts.first?.body == "主线 7", "persistence")
 check(reopened.revisions.first(where: { $0.id == second })?.details.contains("调整结构") == true, "detailed note persists")
@@ -76,19 +128,19 @@ let combined = board.combined()
 check(combined.body == "第三块\n\n你好【网址】\n\n😀第二块", "combined content")
 check(combined.styles.first?.location == 7, "placeholder UTF16 offset")
 try store.saveWorkbench(board)
-let savedBoard = try PromptStore(databaseURL: url).loadWorkbench()
+let savedBoard = try LibraryStore(databaseURL: url).loadWorkbench()
 check(savedBoard == board, "workbench survives reopen")
 let savedID = try store.saveWorkbenchAsPrompt(board, title: "组合", tags: "测试", folderID: nil)
 check(store.prompts.first(where: { $0.id == savedID })?.body == combined.body &&
       store.prompts.first(where: { $0.id == savedID })?.placeholderStyles == combined.styles &&
       store.prompts.first(where: { $0.id == savedID })?.version == 0, "save as independent draft")
 let promptCount = store.prompts.count
-try store.execute("CREATE TEMP TRIGGER fail_workbench_branch BEFORE INSERT ON branches WHEN NEW.name = 'main' BEGIN SELECT RAISE(FAIL, 'forced failure'); END")
+try store.database.execute("CREATE TEMP TRIGGER fail_workbench_branch BEFORE INSERT ON branches WHEN NEW.name = 'main' BEGIN SELECT RAISE(FAIL, 'forced failure'); END")
 do { _ = try store.saveWorkbenchAsPrompt(board, title: "失败草稿", tags: "", folderID: nil); fatalError("save should fail") }
 catch StoreError.sqlite { }
 try store.reload()
 check(store.prompts.count == promptCount, "save as rollback")
-try store.execute("DROP TRIGGER fail_workbench_branch")
+try store.database.execute("DROP TRIGGER fail_workbench_branch")
 
 let tokenID = try store.createDraftPrompt(folderID: nil)
 let token = "访问【网页网址】"
@@ -130,6 +182,8 @@ try store.deletePrompt(tokenID)
 check(!store.prompts.contains(where: { $0.id == tokenID }) && store.revisions.first?.promptID == id,
       "purge prompt without clearing another prompt's history")
 
+// MARK: - 旧库迁移
+
 let oldURL = dir.appendingPathComponent("old.sqlite")
 var old: OpaquePointer?
 check(sqlite3_open(oldURL.path, &old) == SQLITE_OK, "create old fixture")
@@ -142,7 +196,7 @@ INSERT INTO revisions(prompt_id,number,title,body,tags,created_at) VALUES (1,1,'
 """
 check(sqlite3_exec(old, sql, nil, nil, nil) == SQLITE_OK, "old fixture")
 sqlite3_close(old)
-let migrated = try PromptStore(databaseURL: oldURL)
+let migrated = try LibraryStore(databaseURL: oldURL)
 try migrated.loadRevisions(for: 1)
 check(migrated.revisions.count == 2 && migrated.revisions[0].parentID == migrated.revisions[1].id, "migration history")
 check(migrated.prompts.first?.body == "新内容" && migrated.branches.first?.name == "main", "migration draft and branch")

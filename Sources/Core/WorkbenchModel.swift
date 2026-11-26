@@ -1,5 +1,4 @@
 import Foundation
-import SQLite3
 
 struct WorkbenchModule: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -10,12 +9,15 @@ struct WorkbenchModule: Codable, Identifiable, Equatable {
     var sourceID: Int?
 }
 
+/// 工作台的一行。`grouped == true` 时表示这一行是「外框组」，组内模块仍可单独编辑。
 struct WorkbenchEntry: Codable, Identifiable, Equatable {
     var id = UUID()
     var grouped = false
     var modules: [WorkbenchModule]
 }
 
+/// 工作台的全部纯业务规则：新增、导入、编辑、移动、分组、拼接。
+/// 不依赖 SQLite 与 SwiftUI，可直接用输入输出测试。
 struct WorkbenchState: Codable, Equatable {
     var entries: [WorkbenchEntry] = []
 
@@ -64,7 +66,7 @@ struct WorkbenchState: Codable, Equatable {
         entries.replaceSubrange(index...index, with: singles)
     }
 
-    // A gap moves the dragged entry or member; a card joins the target's one-level group.
+    /// 缝隙处移动整行或单个模块；卡片处把模块并入目标所在的一层组。
     mutating func move(_ sourceID: UUID, before targetID: UUID?, groupWith memberID: UUID? = nil, after: Bool = false) -> Bool {
         guard sourceID != targetID && sourceID != memberID else { return false }
         var copy = self
@@ -95,6 +97,7 @@ struct WorkbenchState: Codable, Equatable {
         return true
     }
 
+    /// 按模块顺序拼接非空正文，并用 UTF-16 偏移平移占位符样式。
     func combined() -> (body: String, styles: [PlaceholderStyle]) {
         var result = ""
         var styles: [PlaceholderStyle] = []
@@ -110,34 +113,5 @@ struct WorkbenchState: Codable, Equatable {
     private mutating func normalize() {
         entries.removeAll { $0.modules.isEmpty }
         for i in entries.indices where entries[i].modules.count == 1 { entries[i].grouped = false }
-    }
-}
-
-extension PromptStore {
-    func loadWorkbench() throws -> WorkbenchState {
-        guard let data = try query("SELECT data FROM workbench WHERE id = 1", map: { $0.text(0) }).first else { return WorkbenchState() }
-        return try JSONDecoder().decode(WorkbenchState.self, from: Data(data.utf8))
-    }
-
-    func saveWorkbench(_ value: WorkbenchState) throws {
-        let data = try JSONEncoder().encode(value)
-        try execute("INSERT OR REPLACE INTO workbench(id, data) VALUES (1, ?)", [String(decoding: data, as: UTF8.self)])
-    }
-
-    @discardableResult func saveWorkbenchAsPrompt(_ value: WorkbenchState, title: String, tags: String, folderID: Int?) throws -> Int {
-        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { throw StoreError.invalidInput("请填写标题") }
-        let combined = value.combined()
-        guard !combined.body.isEmpty else { throw StoreError.invalidInput("工作台没有可保存的内容") }
-        var id = 0
-        try transaction {
-            try execute("INSERT INTO prompts(folder_id, draft_title, draft_body, draft_tags, draft_saved_at, draft_placeholder_styles) VALUES (?, ?, ?, ?, ?, ?)",
-                        [folderID.map(String.init), clean, combined.body, tags, String(Date().timeIntervalSince1970), encodeStyles(combined.styles)])
-            id = Int(sqlite3_last_insert_rowid(db))
-            try execute("INSERT INTO branches(prompt_id, name) VALUES (?, 'main')", [String(id)])
-            try execute("UPDATE prompts SET branch_id = ? WHERE id = ?", [String(Int(sqlite3_last_insert_rowid(db))), String(id)])
-        }
-        try reload()
-        return id
     }
 }

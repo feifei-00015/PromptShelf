@@ -215,7 +215,7 @@ struct VersionGraphView: View {
                         Circle().stroke(Color.white.opacity(0.9), lineWidth: 3).frame(width: 26, height: 26)
                     }
                     Circle().fill(circleColor).frame(width: selected ? 23 : item.group == nil ? 14 : 18,
-                                                      height: selected ? 23 : item.group == nil ? 14 : 18)
+                                                     height: selected ? 23 : item.group == nil ? 14 : 18)
                     if item.group != nil { Image(systemName: "square.stack.3d.up.fill").font(.system(size: 8)).foregroundStyle(.white) }
                 }
                 .frame(width: hitWidth, height: hitWidth)
