@@ -4,7 +4,6 @@ import SwiftUI
 struct ExplorerPane: View {
     @ObservedObject var model: LibraryViewModel
     @State private var trashExpanded = false
-    @State private var rootDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,6 +14,12 @@ struct ExplorerPane: View {
                 VerticalResizeHandle(height: $model.tagPanelHeight, range: 90...400)
                 tagPanel
             }
+            if trashExpanded {
+                Divider()
+                trashList
+            }
+            Divider()
+            trashRow
         }
         .background(Color(nsColor: .controlBackgroundColor))
     }
@@ -74,10 +79,6 @@ struct ExplorerPane: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 1) {
                 tree
-                if !model.isFiltering {
-                    Divider().padding(.vertical, 6)
-                    trashRow
-                }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 6)
@@ -89,15 +90,7 @@ struct ExplorerPane: View {
                 .contentShape(Rectangle())
                 .dropDestination(for: String.self) { payloads, _ in
                     model.dropExplorerPayload(payloads, into: nil)
-                } isTargeted: { rootDropTargeted = $0 }
-        }
-        .overlay {
-            if rootDropTargeted {
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.accentColor, lineWidth: 1.5)
-                    .padding(3)
-                    .allowsHitTesting(false)
-            }
+                }
         }
         .contextMenu {
             Button("新建文件夹…") {
@@ -131,37 +124,45 @@ struct ExplorerPane: View {
 
     // MARK: - 垃圾桶（作为树里的文件夹）
 
+    /// 固定在左栏最底部的垃圾桶。展开时列表向上生长。
     private var trashRow: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Button { trashExpanded.toggle() } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: trashExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 10)
-                        .opacity(model.trashedPrompts.isEmpty ? 0 : 1)
-                    Image(systemName: "trash").font(.caption).foregroundStyle(.secondary)
-                    Text("垃圾桶").font(.callout)
-                    Spacer()
-                    Text("\(model.trashedPrompts.count)").font(.caption2).foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, 6)
-                .frame(height: 24)
-                .contentShape(Rectangle())
+        Button { trashExpanded.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: trashExpanded ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 10)
+                    .opacity(model.trashedPrompts.isEmpty ? 0 : 1)
+                Image(systemName: "trash").font(.caption).foregroundStyle(.secondary)
+                Text("垃圾桶").font(.callout)
+                Spacer()
+                Text("\(model.trashedPrompts.count)").font(.caption2).foregroundStyle(.tertiary)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
-            if trashExpanded {
-                if model.trashedPrompts.isEmpty {
-                    Text("垃圾桶为空")
-                        .font(.caption2).foregroundStyle(.tertiary)
-                        .padding(.leading, 28).padding(.vertical, 4)
-                } else {
+    @ViewBuilder
+    private var trashList: some View {
+        if model.trashedPrompts.isEmpty {
+            Text("垃圾桶为空")
+                .font(.caption2).foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(model.trashedPrompts) { prompt in
                         ExplorerPromptRow(model: model, prompt: prompt, depth: 1, trashed: true)
                     }
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 6)
             }
+            .frame(height: min(CGFloat(model.trashedPrompts.count) * 25 + 12, 180))
         }
     }
 
@@ -207,12 +208,8 @@ struct ExplorerFolderRow: View {
     @ObservedObject var model: LibraryViewModel
     let folder: Folder
     let depth: Int
-    @State private var hovering = false
-    @State private var dropTargeted = false
 
     private var isExpanded: Bool { model.isFiltering || model.expandedFolders.contains(folder.id) }
-    private var isSelected: Bool { model.promptID == nil && model.folderID == folder.id }
-    private var hasChildren: Bool { model.hasChildren(folder) }
 
     private var visibleChildren: [Folder] {
         let children = model.childFolders(of: folder.id)
@@ -221,7 +218,7 @@ struct ExplorerFolderRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            row
+            ExplorerFolderRowChrome(model: model, folder: folder, depth: depth)
             if isExpanded {
                 ForEach(visibleChildren) { child in
                     ExplorerFolderRow(model: model, folder: child, depth: depth + 1)
@@ -232,8 +229,21 @@ struct ExplorerFolderRow: View {
             }
         }
     }
+}
 
-    private var row: some View {
+/// 行的悬停与放置状态只影响这一行，拖动时不会重绘整个子树。
+private struct ExplorerFolderRowChrome: View {
+    @ObservedObject var model: LibraryViewModel
+    let folder: Folder
+    let depth: Int
+    @State private var hovering = false
+    @State private var dropTargeted = false
+
+    private var isExpanded: Bool { model.isFiltering || model.expandedFolders.contains(folder.id) }
+    private var isSelected: Bool { model.promptID == nil && model.folderID == folder.id }
+    private var hasChildren: Bool { model.hasChildren(folder) }
+
+    var body: some View {
         HStack(spacing: 5) {
             Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                 .font(.system(size: 9, weight: .semibold))
@@ -262,7 +272,9 @@ struct ExplorerFolderRow: View {
         .contentShape(Rectangle())
         .onTapGesture { model.selectFolder(folder.id) }
         .onHover { hovering = $0 }
-        .draggable("folder:\(folder.id)")
+        .draggable("folder:\(folder.id)") {
+            ExplorerDragPreview(systemImage: "folder", title: folder.name)
+        }
         .dropDestination(for: String.self) { payloads, _ in
             model.dropExplorerPayload(payloads, into: folder.id)
         } isTargeted: { dropTargeted = $0 }
@@ -313,7 +325,7 @@ struct ExplorerPromptRow: View {
         .contentShape(Rectangle())
         .onTapGesture { model.choosePrompt(prompt.id) }
         .onHover { hovering = $0 }
-        .modifier(ExplorerPromptDrag(promptID: prompt.id, enabled: !trashed))
+        .modifier(ExplorerPromptDrag(prompt: prompt, enabled: !trashed))
         .dropDestination(for: String.self) { payloads, _ in
             guard !trashed else { return false }
             return model.dropExplorerPayload(payloads, into: prompt.folderID)
@@ -334,17 +346,39 @@ struct ExplorerPromptRow: View {
     }
 }
 
-/// 只在非垃圾桶条目上启用拖动。
+/// 只在非垃圾桶条目上启用拖动，并使用统一的圆角预览。
 private struct ExplorerPromptDrag: ViewModifier {
-    let promptID: Int
+    let prompt: Prompt
     let enabled: Bool
 
     func body(content: Content) -> some View {
         if enabled {
-            content.draggable("prompt:\(promptID)")
+            content.draggable("prompt:\(prompt.id)") {
+                ExplorerDragPreview(systemImage: "doc.text", title: prompt.title)
+            }
         } else {
             content
         }
+    }
+}
+
+/// 拖动时跟随光标的圆角矩形预览。
+struct ExplorerDragPreview: View {
+    let systemImage: String
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage).font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            Text(title).font(.callout).lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(maxWidth: 220, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(0.15), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2)
     }
 }
 
