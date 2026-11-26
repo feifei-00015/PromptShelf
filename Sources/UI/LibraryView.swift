@@ -68,7 +68,7 @@ struct LibraryView: View {
         } message: { Text("此操作无法恢复。") }
         .confirmationDialog("删除文件夹？", isPresented: $model.confirmDeleteFolder) {
             Button("删除文件夹", role: .destructive) { model.deleteSelectedFolder() }
-        } message: { Text("其中的提示词和子文件夹会移到「全部提示词」下，不会删除。") }
+        } message: { Text("其中的提示词和子文件夹会移到根目录（未分类），不会删除。") }
         .confirmationDialog("草稿尚未正式提交", isPresented: $model.showRouteChoice) {
             Button("提交后切换") {
                 model.commitThenRoute = true

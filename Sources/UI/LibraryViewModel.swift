@@ -81,9 +81,15 @@ final class LibraryViewModel: ObservableObject {
     // 布局
     @Published var libraryVisible = true
     @Published var historyVisible = true
-    @Published var sidebarWidth: CGFloat = 200
-    @Published var historyWidth: CGFloat = 260
-    @Published var workbenchSourceWidth: CGFloat = 420
+    @Published var sidebarWidth: CGFloat = 200 {
+        didSet { UserDefaults.standard.set(Double(sidebarWidth), forKey: Self.sidebarWidthKey) }
+    }
+    @Published var historyWidth: CGFloat = 260 {
+        didSet { UserDefaults.standard.set(Double(historyWidth), forKey: Self.historyWidthKey) }
+    }
+    @Published var workbenchSourceWidth: CGFloat = 420 {
+        didSet { UserDefaults.standard.set(Double(workbenchSourceWidth), forKey: Self.workbenchWidthKey) }
+    }
 
     // 工作台
     @Published var workbench = WorkbenchState() {
@@ -102,6 +108,9 @@ final class LibraryViewModel: ObservableObject {
     private var storeCancellable: AnyCancellable?
 
     private static let favoriteColorsKey = "placeholderFavoriteColors"
+    private static let sidebarWidthKey = "PromptShelf.sidebarWidth"
+    private static let historyWidthKey = "PromptShelf.historyWidth"
+    private static let workbenchWidthKey = "PromptShelf.workbenchSourceWidth"
     private static let defaultColors = ["#E8A23A", "#5DADE2", "#66BB88", "#BF85D5", "#E87686"]
 
     init(store: LibraryStore) {
@@ -109,6 +118,9 @@ final class LibraryViewModel: ObservableObject {
         self.favoriteColors = Self.loadFavoriteColors()
         self.workbench = (try? store.loadWorkbench()) ?? WorkbenchState()
         self.expandedFolders = Set(store.folders.map(\.id))
+        self.sidebarWidth = Self.savedWidth(Self.sidebarWidthKey, fallback: 200)
+        self.historyWidth = Self.savedWidth(Self.historyWidthKey, fallback: 260)
+        self.workbenchSourceWidth = Self.savedWidth(Self.workbenchWidthKey, fallback: 420)
         // 视图只观察本对象；持久数据变化时转发，避免只改 store 的操作不刷新界面。
         storeCancellable = store.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
@@ -201,7 +213,17 @@ final class LibraryViewModel: ObservableObject {
     func choosePrompt(_ id: Int) {
         if hasChanges && !saveDraft() { return }
         promptID = id
-        folderID = store.prompts.first(where: { $0.id == id })?.folderID
+        let folder = store.prompts.first(where: { $0.id == id })?.folderID
+        folderID = folder
+        revealFolder(folder)
+    }
+
+    func revealFolder(_ id: Int?) {
+        var current = id
+        while let folderID = current, let folder = store.folders.first(where: { $0.id == folderID }) {
+            expandedFolders.insert(folderID)
+            current = folder.parentID
+        }
     }
 
     func chooseRevision(_ revision: Revision) {
@@ -537,6 +559,11 @@ final class LibraryViewModel: ObservableObject {
         if let data = try? JSONEncoder().encode(favoriteColors) {
             UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: Self.favoriteColorsKey)
         }
+    }
+
+    private static func savedWidth(_ key: String, fallback: CGFloat) -> CGFloat {
+        let value = UserDefaults.standard.double(forKey: key)
+        return value > 0 ? CGFloat(value) : fallback
     }
 
     private static func loadFavoriteColors() -> [String] {

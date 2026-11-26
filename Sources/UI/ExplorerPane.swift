@@ -33,7 +33,7 @@ struct ExplorerPane: View {
     private var searchField: some View {
         HStack(spacing: 5) {
             Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(.secondary)
-            TextField("搜索标题、内容、标签", text: $model.search)
+            TextField("搜索", text: $model.search)
                 .textFieldStyle(.plain)
                 .font(.callout)
             if !model.search.isEmpty {
@@ -115,20 +115,21 @@ struct ExplorerPane: View {
     }
 
     private var bottomBar: some View {
-        HStack(spacing: 6) {
-            Menu {
-                Button("新建提示词") { model.createPrompt() }
-                Button("新建文件夹…") { model.beginNewFolder() }
-            } label: {
+        HStack(spacing: 4) {
+            Button { model.createPrompt() } label: {
                 Image(systemName: "plus")
-                    .font(.body.weight(.medium))
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 24)
-            .help("新建提示词或文件夹")
+            .buttonStyle(.plain)
+            .help("在当前文件夹中新建提示词")
+            Button { model.beginNewFolder() } label: {
+                Image(systemName: "folder.badge.plus")
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("在当前文件夹中新建子文件夹")
             Spacer()
             if let folderID = model.folderID {
                 Text(model.store.folders.first { $0.id == folderID }?.name ?? "根目录")
