@@ -74,8 +74,6 @@ final class LibraryViewModel: ObservableObject {
     @Published var showTagInput = false
     @Published var newTag = ""
     @Published var placeholderStyles: [PlaceholderStyle] = []
-    @Published var placeholderInsertion: PlaceholderInsertion?
-    @Published var placeholderLabel = ""
     @Published var showPlaceholderPopover = false
     @Published var placeholderPalette: [String] = PlaceholderPalette.defaults {
         didSet { savePlaceholderPalette() }
@@ -761,14 +759,6 @@ final class LibraryViewModel: ObservableObject {
     }
 
     // MARK: - 占位符
-
-    func insertPlaceholder() {
-        let label = placeholderLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        placeholderInsertion = PlaceholderInsertion(label: label,
-                                                    index: placeholderActiveIndex,
-                                                    color: paletteHex(at: placeholderActiveIndex))
-        showPlaceholderPopover = false
-    }
 
     // MARK: - 占位符调色板（全局）
 

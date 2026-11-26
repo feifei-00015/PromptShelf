@@ -8,10 +8,12 @@ struct PlaceholderToken: Equatable {
     let suffixRange: NSRange?
     /// 1 起始的颜色序号；没有后缀时为 nil。
     let colorIndex: Int?
+    /// 内容跨行时按代码块渲染。
+    let isBlock: Bool
 }
 
 enum PlaceholderSyntax {
-    static let tokenPattern = try! NSRegularExpression(pattern: "【[^】\\n]+】")
+    static let tokenPattern = try! NSRegularExpression(pattern: "【[^】]+】")
     static let suffixPattern = try! NSRegularExpression(pattern: "(?i)[（(]\\s*c\\s*(\\d{1,2})\\s*[）)]\\s*$")
 
     /// 按出现顺序返回所有占位符及其颜色序号。
@@ -31,7 +33,9 @@ enum PlaceholderSyntax {
                     colorIndex = Int(innerText.substring(with: suffix.range(at: 1)))
                 }
             }
-            return PlaceholderToken(range: match.range, suffixRange: suffixRange, colorIndex: colorIndex)
+            let newline = innerText.rangeOfCharacter(from: .newlines)
+            return PlaceholderToken(range: match.range, suffixRange: suffixRange, colorIndex: colorIndex,
+                                   isBlock: newline.location != NSNotFound)
         }
     }
 }

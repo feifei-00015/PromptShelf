@@ -114,7 +114,7 @@ struct EditorPane: View {
             Divider()
             PlaceholderEditor(identity: .prompt(prompt.id), palette: model.placeholderPalette,
                               text: $model.draftBody,
-                              styles: $model.placeholderStyles, insertion: $model.placeholderInsertion)
+                              styles: $model.placeholderStyles)
         }
         .padding(18)
         .task(id: prompt.id) {
@@ -239,7 +239,6 @@ struct EditorPane: View {
             HStack {
                 if model.selectedRevision == nil {
                     Button {
-                        model.placeholderLabel = ""
                         model.showPlaceholderPopover = true
                     } label: {
                         Label("占位符设置", systemImage: "tag")

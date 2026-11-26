@@ -56,6 +56,11 @@ check(syntaxTokens[1].colorIndex == 1 && syntaxTokens[1].suffixRange != nil, "�
 check((syntaxText as NSString).substring(with: syntaxTokens[1].suffixRange!) == "（c1）", "后缀范围不包含 ]")
 check(syntaxTokens[2].colorIndex == 12, "半角 cN 后缀")
 check(PlaceholderSyntax.tokens(in: "【】").isEmpty, "空占位符不识别")
+let blockText = "【\n占位符预览\n占位符预览（c2）\n】"
+let blockTokens = PlaceholderSyntax.tokens(in: blockText)
+check(blockTokens.count == 1 && blockTokens[0].isBlock, "多行占位符按代码块处理")
+check(blockTokens[0].colorIndex == 2, "多行占位符支持颜色序号")
+check(PlaceholderSyntax.tokens(in: "【单行】")[0].isBlock == false, "单行占位符不是代码块")
 check(PlaceholderPalette.defaults.count == 7, "默认七色")
 
 // MARK: - 持久化与用户操作

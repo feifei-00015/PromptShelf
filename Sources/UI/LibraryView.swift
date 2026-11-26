@@ -24,6 +24,7 @@ struct LibraryView: View {
                     EditorPane(model: model).frame(maxWidth: .infinity)
                 }
             }
+            .background(Color(nsColor: .textBackgroundColor))
             ResizeHandle(width: $model.historyWidth, range: 240...700, direction: -1)
             VStack(spacing: 0) {
                 HStack { ModePicker(model: model); Spacer() }

@@ -32,8 +32,7 @@ struct WorkbenchEditorView: View {
                 PlaceholderEditor(identity: .prompt(source.id), editable: false,
                                   palette: model.placeholderPalette,
                                   text: .constant(source.body),
-                                  styles: .constant(source.placeholderStyles),
-                                  insertion: .constant(nil))
+                                  styles: .constant(source.placeholderStyles))
                     .padding(14)
             } else {
                 ContentUnavailableView("选择来源提示词", systemImage: "doc.text")
@@ -78,8 +77,7 @@ struct WorkbenchEditorView: View {
             }
             PlaceholderEditor(identity: .module(module.id),
                               palette: model.placeholderPalette,
-                              text: bodyBinding(module.id), styles: stylesBinding(module.id),
-                              insertion: .constant(nil))
+                              text: bodyBinding(module.id), styles: stylesBinding(module.id))
                 .frame(minHeight: 100)
         }
         .padding(10)

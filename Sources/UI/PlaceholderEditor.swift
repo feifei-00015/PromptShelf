@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-struct PlaceholderInsertion: Identifiable {
-    let id = UUID()
-    let label: String
-    let index: Int
-    let color: String
-}
-
 /// 编辑器的稳定身份。工作台模块使用 UUID，提示词使用数据库 ID，避免哈希值碰撞。
 enum EditorIdentity: Hashable {
     case prompt(Int)
@@ -109,21 +102,43 @@ final class TokenTextView: NSTextView {
             for token in PlaceholderSyntax.tokens(in: string) {
                 let glyphs = layoutManager.glyphRange(forCharacterRange: token.range, actualCharacterRange: nil)
                 let textRect = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
-                // 只比文字大一点点，避免盖住相邻字符。
-                let rect = NSRect(x: textRect.minX + textContainerOrigin.x - 2,
-                                  y: textRect.minY + textContainerOrigin.y - 1,
-                                  width: textRect.width + 4,
-                                  height: textRect.height + 2)
-                guard rect.intersects(dirtyRect) else { continue }
                 let hex = (storage.attribute(.placeholderColor, at: token.range.location, effectiveRange: nil) as? String)
                     ?? palette.first ?? PlaceholderPalette.defaults[0]
                 let color = Self.color(hex)
-                color.withAlphaComponent(0.28).setFill()
-                color.withAlphaComponent(0.65).setStroke()
-                let pill = NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5)
-                pill.lineWidth = 1
-                pill.fill()
-                pill.stroke()
+
+                if token.isBlock {
+                    let startsLine = token.range.location == 0
+                        || (string as NSString).character(at: token.range.location - 1) == 10
+                    let rect: NSRect
+                    if startsLine {
+                        rect = NSRect(x: textContainerOrigin.x + 2,
+                                      y: textRect.minY + textContainerOrigin.y - 3,
+                                      width: max(0, textContainer.size.width - 4),
+                                      height: textRect.height + 6)
+                    } else {
+                        rect = NSRect(x: textRect.minX + textContainerOrigin.x - 4,
+                                      y: textRect.minY + textContainerOrigin.y - 3,
+                                      width: textRect.width + 8,
+                                      height: textRect.height + 6)
+                    }
+                    guard rect.intersects(dirtyRect) else { continue }
+                    color.withAlphaComponent(0.10).setFill()
+                    color.withAlphaComponent(0.35).setStroke()
+                    let block = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
+                    block.lineWidth = 0.75
+                    block.fill()
+                    block.stroke()
+                } else {
+                    // 紧贴字形，只向左右各扩 1pt，避免颜色盖住相邻字符。
+                    let rect = NSRect(x: textRect.minX + textContainerOrigin.x - 1,
+                                      y: textRect.minY + textContainerOrigin.y,
+                                      width: textRect.width + 2,
+                                      height: textRect.height)
+                    guard rect.intersects(dirtyRect) else { continue }
+                    color.withAlphaComponent(0.28).setFill()
+                    let pill = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
+                    pill.fill()
+                }
             }
         }
         super.draw(dirtyRect)
@@ -143,13 +158,11 @@ struct PlaceholderEditor: NSViewRepresentable {
     var palette: [String] = []
     @Binding var text: String
     @Binding var styles: [PlaceholderStyle]
-    @Binding var insertion: PlaceholderInsertion?
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: PlaceholderEditor
         var loadedIdentity: EditorIdentity?
         var lastBoundText = ""
-        var lastInsertionID: UUID?
         var lastPalette: [String]?
 
         init(_ parent: PlaceholderEditor) { self.parent = parent }
@@ -215,28 +228,5 @@ struct PlaceholderEditor: NSViewRepresentable {
         }
         context.coordinator.lastBoundText = text
         if needsAppearance { view.applyAppearance() }
-
-        if let insertion, context.coordinator.lastInsertionID != insertion.id {
-            context.coordinator.lastInsertionID = insertion.id
-            let token = "【\(insertion.label)（c\(insertion.index)）】"
-            let selection = view.selectedRange()
-            if let storage = view.textStorage, NSMaxRange(selection) <= storage.length {
-                storage.replaceCharacters(in: selection, with: token)
-                let range = NSRange(location: selection.location, length: (token as NSString).length)
-                storage.addAttribute(.placeholderColor, value: insertion.color, range: range)
-                view.setSelectedRange(NSRange(location: NSMaxRange(range), length: 0))
-                view.didChangeText()
-                view.applyAppearance()
-                let insertedText = view.string
-                let insertedStyles = view.currentStyles()
-                view.needsDisplay = true
-                view.window?.makeFirstResponder(view)
-                DispatchQueue.main.async {
-                    self.text = insertedText
-                    self.styles = insertedStyles
-                    self.insertion = nil
-                }
-            }
-        }
     }
 }

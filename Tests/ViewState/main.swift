@@ -186,12 +186,7 @@ while model.placeholderPalette.count < 20 { model.addPlaceholderColor() }
 check(model.placeholderPalette.count == 20, "最多加到 20 色")
 model.addPlaceholderColor()
 check(model.placeholderPalette.count == 20, "超过 20 色不再添加")
-model.placeholderLabel = "网址"
 model.selectPlaceholderColor(index: 2)
-model.insertPlaceholder()
-check(model.placeholderInsertion?.label == "网址", "插入占位符使用当前名称")
-check(model.placeholderInsertion?.index == 2, "插入占位符携带颜色序号")
-check(model.placeholderInsertion?.color == model.paletteHex(at: 2), "插入占位符使用当前颜色")
-model.placeholderInsertion = nil
+check(model.placeholderActiveIndex == 2, "选中第二个颜色用于预览")
 
 print("View model tests passed")

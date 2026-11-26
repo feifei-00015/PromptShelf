@@ -61,10 +61,6 @@ struct PlaceholderSettingsView: View {
 
     private let columns = Array(repeating: GridItem(.fixed(22), spacing: 5), count: 10)
 
-    private var displayLabel: String {
-        model.placeholderLabel.isEmpty ? "网页网址" : model.placeholderLabel
-    }
-
     private var activeColor: Color {
         color(hex: model.paletteHex(at: model.placeholderActiveIndex))
     }
@@ -72,13 +68,7 @@ struct PlaceholderSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("占位符设置").font(.headline)
-            HStack(spacing: 8) {
-                TextField("名称，例如：网页网址", text: $model.placeholderLabel)
-                    .textFieldStyle(.roundedBorder)
-                Button("插入") { model.insertPlaceholder() }
-                    .disabled(model.placeholderLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            Text("颜色由 c 后面的序号决定，全局生效。点色块修改该序号的颜色。")
+            Text("在正文中输入【名称】或【名称（cN）】即可创建占位符，颜色由 c 后面的序号决定，全局生效。点色块修改该序号的颜色。")
                 .font(.caption2).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -113,11 +103,11 @@ struct PlaceholderSettingsView: View {
 
             HStack(spacing: 6) {
                 Text("预览：").foregroundStyle(.secondary)
-                Text("【\(displayLabel)】")
+                Text("【占位符预览】")
                     .padding(.horizontal, 4).padding(.vertical, 1)
                     .background(activeColor.opacity(0.3), in: RoundedRectangle(cornerRadius: 4))
                 Spacer()
-                Text("【\(displayLabel)（c\(model.placeholderActiveIndex)）】")
+                Text("【占位符预览（c\(model.placeholderActiveIndex)）】")
                     .font(.caption2.monospaced())
                     .foregroundStyle(.tertiary)
             }
