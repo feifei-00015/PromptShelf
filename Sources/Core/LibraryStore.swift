@@ -151,6 +151,14 @@ final class LibraryStore: ObservableObject {
         try reload()
     }
 
+    func saveMetadata(promptID: Int, summary: String, author: String) throws {
+        guard prompts.contains(where: { $0.id == promptID }) else {
+            throw StoreError.invalidInput("提示词不存在")
+        }
+        try repository.updateMetadata(promptID: promptID, summary: summary, author: author)
+        try reload()
+    }
+
     func movePrompt(_ promptID: Int, to folderID: Int?) throws {
         try repository.movePrompt(id: promptID, folderID: folderID)
         try reload()

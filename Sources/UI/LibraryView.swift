@@ -5,16 +5,13 @@ struct LibraryView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if model.libraryVisible {
-                ExplorerPane(model: model).frame(width: model.sidebarWidth)
-                ResizeHandle(width: $model.sidebarWidth, range: 170...460, direction: 1)
-            }
+            ExplorerPane(model: model).frame(width: model.sidebarWidth)
+            ResizeHandle(width: $model.sidebarWidth, range: 170...460, direction: 1)
             Group {
                 if model.workbenchMode {
                     VStack(spacing: 0) {
                         HStack {
-                            SidebarControls(model: model)
-                            if !model.historyVisible { ModePicker(model: model) }
+                            Text("工作台编辑").font(.headline)
                             Spacer()
                             Button("保存工作台") { model.saveWorkbenchNow() }
                                 .keyboardShortcut("s", modifiers: .command)
@@ -27,19 +24,17 @@ struct LibraryView: View {
                     EditorPane(model: model).frame(maxWidth: .infinity)
                 }
             }
-            if model.historyVisible {
-                ResizeHandle(width: $model.historyWidth, range: 240...700, direction: -1)
-                VStack(spacing: 0) {
-                    HStack { ModePicker(model: model); Spacer() }
-                        .padding(.horizontal, 12).frame(height: 44)
-                    Divider()
-                    if model.workbenchMode {
-                        WorkbenchPanel(model: model)
-                    } else {
-                        HistoryPane(model: model)
-                    }
-                }.frame(width: model.historyWidth)
-            }
+            ResizeHandle(width: $model.historyWidth, range: 240...700, direction: -1)
+            VStack(spacing: 0) {
+                HStack { ModePicker(model: model); Spacer() }
+                    .padding(.horizontal, 12).frame(height: 44)
+                Divider()
+                if model.workbenchMode {
+                    WorkbenchPanel(model: model)
+                } else {
+                    HistoryPane(model: model)
+                }
+            }.frame(width: model.historyWidth)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .sheet(item: $model.sheet) { kind in FormSheet(model: model, kind: kind) }

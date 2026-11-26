@@ -45,7 +45,8 @@ final class PromptRepository {
             SELECT p.id, p.folder_id, COALESCE(p.draft_title, '未命名提示词'),
                    COALESCE(p.draft_body, ''), COALESCE(p.draft_tags, ''),
                    COALESCE(b.number, 0), COALESCE(p.draft_saved_at, 0), p.branch_id, p.base_revision_id,
-                   p.deleted_at, COALESCE(p.draft_placeholder_styles, '[]'), p.trash_folder_id
+                   p.deleted_at, COALESCE(p.draft_placeholder_styles, '[]'), p.trash_folder_id,
+                   COALESCE(p.summary, ''), COALESCE(p.author, '')
             FROM prompts p LEFT JOIN revisions b ON b.id = p.base_revision_id
             ORDER BY p.draft_saved_at DESC, p.id DESC
             """) { row in
@@ -54,7 +55,8 @@ final class PromptRepository {
                    branchID: row.optionalInt(7), baseID: row.optionalInt(8),
                    deletedAt: row.optionalDouble(9).map(Date.init(timeIntervalSince1970:)),
                    placeholderStyles: decodePlaceholderStyles(row.text(10)),
-                   trashFolderID: row.optionalInt(11))
+                   trashFolderID: row.optionalInt(11),
+                   summary: row.text(12), author: row.text(13))
         }
     }
 
@@ -164,6 +166,11 @@ final class PromptRepository {
             try database.execute("UPDATE prompts SET branch_id = ? WHERE id = ?", [String(branchID), String(promptID)])
             return promptID
         }
+    }
+
+    func updateMetadata(promptID: Int, summary: String, author: String) throws {
+        try database.execute("UPDATE prompts SET summary = ?, author = ? WHERE id = ?",
+                             [summary, author, String(promptID)])
     }
 
     func updateDraft(promptID: Int, title: String, body: String, tags: String,

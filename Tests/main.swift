@@ -182,6 +182,18 @@ try store.deletePrompt(tokenID)
 check(!store.prompts.contains(where: { $0.id == tokenID }) && store.revisions.first?.promptID == id,
       "purge prompt without clearing another prompt's history")
 
+// MARK: - 简介与作者
+
+let metaID = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: metaID)
+try store.saveDraft(promptID: metaID, title: "元数据", body: "正文", tags: "")
+try store.saveMetadata(promptID: metaID, summary: "一句简介", author: "某人")
+check(store.prompts.first(where: { $0.id == metaID })?.summary == "一句简介", "简介保存")
+check(store.prompts.first(where: { $0.id == metaID })?.author == "某人", "作者保存")
+let metaStore = try LibraryStore(databaseURL: url)
+check(metaStore.prompts.first(where: { $0.id == metaID })?.summary == "一句简介", "简介持久化")
+check(metaStore.prompts.first(where: { $0.id == metaID })?.author == "某人", "作者持久化")
+
 // MARK: - 文件夹垃圾桶
 
 let projectFolder = try store.addFolder(name: "项目", parentID: nil)
@@ -222,7 +234,7 @@ try store.purgeAllTrash()
 check(store.prompts.allSatisfy { $0.deletedAt == nil }, "清空垃圾桶后没有已删除提示词")
 check(store.trashedFolders.isEmpty, "清空垃圾桶后没有已删除文件夹")
 let schemaVersion = try store.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(schemaVersion == 6, "schema reaches v6")
+check(schemaVersion == 7, "schema reaches v7")
 
 // MARK: - 旧库迁移
 
@@ -245,5 +257,5 @@ check(migrated.prompts.first?.body == "新内容" && migrated.branches.first?.na
 let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
 check(files.contains { $0.hasPrefix("prompts.pre-v2-") }, "migration backup")
 let migratedVersion = try migrated.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(migratedVersion == 6, "old fixture migrates to v6")
+check(migratedVersion == 7, "old fixture migrates to v7")
 print("Versioning tests passed")

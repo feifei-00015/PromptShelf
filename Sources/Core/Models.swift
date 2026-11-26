@@ -25,6 +25,8 @@ struct Prompt: Identifiable, Hashable {
     let placeholderStyles: [PlaceholderStyle]
     /// 非空表示这条提示词是随文件夹一起进入垃圾桶的，值是那次删除的根文件夹 ID。
     let trashFolderID: Int?
+    let summary: String
+    let author: String
 }
 
 /// 正文里 `【标签】` 的颜色样式。位置与长度使用 UTF-16 偏移，与 NSTextView 保持一致。

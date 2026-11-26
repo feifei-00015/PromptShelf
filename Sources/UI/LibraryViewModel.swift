@@ -56,6 +56,23 @@ final class LibraryViewModel: ObservableObject {
     @Published var title = ""
     @Published var draftBody = ""
     @Published var tags = ""
+    @Published var summary = "" {
+        didSet {
+            guard !isLoadingPrompt, summary != oldValue else { return }
+            scheduleMetadataSave()
+        }
+    }
+    @Published var author = "" {
+        didSet {
+            guard !isLoadingPrompt, author != oldValue else { return }
+            scheduleMetadataSave()
+        }
+    }
+    @Published var tagsEditorVisible = false
+    @Published var summaryEditorVisible = false
+    @Published var authorEditorVisible = false
+    @Published var showTagInput = false
+    @Published var newTag = ""
     @Published var placeholderStyles: [PlaceholderStyle] = []
     @Published var placeholderInsertion: PlaceholderInsertion?
     @Published var placeholderLabel = ""
@@ -86,8 +103,6 @@ final class LibraryViewModel: ObservableObject {
     @Published var confirmPurgeFolderID: Int?
 
     // 布局
-    @Published var libraryVisible = true
-    @Published var historyVisible = true
     @Published var sidebarWidth: CGFloat = 200 {
         didSet { UserDefaults.standard.set(Double(sidebarWidth), forKey: Self.sidebarWidthKey) }
     }
@@ -113,6 +128,8 @@ final class LibraryViewModel: ObservableObject {
     private var workbenchSaveTask: Task<Void, Never>?
 
     private var storeCancellable: AnyCancellable?
+    private var metadataSaveTask: Task<Void, Never>?
+    private var isLoadingPrompt = false
 
     private static let favoriteColorsKey = "placeholderFavoriteColors"
     private static let sidebarWidthKey = "PromptShelf.sidebarWidth"
@@ -251,20 +268,27 @@ final class LibraryViewModel: ObservableObject {
         selectedFoldIDs.removeAll()
         commitThenRoute = false
         perform { try store.loadRevisions(for: id) }
+        isLoadingPrompt = true
+        defer { isLoadingPrompt = false }
         if let prompt = store.prompts.first(where: { $0.id == id }) {
             title = prompt.title
             draftBody = prompt.body
             tags = prompt.tags
+            summary = prompt.summary
+            author = prompt.author
             placeholderStyles = prompt.placeholderStyles
         } else {
             title = ""
             draftBody = ""
             tags = ""
+            summary = ""
+            author = ""
             placeholderStyles = []
         }
     }
 
     func choosePrompt(_ id: Int) {
+        saveMetadataNow()
         if hasChanges && !saveDraft() { return }
         promptID = id
         let folder = store.prompts.first(where: { $0.id == id })?.folderID
@@ -287,6 +311,7 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func createPrompt() {
+        saveMetadataNow()
         if hasChanges && !saveDraft() { return }
         let target = folderID
         perform {
@@ -318,6 +343,7 @@ final class LibraryViewModel: ObservableObject {
     @discardableResult
     func commitVersion() -> Bool {
         guard let promptID else { return false }
+        saveMetadataNow()
         do {
             _ = try store.commit(promptID: promptID, versionName: versionName,
                                  summary: commitSummary, details: commitDetails)
@@ -337,6 +363,7 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func flush() {
+        saveMetadataNow()
         if hasChanges { _ = saveDraft() }
         saveWorkbenchNow()
     }
@@ -352,6 +379,7 @@ final class LibraryViewModel: ObservableObject {
 
     func completeRoute() {
         guard let route = pendingRoute, let promptID else { return }
+        saveMetadataNow()
         perform {
             switch route {
             case .revision(let id): try store.checkout(promptID: promptID, revisionID: id)
@@ -419,6 +447,7 @@ final class LibraryViewModel: ObservableObject {
     // MARK: - 垃圾桶与文件夹
 
     func trashPrompt(_ id: Int) {
+        if promptID == id { saveMetadataNow() }
         if promptID == id && hasChanges && !saveDraft() { return }
         perform {
             try store.trashPrompt(id)
@@ -484,6 +513,7 @@ final class LibraryViewModel: ObservableObject {
 
     func deleteSelectedFolder() {
         guard let folderID else { return }
+        saveMetadataNow()
         let selectedWasInside = selectedPrompt?.folderID.map { isFolder($0, inside: folderID) } ?? false
         do {
             try store.trashFolder(folderID)
@@ -628,6 +658,46 @@ final class LibraryViewModel: ObservableObject {
         case .newFolder, .renameFolder: folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .newBranch, .renameBranch: branchName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+    }
+
+    // MARK: - 标签与元数据
+
+    var tagList: [String] { TagText.list(tags) }
+
+    func addTag(_ value: String) {
+        let tag = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tag.isEmpty, !tagList.contains(tag) else { return }
+        tags = (tagList + [tag]).joined(separator: ", ")
+        _ = saveDraft()
+    }
+
+    func removeTag(_ tag: String) {
+        tags = tagList.filter { $0 != tag }.joined(separator: ", ")
+        _ = saveDraft()
+    }
+
+    func scheduleMetadataSave() {
+        guard let id = promptID, !isLoadingPrompt else { return }
+        let summary = self.summary
+        let author = self.author
+        metadataSaveTask?.cancel()
+        metadataSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            do {
+                try store.saveMetadata(promptID: id, summary: summary, author: author)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    func saveMetadataNow() {
+        metadataSaveTask?.cancel()
+        metadataSaveTask = nil
+        guard let id = promptID else { return }
+        do { try store.saveMetadata(promptID: id, summary: summary, author: author) }
+        catch { errorMessage = error.localizedDescription }
     }
 
     // MARK: - 工作台

@@ -159,4 +159,19 @@ model.trashPrompt(nestedTrashPrompt)
 model.purgeAllTrash()
 check(model.trashItemCount == 0, "清空垃圾桶")
 
+model.promptID = id
+check(model.selectedPrompt != nil, "重新选择提示词")
+model.addTag("临时标签")
+check(model.tagList.contains("临时标签"), "添加标签")
+check(store.prompts.first(where: { $0.id == id })?.tags.contains("临时标签") == true, "标签已保存")
+model.addTag("临时标签")
+check(model.tagList.filter { $0 == "临时标签" }.count == 1, "重复标签被忽略")
+model.removeTag("临时标签")
+check(!model.tagList.contains("临时标签"), "移除标签")
+model.summary = "这是一段简介"
+model.author = "测试作者"
+model.saveMetadataNow()
+check(store.prompts.first(where: { $0.id == id })?.summary == "这是一段简介", "简介已保存")
+check(store.prompts.first(where: { $0.id == id })?.author == "测试作者", "作者已保存")
+
 print("View model tests passed")

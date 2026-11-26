@@ -114,6 +114,14 @@ extension Database {
                 try execute("PRAGMA user_version = 6")
             }
         }
+        if version < 7 {
+            if version == 6 { try backupBeforeMigration(label: "v7") }
+            try transaction {
+                try execute("ALTER TABLE prompts ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+                try execute("ALTER TABLE prompts ADD COLUMN author TEXT NOT NULL DEFAULT ''")
+                try execute("PRAGMA user_version = 7")
+            }
+        }
     }
 
     private func backupBeforeMigration(label: String) throws {
