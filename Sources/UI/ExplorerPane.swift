@@ -473,10 +473,10 @@ struct TagChip: View {
                 Text(tag).font(.caption)
                 Text("\(count)").font(.caption2).opacity(0.75)
             }
-            .padding(.horizontal, 8).padding(.vertical, 3)
+            .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 3)
             .foregroundStyle(selected ? Color.white : Color.primary)
-            .background(TagStyle.color(for: tag).opacity(selected ? 1 : 0.28), in: Capsule())
-            .overlay(Capsule().stroke(TagStyle.color(for: tag).opacity(selected ? 1 : 0.45), lineWidth: 0.5))
+            .background(TagStyle.color(for: tag).opacity(selected ? 1 : 0.28), in: TagBadgeShape())
+            .overlay(TagBadgeShape().stroke(TagStyle.color(for: tag).opacity(selected ? 1 : 0.45), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
         .help(selected ? "取消筛选：\(tag)" : "筛选标签：\(tag)")
