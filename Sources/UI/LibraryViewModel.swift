@@ -330,6 +330,9 @@ final class LibraryViewModel: ObservableObject {
     @discardableResult
     func saveDraft() -> Bool {
         guard let promptID else { return false }
+        if let prompt = selectedPrompt, prompt.summary != summary || prompt.author != author {
+            saveMetadataNow()
+        }
         do {
             try store.saveDraft(promptID: promptID, title: title, body: draftBody, tags: tags,
                                 styles: placeholderStyles)
@@ -666,6 +669,7 @@ final class LibraryViewModel: ObservableObject {
 
     func addTag(_ value: String) {
         let tag = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: "，")
         guard !tag.isEmpty, !tagList.contains(tag) else { return }
         tags = (tagList + [tag]).joined(separator: ", ")
         _ = saveDraft()
