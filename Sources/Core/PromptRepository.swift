@@ -134,7 +134,12 @@ final class PromptRepository {
     }
 
     func purgeAllTrash() throws {
-        try database.execute("DELETE FROM prompts WHERE deleted_at IS NOT NULL")
+        // 正常数据里垃圾桶文件夹中的提示词都已标记删除；这里再带上文件夹条件兜底。
+        try database.execute("""
+            DELETE FROM prompts
+            WHERE deleted_at IS NOT NULL
+               OR folder_id IN (SELECT id FROM folders WHERE deleted_at IS NOT NULL)
+            """)
         try database.execute("DELETE FROM folders WHERE deleted_at IS NOT NULL")
     }
 
