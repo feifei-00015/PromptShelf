@@ -111,4 +111,20 @@ check(model.selectedTags.isEmpty && !model.isFiltering, "清除标签筛选")
 check(TagStyle.hex(for: "科研") == TagStyle.hex(for: "科研"), "标签颜色稳定")
 check(TagStyle.palette.contains(TagStyle.hex(for: "科研")), "标签颜色来自调色板")
 
+let archive = try store.addFolder(name: "归档", parentID: nil)
+let inbox = try store.addFolder(name: "收件箱", parentID: nil)
+model.moveFolder(inbox, to: archive)
+check(store.folders.first { $0.id == inbox }?.parentID == archive, "文件夹可以拖入另一个文件夹")
+do { try store.moveFolder(archive, to: inbox); fatalError("cycle must fail") }
+catch StoreError.invalidInput { }
+check(store.folders.first { $0.id == archive }?.parentID == nil, "循环移动被拒绝")
+model.moveFolder(inbox, to: nil)
+check(store.folders.first { $0.id == inbox }?.parentID == nil, "文件夹可以拖回根目录")
+
+check(model.dropExplorerPayload(["prompt:\(otherID)"], into: archive), "提示词可以拖入文件夹")
+check(store.prompts.first { $0.id == otherID }?.folderID == archive, "提示词父级已更新")
+check(model.dropExplorerPayload(["prompt:\(otherID)"], into: nil), "提示词可以拖回根目录")
+check(store.prompts.first { $0.id == otherID }?.folderID == nil, "提示词已回到根目录")
+check(!model.dropExplorerPayload(["folder:\(archive)"], into: archive), "文件夹不能拖到自身")
+
 print("View model tests passed")

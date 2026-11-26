@@ -81,6 +81,10 @@ final class PromptRepository {
         try database.execute("DELETE FROM folders WHERE id = ?", [String(id)])
     }
 
+    func moveFolder(id: Int, parentID: Int?) throws {
+        try database.execute("UPDATE folders SET parent_id = ? WHERE id = ?", [parentID.map(String.init), String(id)])
+    }
+
     // MARK: - 提示词
 
     /// 新建提示词，同时建立主线分支。返回提示词 ID。

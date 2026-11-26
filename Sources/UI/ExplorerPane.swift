@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// VSCode 风格的资源管理器：顶部搜索与新建入口，中间多级文件夹与提示词，底部标签筛选与垃圾桶。
+/// VSCode 风格的资源管理器：顶部搜索与三个图标按钮，中间可拖拽的文件夹/提示词树，底部标签筛选。
 struct ExplorerPane: View {
     @ObservedObject var model: LibraryViewModel
-    @State private var showTrash = false
+    @State private var trashExpanded = false
+    @State private var rootDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,8 +15,6 @@ struct ExplorerPane: View {
                 VerticalResizeHandle(height: $model.tagPanelHeight, range: 90...400)
                 tagPanel
             }
-            Divider()
-            trashBar
         }
         .background(Color(nsColor: .controlBackgroundColor))
     }
@@ -26,35 +25,28 @@ struct ExplorerPane: View {
         VStack(spacing: 6) {
             searchField
             HStack(spacing: 6) {
-                Button { model.createPrompt() } label: {
-                    Label("提示词", systemImage: "doc.badge.plus")
-                        .lineLimit(1)
+                iconButton("doc.badge.plus", help: "新建提示词") { model.createPrompt() }
+                iconButton("folder.badge.plus", help: "新建文件夹") { model.beginNewFolder() }
+                iconButton("tag", help: "标签筛选",
+                           active: model.tagsVisible || !model.selectedTags.isEmpty) {
+                    model.tagsVisible.toggle()
                 }
-                .buttonStyle(ExplorerActionStyle())
-                .help("在当前文件夹中新建提示词")
-
-                Button { model.beginNewFolder() } label: {
-                    Label("文件夹", systemImage: "folder.badge.plus")
-                        .lineLimit(1)
-                }
-                .buttonStyle(ExplorerActionStyle())
-                .help("在当前文件夹中新建子文件夹")
-
-                Button { model.tagsVisible.toggle() } label: {
-                    Image(systemName: "tag")
-                        .frame(width: 26, height: 24)
-                        .background(model.tagsVisible || !model.selectedTags.isEmpty
-                                    ? Color.accentColor.opacity(0.2)
-                                    : Color.primary.opacity(0.06),
-                                    in: RoundedRectangle(cornerRadius: 5))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("标签筛选")
+                Spacer()
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
+    }
+
+    private func iconButton(_ systemImage: String, help: String, active: Bool = false,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .frame(width: 26, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ExplorerIconButtonStyle(active: active))
+        .help(help)
     }
 
     private var searchField: some View {
@@ -82,10 +74,30 @@ struct ExplorerPane: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 1) {
                 tree
+                if !model.isFiltering {
+                    Divider().padding(.vertical, 6)
+                    trashRow
+                }
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background {
+            // 空白处的放置目标：把提示词或文件夹拖到根目录。
+            Color.clear
+                .contentShape(Rectangle())
+                .dropDestination(for: String.self) { payloads, _ in
+                    model.dropExplorerPayload(payloads, into: nil)
+                } isTargeted: { rootDropTargeted = $0 }
+        }
+        .overlay {
+            if rootDropTargeted {
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(Color.accentColor, lineWidth: 1.5)
+                    .padding(3)
+                    .allowsHitTesting(false)
+            }
         }
         .contextMenu {
             Button("新建文件夹…") {
@@ -113,6 +125,42 @@ struct ExplorerPane: View {
                 Text("还没有内容，用上方的按钮新建")
                     .font(.caption).foregroundStyle(.secondary)
                     .padding(.horizontal, 8).padding(.vertical, 10)
+            }
+        }
+    }
+
+    // MARK: - 垃圾桶（作为树里的文件夹）
+
+    private var trashRow: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Button { trashExpanded.toggle() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: trashExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 10)
+                        .opacity(model.trashedPrompts.isEmpty ? 0 : 1)
+                    Image(systemName: "trash").font(.caption).foregroundStyle(.secondary)
+                    Text("垃圾桶").font(.callout)
+                    Spacer()
+                    Text("\(model.trashedPrompts.count)").font(.caption2).foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 24)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if trashExpanded {
+                if model.trashedPrompts.isEmpty {
+                    Text("垃圾桶为空")
+                        .font(.caption2).foregroundStyle(.tertiary)
+                        .padding(.leading, 28).padding(.vertical, 4)
+                } else {
+                    ForEach(model.trashedPrompts) { prompt in
+                        ExplorerPromptRow(model: model, prompt: prompt, depth: 1, trashed: true)
+                    }
+                }
             }
         }
     }
@@ -153,68 +201,6 @@ struct ExplorerPane: View {
         .frame(height: model.tagPanelHeight, alignment: .top)
         .background(Color(nsColor: .underPageBackgroundColor).opacity(0.6))
     }
-
-    // MARK: - 垃圾桶
-
-    private var trashBar: some View {
-        Button { showTrash.toggle() } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "trash")
-                Text("垃圾桶")
-                Spacer()
-                Text("\(model.trashedPrompts.count)")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-            .font(.callout)
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .popover(isPresented: $showTrash, arrowEdge: .top) { trashPopover }
-    }
-
-    private var trashPopover: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("垃圾桶").font(.headline).padding(12)
-            Divider()
-            if model.trashedPrompts.isEmpty {
-                Text("垃圾桶为空")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                ScrollView {
-                    VStack(spacing: 1) {
-                        ForEach(model.trashedPrompts) { prompt in
-                            Button {
-                                model.choosePrompt(prompt.id)
-                                showTrash = false
-                            } label: {
-                                HStack {
-                                    Text(prompt.title).lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }
-                                .font(.callout)
-                                .padding(.horizontal, 10)
-                                .frame(height: 26)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("恢复提示词") { model.restorePrompt(prompt.id) }
-                                Button("永久删除", role: .destructive) { model.confirmPurgePromptID = prompt.id }
-                            }
-                        }
-                    }
-                    .padding(6)
-                }
-                .frame(maxHeight: 260)
-            }
-        }
-        .frame(width: 260)
-    }
 }
 
 struct ExplorerFolderRow: View {
@@ -222,6 +208,7 @@ struct ExplorerFolderRow: View {
     let folder: Folder
     let depth: Int
     @State private var hovering = false
+    @State private var dropTargeted = false
 
     private var isExpanded: Bool { model.isFiltering || model.expandedFolders.contains(folder.id) }
     private var isSelected: Bool { model.promptID == nil && model.folderID == folder.id }
@@ -266,9 +253,19 @@ struct ExplorerFolderRow: View {
         .background(isSelected ? Color.accentColor
                     : hovering ? Color.primary.opacity(0.06) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 5))
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: 5)
+                    .stroke(Color.accentColor, lineWidth: 1.5)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { model.selectFolder(folder.id) }
         .onHover { hovering = $0 }
+        .draggable("folder:\(folder.id)")
+        .dropDestination(for: String.self) { payloads, _ in
+            model.dropExplorerPayload(payloads, into: folder.id)
+        } isTargeted: { dropTargeted = $0 }
         .contextMenu {
             Button("新建提示词") { model.createPrompt(in: folder.id) }
             Button("新建子文件夹…") {
@@ -288,6 +285,7 @@ struct ExplorerPromptRow: View {
     let depth: Int
     var trashed = false
     @State private var hovering = false
+    @State private var dropTargeted = false
 
     private var isSelected: Bool { model.promptID == prompt.id }
 
@@ -306,10 +304,20 @@ struct ExplorerPromptRow: View {
         .background(isSelected ? Color.accentColor
                     : hovering ? Color.primary.opacity(0.06) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 5))
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: 5)
+                    .stroke(Color.accentColor, lineWidth: 1.5)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { model.choosePrompt(prompt.id) }
         .onHover { hovering = $0 }
-        .draggable("prompt:\(prompt.id)")
+        .modifier(ExplorerPromptDrag(promptID: prompt.id, enabled: !trashed))
+        .dropDestination(for: String.self) { payloads, _ in
+            guard !trashed else { return false }
+            return model.dropExplorerPayload(payloads, into: prompt.folderID)
+        } isTargeted: { dropTargeted = $0 && !trashed }
         .contextMenu {
             if trashed {
                 Button("恢复提示词") { model.restorePrompt(prompt.id) }
@@ -319,15 +327,23 @@ struct ExplorerPromptRow: View {
                 if model.workbenchMode {
                     Button("加入第一个空模块") { model.fillFirstEmptyModule(with: prompt) }
                 }
-                Menu("移动到文件夹") {
-                    Button("未分类") { model.movePrompt(prompt.id, to: nil) }
-                    ForEach(model.store.folders) { folder in
-                        Button(folder.name) { model.movePrompt(prompt.id, to: folder.id) }
-                    }
-                }
                 Divider()
                 Button("删除整个提示词", role: .destructive) { model.trashPrompt(prompt.id) }
             }
+        }
+    }
+}
+
+/// 只在非垃圾桶条目上启用拖动。
+private struct ExplorerPromptDrag: ViewModifier {
+    let promptID: Int
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.draggable("prompt:\(promptID)")
+        } else {
+            content
         }
     }
 }

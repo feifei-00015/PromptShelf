@@ -240,14 +240,17 @@ struct FlowLayout: Layout {
     }
 }
 
-struct ExplorerActionStyle: ButtonStyle {
+/// 资源管理器顶部统一尺寸的图标按钮。
+struct ExplorerIconButtonStyle: ButtonStyle {
+    var active = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.caption)
-            .padding(.horizontal, 6).padding(.vertical, 4)
-            .frame(maxWidth: .infinity)
-            .background(configuration.isPressed ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.07),
+            .font(.body)
+            .foregroundStyle(active ? Color.accentColor : Color.primary)
+            .background(active ? Color.accentColor.opacity(0.18)
+                        : configuration.isPressed ? Color.primary.opacity(0.14)
+                        : Color.primary.opacity(0.06),
                         in: RoundedRectangle(cornerRadius: 5))
-            .contentShape(Rectangle())
     }
 }

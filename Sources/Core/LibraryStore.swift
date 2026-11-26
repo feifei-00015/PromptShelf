@@ -62,6 +62,21 @@ final class LibraryStore: ObservableObject {
         try reload()
     }
 
+    func moveFolder(_ id: Int, to parentID: Int?) throws {
+        guard folders.contains(where: { $0.id == id }) else { throw StoreError.invalidInput("文件夹不存在") }
+        if let parentID {
+            guard parentID != id else { throw StoreError.invalidInput("不能把文件夹移动到自身") }
+            var cursor: Int? = parentID
+            while let current = cursor {
+                if current == id { throw StoreError.invalidInput("不能把文件夹移动到自己的子文件夹") }
+                guard let folder = folders.first(where: { $0.id == current }) else { break }
+                cursor = folder.parentID
+            }
+        }
+        try repository.moveFolder(id: id, parentID: parentID)
+        try reload()
+    }
+
     // MARK: - 提示词与草稿
 
     @discardableResult
