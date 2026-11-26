@@ -2,15 +2,12 @@ import SwiftUI
 
 struct LibraryView: View {
     @ObservedObject var model: LibraryViewModel
-    @State private var resizeStart: CGFloat?
 
     var body: some View {
         HStack(spacing: 0) {
             if model.libraryVisible {
-                FolderPane(model: model).frame(width: 180)
-                Divider()
-                PromptPane(model: model).frame(width: 205)
-                Divider()
+                ExplorerPane(model: model).frame(width: model.sidebarWidth)
+                ResizeHandle(width: $model.sidebarWidth, range: 170...460, direction: 1)
             }
             Group {
                 if model.workbenchMode {
@@ -31,11 +28,7 @@ struct LibraryView: View {
                 }
             }
             if model.historyVisible {
-                Rectangle().fill(Color.gray.opacity(0.3)).frame(width: 5)
-                    .gesture(DragGesture().onChanged { value in
-                        if resizeStart == nil { resizeStart = model.historyWidth }
-                        model.historyWidth = min(700, max(240, (resizeStart ?? model.historyWidth) - value.translation.width))
-                    }.onEnded { _ in resizeStart = nil })
+                ResizeHandle(width: $model.historyWidth, range: 240...700, direction: -1)
                 VStack(spacing: 0) {
                     HStack { ModePicker(model: model); Spacer() }
                         .padding(.horizontal, 12).frame(height: 44)

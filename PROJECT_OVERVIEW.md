@@ -18,7 +18,8 @@ PromptShelf 是一款面向 macOS 的轻量级提示词管理器。它把常用�
 
 ## 当前已具备
 
-- 文件夹、标签、搜索、剪贴板复制，以及整条提示词的垃圾桶、恢复和永久删除。
+- 资源管理器式多级文件夹（文件夹内可再建文件夹或提示词），提示词以标题挂在所属文件夹下；搜索、剪贴板复制，以及整条提示词的垃圾桶、恢复和永久删除。
+- 左侧资源管理器、编辑区、右侧版本树三块区域可拖动边界调整宽度；工作台的来源/组合结果两栏也可拖动。
 - 草稿保存、正式提交、分支、回退、版本树、折叠组与灰色节点。
 - 带颜色的占位符及其草稿和版本快照保存。
 - 本地工作台：空模块、提示词导入、模块排序与单层分组、独立编辑、清空与结构撤销、自动保存、复制组合结果和另存新草稿。提示词卡片提供拖动柄及“加入第一个空模块”按钮。
@@ -37,9 +38,10 @@ Sources/
     LibraryStore.swift       应用操作与可观察的持久数据
   UI/
     PromptShelfApp.swift     @main、启动失败页
-    LibraryViewModel.swift   搜索、选中、草稿输入、弹窗、工作台界面状态
+    LibraryViewModel.swift   搜索、选中、草稿输入、弹窗、工作台状态、分栏宽度
     LibraryView.swift        窗口布局与确认对话框
-    FolderPane.swift  PromptPane.swift  EditorPane.swift  HistoryPane.swift
+    ExplorerPane.swift      资源管理器：多级文件夹 + 提示词树、搜索、垃圾桶
+    EditorPane.swift  HistoryPane.swift
     VersionGraphView.swift   WorkbenchView.swift  Sheets.swift  Components.swift
     PlaceholderEditor.swift  AppKit 正文编辑器；EditorIdentity 区分提示词与模块
 Tests/main.swift             Core 行为测试 + 纯规则测试

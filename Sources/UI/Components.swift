@@ -44,47 +44,6 @@ struct PaneHeader<Accessory: View>: View {
     }
 }
 
-struct FolderRow: View {
-    let folder: Folder
-    let folders: [Folder]
-    @Binding var selectedID: Int?
-
-    private var children: [Folder] { folders.filter { $0.parentID == folder.id } }
-
-    var body: some View {
-        if children.isEmpty {
-            row
-        } else {
-            DisclosureGroup {
-                ForEach(children) { child in
-                    FolderRow(folder: child, folders: folders, selectedID: $selectedID)
-                }
-            } label: { row }
-        }
-    }
-
-    private var row: some View {
-        Button { selectedID = folder.id } label: {
-            Label(folder.name, systemImage: "folder.fill")
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(FolderButtonStyle(selected: selectedID == folder.id))
-    }
-}
-
-struct FolderButtonStyle: ButtonStyle {
-    let selected: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(selected ? Color.white : Color.primary)
-            .padding(.horizontal, 9).padding(.vertical, 7)
-            .background(selected ? Color.accentColor : configuration.isPressed ? Color.gray.opacity(0.15) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
-    }
-}
-
 struct SidebarControls: View {
     @ObservedObject var model: LibraryViewModel
 
@@ -150,5 +109,39 @@ struct PlaceholderComposer: View {
             }
         }
         .padding(16).frame(width: 310)
+    }
+}
+/// 可拖拽的分栏边界。direction 为 +1 表示向右拖动变宽，-1 表示向左拖动变宽。
+struct ResizeHandle: View {
+    @Binding var width: CGFloat
+    let range: ClosedRange<CGFloat>
+    let direction: CGFloat
+    @State private var startWidth: CGFloat?
+    @State private var hovering = false
+    @State private var cursorPushed = false
+
+    var body: some View {
+        Rectangle()
+            .fill(hovering ? Color.accentColor.opacity(0.45) : Color.gray.opacity(0.22))
+            .frame(width: 5)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                hovering = inside
+                if inside && !cursorPushed {
+                    NSCursor.resizeLeftRight.push()
+                    cursorPushed = true
+                } else if !inside && cursorPushed {
+                    NSCursor.pop()
+                    cursorPushed = false
+                }
+            }
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    if startWidth == nil { startWidth = width }
+                    let base = startWidth ?? width
+                    width = min(range.upperBound, max(range.lowerBound, base + direction * value.translation.width))
+                }
+                .onEnded { _ in startWidth = nil })
+            .accessibilityLabel("调整区域宽度")
     }
 }

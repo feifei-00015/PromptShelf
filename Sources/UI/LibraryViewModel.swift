@@ -38,17 +38,14 @@ final class LibraryViewModel: ObservableObject {
     let store: LibraryStore
 
     // 导航
-    @Published var folderID: Int? {
-        didSet { if folderID != oldValue, folderID != nil { showingTrash = false } }
-    }
+    @Published var folderID: Int?
     @Published var promptID: Int? {
         didSet { if promptID != oldValue { selectPrompt(promptID) } }
     }
     @Published var revisionID: Int?
     @Published var search = ""
-    @Published var showingTrash = false {
-        didSet { if showingTrash != oldValue { promptID = nil } }
-    }
+    @Published var expandedFolders: Set<Int> = []
+    @Published var trashExpanded = false
 
     // 草稿编辑
     @Published var title = ""
@@ -84,7 +81,9 @@ final class LibraryViewModel: ObservableObject {
     // 布局
     @Published var libraryVisible = true
     @Published var historyVisible = true
+    @Published var sidebarWidth: CGFloat = 200
     @Published var historyWidth: CGFloat = 260
+    @Published var workbenchSourceWidth: CGFloat = 420
 
     // 工作台
     @Published var workbench = WorkbenchState() {
@@ -109,6 +108,7 @@ final class LibraryViewModel: ObservableObject {
         self.store = store
         self.favoriteColors = Self.loadFavoriteColors()
         self.workbench = (try? store.loadWorkbench()) ?? WorkbenchState()
+        self.expandedFolders = Set(store.folders.map(\.id))
         // 视图只观察本对象；持久数据变化时转发，避免只改 store 的操作不刷新界面。
         storeCancellable = store.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
@@ -138,12 +138,29 @@ final class LibraryViewModel: ObservableObject {
 
     var visiblePrompts: [Prompt] {
         store.prompts.filter { prompt in
-            (showingTrash ? prompt.deletedAt != nil : prompt.deletedAt == nil)
-                && (showingTrash || folderID == nil || prompt.folderID == folderID)
+            prompt.deletedAt == nil
                 && (search.isEmpty || [prompt.title, prompt.body, prompt.tags].contains {
                     $0.localizedCaseInsensitiveContains(search)
                 })
         }
+    }
+
+    var trashedPrompts: [Prompt] { store.prompts.filter { $0.deletedAt != nil } }
+
+    var rootFolders: [Folder] { store.folders.filter { $0.parentID == nil } }
+
+    func childFolders(of folderID: Int) -> [Folder] {
+        store.folders.filter { $0.parentID == folderID }
+    }
+
+    func prompts(in folderID: Int?) -> [Prompt] {
+        store.prompts
+            .filter { $0.deletedAt == nil && $0.folderID == folderID }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    func hasChildren(_ folder: Folder) -> Bool {
+        !childFolders(of: folder.id).isEmpty || !prompts(in: folder.id).isEmpty
     }
 
     var removeVersionReason: String? {
@@ -184,6 +201,7 @@ final class LibraryViewModel: ObservableObject {
     func choosePrompt(_ id: Int) {
         if hasChanges && !saveDraft() { return }
         promptID = id
+        folderID = store.prompts.first(where: { $0.id == id })?.folderID
     }
 
     func chooseRevision(_ revision: Revision) {
@@ -194,11 +212,18 @@ final class LibraryViewModel: ObservableObject {
 
     func createPrompt() {
         if hasChanges && !saveDraft() { return }
+        let target = folderID
         perform {
-            let id = try store.createDraftPrompt(folderID: folderID)
+            let id = try store.createDraftPrompt(folderID: target)
             search = ""
+            if let target { expandedFolders.insert(target) }
             promptID = id
         }
+    }
+
+    func createPrompt(in folderID: Int?) {
+        self.folderID = folderID
+        createPrompt()
     }
 
     @discardableResult
@@ -348,7 +373,48 @@ final class LibraryViewModel: ObservableObject {
         guard let folderID else { return }
         perform {
             try store.deleteFolder(folderID)
+            expandedFolders.remove(folderID)
             self.folderID = nil
+        }
+    }
+
+    // MARK: - 资源管理器
+
+    func selectFolder(_ id: Int) {
+        folderID = id
+        toggleFolder(id)
+    }
+
+    func toggleFolder(_ id: Int) {
+        if expandedFolders.contains(id) { expandedFolders.remove(id) }
+        else { expandedFolders.insert(id) }
+    }
+
+    func beginNewFolder() {
+        folderName = ""
+        sheet = .newFolder
+    }
+
+    func beginRenameFolder(_ id: Int) {
+        folderID = id
+        folderName = store.folders.first { $0.id == id }?.name ?? ""
+        sheet = .renameFolder
+    }
+
+    func requestDeleteFolder(_ id: Int) {
+        folderID = id
+        confirmDeleteFolder = true
+    }
+
+    func fillFirstEmptyModule(with prompt: Prompt) {
+        guard let empty = workbench.modules.first(where: { $0.body.isEmpty && $0.sourceID == nil }) else {
+            errorMessage = "请先在工作台新增空模块"
+            return
+        }
+        var next = workbench
+        if next.fill(empty.id, from: prompt) {
+            changeWorkbench(next)
+            selectedWorkbenchID = empty.id
         }
     }
 
@@ -364,8 +430,12 @@ final class LibraryViewModel: ObservableObject {
                 if routeAfterCommit { completeRoute() }
             }
         case .newFolder:
+            let parent = folderID
             perform {
-                folderID = try store.addFolder(name: folderName, parentID: folderID)
+                let newID = try store.addFolder(name: folderName, parentID: parent)
+                if let parent { expandedFolders.insert(parent) }
+                expandedFolders.insert(newID)
+                folderID = newID
                 sheet = nil
             }
         case .renameFolder:

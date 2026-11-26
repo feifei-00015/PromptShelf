@@ -4,52 +4,67 @@ struct WorkbenchEditorView: View {
     @ObservedObject var model: LibraryViewModel
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("来源提示词").font(.headline).padding(14)
-                Divider()
-                if let source = model.selectedPrompt, source.deletedAt == nil {
-                    Text(source.title).font(.title3).padding(14)
-                    if !source.tags.isEmpty {
-                        Text(source.tags).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14)
-                    }
-                    PlaceholderEditor(identity: .prompt(source.id), editable: false,
-                                      text: .constant(source.body),
-                                      styles: .constant(source.placeholderStyles),
-                                      insertion: .constant(nil))
-                        .padding(14)
-                } else {
-                    ContentUnavailableView("选择来源提示词", systemImage: "doc.text")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+        GeometryReader { geometry in
+            let available = geometry.size.width
+            let sourceWidth = min(max(260, model.workbenchSourceWidth), max(260, available - 260))
+            HStack(spacing: 0) {
+                sourceColumn
+                    .frame(width: sourceWidth)
+                    .frame(maxHeight: .infinity)
+                ResizeHandle(width: $model.workbenchSourceWidth,
+                             range: 260...max(280, available - 260),
+                             direction: 1)
+                resultColumn
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var sourceColumn: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("来源提示词").font(.headline).padding(14)
             Divider()
-            VStack(spacing: 0) {
-                HStack {
-                    Text("组合结果").font(.headline)
-                    Spacer()
-                    Button("复制全部") { model.copy(model.workbench.combined().body) }
-                        .disabled(model.workbench.combined().body.isEmpty)
-                        .keyboardShortcut("c", modifiers: [.command, .shift])
-                    Button("另存为新提示词") { model.presentSaveWorkbench() }
-                        .disabled(model.workbench.combined().body.isEmpty)
-                }.padding(14)
-                Divider()
-                ScrollViewReader { reader in
-                    ScrollView {
-                        LazyVStack(spacing: 10) {
-                            ForEach(model.workbench.modules) { module in
-                                moduleEditor(module)
-                            }
-                        }.padding(12)
-                    }
-                    .onChange(of: model.selectedWorkbenchID) { _, id in
-                        if let id { withAnimation { reader.scrollTo(id, anchor: .center) } }
-                    }
+            if let source = model.selectedPrompt, source.deletedAt == nil {
+                Text(source.title).font(.title3).padding(14)
+                if !source.tags.isEmpty {
+                    Text(source.tags).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14)
+                }
+                PlaceholderEditor(identity: .prompt(source.id), editable: false,
+                                  text: .constant(source.body),
+                                  styles: .constant(source.placeholderStyles),
+                                  insertion: .constant(nil))
+                    .padding(14)
+            } else {
+                ContentUnavailableView("选择来源提示词", systemImage: "doc.text")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private var resultColumn: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("组合结果").font(.headline)
+                Spacer()
+                Button("复制全部") { model.copy(model.workbench.combined().body) }
+                    .disabled(model.workbench.combined().body.isEmpty)
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                Button("另存为新提示词") { model.presentSaveWorkbench() }
+                    .disabled(model.workbench.combined().body.isEmpty)
+            }.padding(14)
+            Divider()
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(model.workbench.modules) { module in
+                            moduleEditor(module)
+                        }
+                    }.padding(12)
+                }
+                .onChange(of: model.selectedWorkbenchID) { _, id in
+                    if let id { withAnimation { reader.scrollTo(id, anchor: .center) } }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

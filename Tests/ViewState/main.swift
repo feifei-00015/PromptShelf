@@ -84,4 +84,18 @@ check(!model.showRouteChoice && model.pendingRoute == nil, "取消切换关闭�
 check(store.prompts.first(where: { $0.id == id })?.baseID == baseBeforeRoute, "取消切换不改变工作起点")
 check(store.prompts.first(where: { $0.id == id })?.body == "改了一半", "取消前已按约定保存草稿")
 
+let sub = try store.addFolder(name: "子文件夹", parentID: folder)
+model.folderID = folder
+model.createPrompt(in: sub)
+let nested = model.selectedPrompt!
+check(nested.folderID == sub, "在子文件夹内新建提示词")
+check(model.childFolders(of: folder).contains { $0.id == sub }, "子文件夹挂在父文件夹下")
+check(model.prompts(in: sub).contains { $0.id == nested.id }, "提示词挂在子文件夹下")
+check(model.prompts(in: folder).allSatisfy { $0.folderID == folder }, "提示词不会串到父文件夹")
+check(model.hasChildren(store.folders.first { $0.id == folder }!), "父文件夹有子项")
+model.toggleFolder(sub)
+check(!model.expandedFolders.contains(sub), "可以折叠子文件夹")
+model.toggleFolder(sub)
+check(model.expandedFolders.contains(sub), "可以展开子文件夹")
+
 print("View model tests passed")
