@@ -7,7 +7,7 @@ PromptShelf 是一款面向 macOS 的轻量级提示词管理器。它把常用�
 - **界面：**SwiftUI；正文与彩色占位符编辑使用 AppKit 的 `NSTextView`。
 - **数据：**系统 SQLite3。提示词、草稿、版本关系、文件夹和工作台状态保存在 `~/Library/Application Support/PromptShelf/prompts.sqlite`。
 - **平台与构建：**macOS 14 及以上；使用 Swift 编写，通过 `scripts/build-app.sh` 编译原生 `.app`，无第三方运行时依赖。
-- **验证：**`scripts/test.sh` 只编译 `Sources/Core` 并运行临时 SQLite 数据库测试；版本资格、工作台规则等纯函数可以在不启动 SwiftUI 的情况下直接测试。
+- **验证：**`scripts/test.sh` 先编译 `Sources/Core` 并运行临时 SQLite 数据库测试（含纯规则），再编译 UI 层运行视图模型交互测试；两步都不渲染界面，也不访问真实数据库。
 
 ## 希望实验的效果
 
@@ -43,6 +43,7 @@ Sources/
     VersionGraphView.swift   WorkbenchView.swift  Sheets.swift  Components.swift
     PlaceholderEditor.swift  AppKit 正文编辑器；EditorIdentity 区分提示词与模块
 Tests/main.swift             Core 行为测试 + 纯规则测试
+Tests/ViewState/main.swift   视图模型交互测试（独立临时库，不渲染界面）
 ```
 
 依赖方向：`UI → LibraryViewModel → LibraryStore → PromptRepository → Database`。`VersionRules` 与 `WorkbenchModel` 不引用存储或界面，返回明确的原因字符串或新状态，便于直接测试。
@@ -60,7 +61,7 @@ Tests/main.swift             Core 行为测试 + 纯规则测试
 - **没有把 Core 提成独立 Swift Package。**先用目录边界加编译范围形成约束：`scripts/test.sh` 只编译 `Sources/Core`，Core 中一旦出现 SwiftUI/AppKit 就会直接编译失败。规则稳定后再考虑建包。
 - **应用操作与界面状态分成两层。**`LibraryStore` 管数据与操作，`LibraryViewModel` 管界面；没有让视图直接持有数据库或拼 SQL。
 - **暂未标注 `@MainActor`。**应用仍是单窗口、主线程同步调用；现在直接标注会让 `App.init` 和命令行测试都要额外处理隔离。迁移 Swift 6 时再统一收紧，并在那时补上线程约束测试。
-- **构建与测试脚本按目录取源文件。**`build-app.sh` 递归编译 `Sources`，`test.sh` 只编译 `Sources/Core`，不再手工维护文件清单。
+- **构建与测试脚本按目录取源文件。**`build-app.sh` 递归编译 `Sources`；`test.sh` 先只编译 `Sources/Core`，再由 `test-viewmodel.sh` 编译 UI 层运行交互测试，不再手工维护文件清单；模块缓存固定在工作区内，避免受系统临时目录权限影响。
 
 ## 尚未完成或验证
 

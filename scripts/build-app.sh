@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "${0:A:h}/.."
-mkdir -p build/vfs
+mkdir -p build/vfs build/module-cache
 APP="$PWD/build/PromptShelf.app"
 STRAY=/Library/Developer/CommandLineTools/usr/include/swift/module.modulemap
 FLAGS=(-O -target "$(uname -m)-apple-macos14.0")
@@ -17,7 +17,7 @@ fi
 
 SOURCES=("${(@f)$(find Sources -name '*.swift' | sort)}")
 mkdir -p "$APP/Contents/MacOS"
-xcrun swiftc "${FLAGS[@]}" -parse-as-library "${SOURCES[@]}" -o "$APP/Contents/MacOS/PromptShelf"
+xcrun swiftc "${FLAGS[@]}" -module-cache-path "$PWD/build/module-cache" -parse-as-library "${SOURCES[@]}" -o "$APP/Contents/MacOS/PromptShelf"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP" >/dev/null
 echo "$APP"

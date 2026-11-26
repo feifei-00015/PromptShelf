@@ -1,0 +1,87 @@
+import AppKit
+import Combine
+import Foundation
+
+func check(_ value: @autoclosure () -> Bool, _ message: String) {
+    if !value() { fatalError("FAIL: " + message) }
+    print("ok -", message)
+}
+
+let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PromptShelfVM-\(UUID())")
+defer { try? FileManager.default.removeItem(at: dir) }
+
+let store = try LibraryStore(databaseURL: dir.appendingPathComponent("prompts.sqlite"))
+let folder = try store.addFolder(name: "科研", parentID: nil)
+let id = try store.createDraftPrompt(folderID: folder)
+try store.loadRevisions(for: id)
+for n in 1...5 {
+    try store.saveDraft(promptID: id, title: "论文润色", body: "第 \(n) 稿", tags: "科研")
+    _ = try store.commit(promptID: id, versionName: "v\(n)", summary: "提交 \(n)", details: "")
+}
+let otherID = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: otherID)
+try store.saveDraft(promptID: otherID, title: "代码审查", body: "审查这段代码", tags: "编程")
+_ = try store.commit(promptID: otherID, versionName: "", note: "初始")
+
+let model = LibraryViewModel(store: store)
+var events = 0
+let cancel = model.objectWillChange.sink { _ in events += 1 }
+
+model.promptID = id
+check(model.title == "论文润色", "选择提示词后载入草稿")
+check(store.revisions.count == 5, "载入五个版本")
+check(!model.hasChanges, "刚载入时无改动")
+
+model.draftBody = "第六稿"
+check(model.hasChanges && model.draftDiffersFromBase, "编辑后标记改动")
+check(model.saveDraft() && !model.hasChanges, "保存草稿后改动清除")
+
+events = 0
+model.commitSummary = "模型层提交"
+_ = model.commitVersion()
+check(store.revisions.count == 6, "提交新增版本")
+check(model.commitSummary.isEmpty, "提交后清空备注")
+
+let mainRevisions = store.revisions
+    .filter { $0.branchID == store.branches.first(where: { $0.originID == nil })?.id && !$0.archived }
+    .sorted { $0.number < $1.number }
+model.selectedFoldIDs = Set([mainRevisions[1].id, mainRevisions[2].id])
+check(model.foldReason == nil, "可折叠两个连续版本")
+model.foldSelectedNodes()
+check(store.foldGroups.count == 1, "折叠写入数据库")
+model.unfold(store.foldGroups[0])
+check(store.foldGroups.isEmpty, "解除折叠")
+
+let middle = store.revisions.first(where: { $0.id == mainRevisions[1].id })!
+model.archive(middle)
+check(store.revisions.first(where: { $0.id == middle.id })?.archived == true, "移至灰色节点")
+model.unarchive(store.revisions.first(where: { $0.id == middle.id })!)
+check(store.revisions.first(where: { $0.id == middle.id })?.archived == false, "恢复灰色节点")
+
+let visibleBefore = model.visiblePrompts.count
+events = 0
+model.trashPrompt(otherID)
+check(model.visiblePrompts.count == visibleBefore - 1, "垃圾桶移除列表项")
+check(events > 0, "只改持久数据也会通知界面刷新")
+model.restorePrompt(otherID)
+check(model.visiblePrompts.contains(where: { $0.id == otherID }), "恢复提示词")
+
+events = 0
+var board = model.workbench
+board.add()
+model.changeWorkbench(board)
+check(model.workbenchUndo.count == 1, "工作台结构撤销入栈")
+model.saveWorkbenchNow()
+check((try? store.loadWorkbench()) == model.workbench, "工作台立即保存")
+check(events > 0, "工作台变化通知界面")
+
+model.draftBody = "改了一半"
+let baseBeforeRoute = store.prompts.first(where: { $0.id == id })?.baseID
+model.requestRoute(.revision(mainRevisions[0].id))
+check(model.showRouteChoice, "未提交修改时切换旧版需确认")
+model.cancelRoute()
+check(!model.showRouteChoice && model.pendingRoute == nil, "取消切换关闭确认并清空路由")
+check(store.prompts.first(where: { $0.id == id })?.baseID == baseBeforeRoute, "取消切换不改变工作起点")
+check(store.prompts.first(where: { $0.id == id })?.body == "改了一半", "取消前已按约定保存草稿")
+
+print("View model tests passed")
