@@ -3,25 +3,35 @@ import SwiftUI
 /// VSCode 风格的资源管理器：顶部搜索与三个图标按钮，中间可拖拽的文件夹/提示词树，底部标签筛选。
 struct ExplorerPane: View {
     @ObservedObject var model: LibraryViewModel
-    @State private var trashExpanded = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            Divider()
-            treeArea
-            if model.tagsVisible {
-                VerticalResizeHandle(height: $model.tagPanelHeight, range: 90...400)
-                tagPanel
-            }
-            if trashExpanded {
+        GeometryReader { geometry in
+            let paneHeight = geometry.size.height
+            let tagHeight = model.tagsVisible
+                ? ExplorerLayout.tagPanelHeight(stored: model.tagPanelHeight, paneHeight: paneHeight)
+                : 0
+            let trashHeight = ExplorerLayout.trashListHeight(
+                itemCount: model.trashItemCount, paneHeight: paneHeight, tagHeight: tagHeight)
+
+            VStack(spacing: 0) {
+                topBar
                 Divider()
-                trashList
+                treeArea
+                if model.trashExpanded {
+                    Divider()
+                    trashList.frame(height: trashHeight)
+                }
+                Divider()
+                trashRow
+                if model.tagsVisible {
+                    VerticalResizeHandle(
+                        height: Binding(get: { tagHeight }, set: { model.tagPanelHeight = $0 }),
+                        range: 90...max(90, paneHeight - 300))
+                    tagPanel.frame(height: tagHeight)
+                }
             }
-            Divider()
-            trashRow
+            .background(Color(nsColor: .controlBackgroundColor))
         }
-        .background(Color(nsColor: .controlBackgroundColor))
     }
 
     // MARK: - 顶部
@@ -92,6 +102,7 @@ struct ExplorerPane: View {
                     model.dropExplorerPayload(payloads, into: nil)
                 }
         }
+        .scrollIndicators(.hidden)
         .contextMenu {
             Button("新建文件夹…") {
                 model.folderID = nil
@@ -124,30 +135,34 @@ struct ExplorerPane: View {
 
     // MARK: - 垃圾桶（作为树里的文件夹）
 
-    /// 固定在左栏最底部的垃圾桶。展开时列表向上生长。
+    /// 固定在左栏底部的垃圾桶。默认在最下方；标签筛选打开时会被顶到标签面板上方。
     private var trashRow: some View {
-        Button { trashExpanded.toggle() } label: {
+        Button { model.trashExpanded.toggle() } label: {
             HStack(spacing: 5) {
-                Image(systemName: trashExpanded ? "chevron.down" : "chevron.up")
+                Image(systemName: model.trashExpanded ? "chevron.down" : "chevron.up")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 10)
-                    .opacity(model.trashedPrompts.isEmpty ? 0 : 1)
+                    .opacity(model.trashItemCount == 0 ? 0 : 1)
                 Image(systemName: "trash").font(.caption).foregroundStyle(.secondary)
                 Text("垃圾桶").font(.callout)
                 Spacer()
-                Text("\(model.trashedPrompts.count)").font(.caption2).foregroundStyle(.tertiary)
+                Text("\(model.trashRootCount)").font(.caption2).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 10)
             .frame(height: 28)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("清空垃圾桶", role: .destructive) { model.confirmPurgeAllTrash = true }
+                .disabled(model.trashItemCount == 0)
+        }
     }
 
     @ViewBuilder
     private var trashList: some View {
-        if model.trashedPrompts.isEmpty {
+        if model.trashItemCount == 0 {
             Text("垃圾桶为空")
                 .font(.caption2).foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,14 +170,17 @@ struct ExplorerPane: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
-                    ForEach(model.trashedPrompts) { prompt in
+                    ForEach(model.trashRootFolders) { folder in
+                        TrashedFolderRow(model: model, folder: folder, depth: 1)
+                    }
+                    ForEach(model.trashRootPrompts) { prompt in
                         ExplorerPromptRow(model: model, prompt: prompt, depth: 1, trashed: true)
                     }
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 6)
             }
-            .frame(height: min(CGFloat(model.trashedPrompts.count) * 25 + 12, 180))
+            .scrollIndicators(.hidden)
         }
     }
 
@@ -194,13 +212,68 @@ struct ExplorerPane: View {
                     }
                     .padding(2)
                 }
+                .scrollIndicators(.hidden)
             }
         }
         .padding(.horizontal, 8)
         .padding(.top, 2)
         .padding(.bottom, 8)
-        .frame(height: model.tagPanelHeight, alignment: .top)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .underPageBackgroundColor).opacity(0.6))
+    }
+}
+
+/// 垃圾桶里的文件夹：恢复时连同子文件夹和提示词一起还原。
+struct TrashedFolderRow: View {
+    @ObservedObject var model: LibraryViewModel
+    let folder: Folder
+    let depth: Int
+    @State private var expanded = true
+    @State private var hovering = false
+
+    private var children: [Folder] { model.trashChildFolders(of: folder.id) }
+    private var prompts: [Prompt] { model.trashedPrompts(in: folder.id) }
+    private var hasChildren: Bool { !children.isEmpty || !prompts.isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 5) {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 10)
+                    .opacity(hasChildren ? 1 : 0)
+                Image(systemName: "folder").font(.caption).foregroundStyle(.secondary)
+                Text(folder.name).font(.callout).lineLimit(1)
+                Spacer()
+            }
+            .padding(.leading, 6 + CGFloat(depth) * 14)
+            .padding(.trailing, 6)
+            .frame(height: 24)
+            .background(hovering ? Color.primary.opacity(0.06) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+            .onTapGesture { expanded.toggle() }
+            .onHover { hovering = $0 }
+            .contextMenu {
+                if folder.trashRootID == folder.id {
+                    Button("恢复文件夹") { model.restoreTrashedFolder(folder) }
+                    Button("永久删除文件夹", role: .destructive) { model.confirmPurgeFolderID = folder.id }
+                } else {
+                    Button("随顶层文件夹一起恢复或删除") {}.disabled(true)
+                }
+            }
+
+            if expanded {
+                ForEach(children) { child in
+                    TrashedFolderRow(model: model, folder: child, depth: depth + 1)
+                }
+                ForEach(prompts) { prompt in
+                    ExplorerPromptRow(model: model, prompt: prompt, depth: depth + 1,
+                                      trashed: true, restorable: false)
+                }
+            }
+        }
     }
 }
 
@@ -296,6 +369,7 @@ struct ExplorerPromptRow: View {
     let prompt: Prompt
     let depth: Int
     var trashed = false
+    var restorable = true
     @State private var hovering = false
     @State private var dropTargeted = false
 
@@ -332,7 +406,11 @@ struct ExplorerPromptRow: View {
         } isTargeted: { dropTargeted = $0 && !trashed }
         .contextMenu {
             if trashed {
-                Button("恢复提示词") { model.restorePrompt(prompt.id) }
+                if restorable {
+                    Button("恢复提示词") { model.restorePrompt(prompt.id) }
+                } else {
+                    Button("恢复需还原所属文件夹") {}.disabled(true)
+                }
                 Button("永久删除", role: .destructive) { model.confirmPurgePromptID = prompt.id }
             } else {
                 Button("复制提示词") { model.copy(prompt.body) }

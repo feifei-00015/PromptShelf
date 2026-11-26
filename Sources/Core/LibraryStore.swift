@@ -4,6 +4,7 @@ import Foundation
 /// 对外暴露界面需要的可观察数据。所有业务判断委托给 `VersionRules`，所有 SQL 委托给 `PromptRepository`。
 final class LibraryStore: ObservableObject {
     @Published private(set) var folders: [Folder] = []
+    @Published private(set) var trashedFolders: [Folder] = []
     @Published private(set) var prompts: [Prompt] = []
     @Published private(set) var revisions: [Revision] = []
     @Published private(set) var branches: [PromptBranch] = []
@@ -26,6 +27,7 @@ final class LibraryStore: ObservableObject {
 
     func reload() throws {
         folders = try repository.folders()
+        trashedFolders = try repository.deletedFolders()
         prompts = try repository.prompts()
     }
 
@@ -57,9 +59,64 @@ final class LibraryStore: ObservableObject {
         try reload()
     }
 
-    func deleteFolder(_ id: Int) throws {
-        try repository.deleteFolder(id: id)
+    /// 把文件夹连同子文件夹和提示词一起移入垃圾桶，恢复时可以整体还原。
+    func trashFolder(_ id: Int, at date: Date = Date()) throws {
+        guard folders.contains(where: { $0.id == id }) else {
+            throw StoreError.invalidInput("文件夹不存在")
+        }
+        let all = try repository.allFolders()
+        let folderIDs = subtreeFolderIDs(rootedAt: id, in: all)
+        let promptIDs = prompts.filter { prompt in
+            guard let folderID = prompt.folderID else { return false }
+            return folderIDs.contains(folderID)
+        }.map(\.id)
+        try repository.transaction {
+            for promptID in promptIDs {
+                try repository.markPromptTrashedInFolder(id: promptID, at: date, rootID: id)
+            }
+            for folderID in folderIDs {
+                try repository.markFolderTrashed(id: folderID, at: date, rootID: id)
+            }
+        }
         try reload()
+    }
+
+    func restoreFolder(_ id: Int) throws {
+        guard trashedFolders.contains(where: { $0.id == id && $0.trashRootID == id }) else {
+            throw StoreError.invalidInput("只能恢复垃圾桶顶层的文件夹")
+        }
+        try repository.transaction { try repository.restoreFolderBatch(rootID: id) }
+        try reload()
+    }
+
+    func purgeFolder(_ id: Int) throws {
+        guard trashedFolders.contains(where: { $0.id == id && $0.trashRootID == id }) else {
+            throw StoreError.invalidInput("只能永久删除垃圾桶中的文件夹")
+        }
+        let batchFolderIDs = trashedFolders.filter { $0.trashRootID == id }.map(\.id)
+        let batchPromptIDs = Set(prompts.filter { prompt in
+            prompt.folderID.map(batchFolderIDs.contains) ?? false
+        }.map(\.id))
+        let wasLoaded = revisions.first.map { batchPromptIDs.contains($0.promptID) } ?? false
+        try repository.transaction { try repository.purgeFolderBatch(rootID: id) }
+        if wasLoaded { try loadRevisions(for: nil) }
+        try reload()
+    }
+
+    func purgeAllTrash() throws {
+        try repository.transaction { try repository.purgeAllTrash() }
+        try loadRevisions(for: nil)
+        try reload()
+    }
+
+    private func subtreeFolderIDs(rootedAt id: Int, in all: [Folder]) -> [Int] {
+        var result: [Int] = []
+        var queue = [id]
+        while let current = queue.popLast() {
+            result.append(current)
+            queue.append(contentsOf: all.filter { $0.parentID == current }.map(\.id))
+        }
+        return result
     }
 
     func moveFolder(_ id: Int, to parentID: Int?) throws {
@@ -105,6 +162,12 @@ final class LibraryStore: ObservableObject {
     }
 
     func restorePrompt(_ id: Int) throws {
+        guard let prompt = prompts.first(where: { $0.id == id }), prompt.deletedAt != nil else {
+            throw StoreError.invalidInput("提示词不在垃圾桶中")
+        }
+        guard prompt.trashFolderID == nil else {
+            throw StoreError.invalidInput("请先恢复它所在的文件夹")
+        }
         try repository.restorePrompt(id: id)
         try reload()
     }

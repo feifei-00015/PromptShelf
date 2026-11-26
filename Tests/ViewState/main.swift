@@ -127,4 +127,36 @@ check(model.dropExplorerPayload(["prompt:\(otherID)"], into: nil), "提示词可
 check(store.prompts.first { $0.id == otherID }?.folderID == nil, "提示词已回到根目录")
 check(!model.dropExplorerPayload(["folder:\(archive)"], into: archive), "文件夹不能拖到自身")
 
+let trashParent = try store.addFolder(name: "项目", parentID: nil)
+let trashChild = try store.addFolder(name: "论文", parentID: trashParent)
+let nestedTrashPrompt = try store.createDraftPrompt(folderID: trashChild)
+try store.loadRevisions(for: nestedTrashPrompt)
+try store.saveDraft(promptID: nestedTrashPrompt, title: "嵌套提示词", body: "x", tags: "")
+_ = try store.commit(promptID: nestedTrashPrompt, versionName: "", note: "")
+model.folderID = trashParent
+model.deleteSelectedFolder()
+check(!store.folders.contains { $0.id == trashParent }, "删除文件夹后从树中移除")
+check(model.trashRootFolders.contains { $0.id == trashParent }, "垃圾桶列出根文件夹")
+check(model.trashChildFolders(of: trashParent).contains { $0.id == trashChild }, "垃圾桶保留子文件夹")
+check(model.trashedPrompts(in: trashChild).count == 1, "垃圾桶保留文件夹内提示词")
+check(model.trashItemCount >= 2, "垃圾桶统计包含文件夹与提示词")
+let trashedParent = store.trashedFolders.first { $0.id == trashParent }!
+model.restoreTrashedFolder(trashedParent)
+check(store.folders.contains { $0.id == trashChild }, "恢复文件夹时子文件夹一起回来")
+check(model.trashedPrompts(in: trashChild).isEmpty, "恢复后提示词离开垃圾桶")
+
+let tagHeight = ExplorerLayout.tagPanelHeight(stored: 400, paneHeight: 620)
+let manyTrashHeight = ExplorerLayout.trashListHeight(itemCount: 80, paneHeight: 620, tagHeight: tagHeight)
+check(manyTrashHeight <= 180, "垃圾桶列表高度有上限")
+check(ExplorerLayout.treeHeight(paneHeight: 620, tagHeight: tagHeight, trashHeight: manyTrashHeight) >= 120,
+      "垃圾桶展开后仍给提示词树留出空间")
+let fullTrashHeight = ExplorerLayout.trashListHeight(itemCount: 80, paneHeight: 620, tagHeight: 0)
+check(fullTrashHeight == 180, "没有标签面板时垃圾桶列表最多 180")
+check(ExplorerLayout.treeHeight(paneHeight: 620, tagHeight: 0, trashHeight: fullTrashHeight) >= 120,
+      "无标签时垃圾桶也不会遮挡提示词")
+
+model.trashPrompt(nestedTrashPrompt)
+model.purgeAllTrash()
+check(model.trashItemCount == 0, "清空垃圾桶")
+
 print("View model tests passed")

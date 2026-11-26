@@ -182,6 +182,48 @@ try store.deletePrompt(tokenID)
 check(!store.prompts.contains(where: { $0.id == tokenID }) && store.revisions.first?.promptID == id,
       "purge prompt without clearing another prompt's history")
 
+// MARK: - 文件夹垃圾桶
+
+let projectFolder = try store.addFolder(name: "项目", parentID: nil)
+let draftFolder = try store.addFolder(name: "草稿", parentID: projectFolder)
+let folderPrompt = try store.createDraftPrompt(folderID: draftFolder)
+try store.loadRevisions(for: folderPrompt)
+try store.saveDraft(promptID: folderPrompt, title: "文件夹里的提示词", body: "内容", tags: "")
+_ = try store.commit(promptID: folderPrompt, versionName: "", note: "")
+try store.trashFolder(projectFolder)
+check(!store.folders.contains { $0.id == projectFolder || $0.id == draftFolder }, "文件夹整体移入垃圾桶")
+check(store.trashedFolders.contains { $0.id == projectFolder && $0.trashRootID == projectFolder }, "垃圾桶保留根文件夹")
+check(store.prompts.first(where: { $0.id == folderPrompt })?.deletedAt != nil, "提示词随文件夹删除")
+check(store.prompts.first(where: { $0.id == folderPrompt })?.trashFolderID == projectFolder, "提示词记录所属垃圾桶根")
+do { try store.restorePrompt(folderPrompt); fatalError("prompt in trashed folder must not restore alone") }
+catch StoreError.invalidInput { }
+try store.restoreFolder(projectFolder)
+check(store.folders.contains { $0.id == projectFolder } && store.folders.contains { $0.id == draftFolder }, "文件夹整体恢复")
+check(store.prompts.first(where: { $0.id == folderPrompt })?.deletedAt == nil, "提示词随文件夹恢复")
+check(store.prompts.first(where: { $0.id == folderPrompt })?.folderID == draftFolder, "提示词回到原文件夹")
+
+try store.trashFolder(projectFolder)
+try store.purgeFolder(projectFolder)
+check(!store.trashedFolders.contains { $0.id == projectFolder }, "永久删除文件夹")
+check(!store.prompts.contains { $0.id == folderPrompt }, "永久删除文件夹内提示词")
+
+let originFolder = try store.addFolder(name: "论文", parentID: nil)
+let originPrompt = try store.createDraftPrompt(folderID: originFolder)
+try store.loadRevisions(for: originPrompt)
+try store.saveDraft(promptID: originPrompt, title: "原位", body: "x", tags: "")
+_ = try store.commit(promptID: originPrompt, versionName: "", note: "")
+try store.trashPrompt(originPrompt)
+try store.restorePrompt(originPrompt)
+check(store.prompts.first(where: { $0.id == originPrompt })?.folderID == originFolder, "提示词恢复到原文件夹")
+
+try store.trashPrompt(originPrompt)
+try store.trashFolder(originFolder)
+try store.purgeAllTrash()
+check(store.prompts.allSatisfy { $0.deletedAt == nil }, "清空垃圾桶后没有已删除提示词")
+check(store.trashedFolders.isEmpty, "清空垃圾桶后没有已删除文件夹")
+let schemaVersion = try store.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
+check(schemaVersion == 6, "schema reaches v6")
+
 // MARK: - 旧库迁移
 
 let oldURL = dir.appendingPathComponent("old.sqlite")
@@ -202,4 +244,6 @@ check(migrated.revisions.count == 2 && migrated.revisions[0].parentID == migrate
 check(migrated.prompts.first?.body == "新内容" && migrated.branches.first?.name == "main", "migration draft and branch")
 let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
 check(files.contains { $0.hasPrefix("prompts.pre-v2-") }, "migration backup")
+let migratedVersion = try migrated.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
+check(migratedVersion == 6, "old fixture migrates to v6")
 print("Versioning tests passed")

@@ -254,3 +254,32 @@ struct ExplorerIconButtonStyle: ButtonStyle {
                         in: RoundedRectangle(cornerRadius: 5))
     }
 }
+
+/// 左栏底部区域的尺寸约束，保证垃圾桶展开时仍给树留出空间。
+enum ExplorerLayout {
+    static let topChromeHeight: CGFloat = 96
+    static let trashRowHeight: CGFloat = 28
+    static let tagHandleHeight: CGFloat = 5
+    static let minTreeHeight: CGFloat = 150
+    static let maxTrashListHeight: CGFloat = 180
+    static let minTrashListHeight: CGFloat = 60
+
+    static func tagPanelHeight(stored: CGFloat, paneHeight: CGFloat) -> CGFloat {
+        let maximum = max(90, paneHeight - topChromeHeight - minTreeHeight - trashRowHeight - minTrashListHeight)
+        return min(max(90, stored), maximum)
+    }
+
+    static func trashListHeight(itemCount: Int, paneHeight: CGFloat, tagHeight: CGFloat) -> CGFloat {
+        let desired = CGFloat(max(itemCount, 1)) * 25 + 12
+        let maximum = max(minTrashListHeight,
+                          paneHeight - topChromeHeight - minTreeHeight - trashRowHeight
+                          - tagHeight - (tagHeight > 0 ? tagHandleHeight : 0))
+        return max(44, min(desired, min(maxTrashListHeight, maximum)))
+    }
+
+    /// 底部区域占满时，提示词树实际还能拿到的高度。
+    static func treeHeight(paneHeight: CGFloat, tagHeight: CGFloat, trashHeight: CGFloat) -> CGFloat {
+        max(0, paneHeight - topChromeHeight - tagHeight - trashHeight - trashRowHeight
+            - (tagHeight > 0 ? tagHandleHeight : 0) - 3)
+    }
+}

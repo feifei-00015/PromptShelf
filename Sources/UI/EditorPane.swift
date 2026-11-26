@@ -38,7 +38,13 @@ struct EditorPane: View {
             if !model.historyVisible { ModePicker(model: model) }
             Spacer()
             if prompt.deletedAt != nil {
-                Button("恢复提示词") { model.restorePrompt(prompt.id) }
+                if prompt.trashFolderID == nil {
+                    Button("恢复提示词") { model.restorePrompt(prompt.id) }
+                } else {
+                    Button("恢复提示词") {}
+                        .disabled(true)
+                        .help("请先在垃圾桶中恢复它所在的文件夹")
+                }
                 Button("永久删除", role: .destructive) { model.confirmPurgePromptID = prompt.id }
             } else if model.selectedRevision == nil {
                 Button("复制") { model.copy(model.draftBody) }

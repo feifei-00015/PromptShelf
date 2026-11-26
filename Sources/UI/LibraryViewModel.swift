@@ -46,6 +46,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var search = ""
     @Published var expandedFolders: Set<Int> = []
     @Published var tagsVisible = false
+    @Published var trashExpanded = false
     @Published var tagPanelHeight: CGFloat = 150 {
         didSet { UserDefaults.standard.set(Double(tagPanelHeight), forKey: Self.tagPanelHeightKey) }
     }
@@ -81,6 +82,8 @@ final class LibraryViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var confirmPurgePromptID: Int?
     @Published var confirmDeleteFolder = false
+    @Published var confirmPurgeAllTrash = false
+    @Published var confirmPurgeFolderID: Int?
 
     // 布局
     @Published var libraryVisible = true
@@ -481,11 +484,58 @@ final class LibraryViewModel: ObservableObject {
 
     func deleteSelectedFolder() {
         guard let folderID else { return }
-        perform {
-            try store.deleteFolder(folderID)
+        let selectedWasInside = selectedPrompt?.folderID.map { isFolder($0, inside: folderID) } ?? false
+        do {
+            try store.trashFolder(folderID)
             expandedFolders.remove(folderID)
             self.folderID = nil
+            if selectedWasInside { promptID = nil }
+        } catch {
+            errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - 垃圾桶（文件夹与提示词）
+
+    var trashRootFolders: [Folder] {
+        store.trashedFolders.filter { $0.trashRootID == $0.id }
+    }
+
+    var trashRootPrompts: [Prompt] {
+        store.prompts.filter { $0.deletedAt != nil && $0.trashFolderID == nil }
+    }
+
+    var trashItemCount: Int {
+        store.trashedFolders.count + store.prompts.filter { $0.deletedAt != nil }.count
+    }
+
+    var trashRootCount: Int {
+        trashRootFolders.count + trashRootPrompts.count
+    }
+
+    func trashChildFolders(of folderID: Int) -> [Folder] {
+        store.trashedFolders.filter { $0.parentID == folderID }
+    }
+
+    func trashedPrompts(in folderID: Int) -> [Prompt] {
+        store.prompts.filter { $0.deletedAt != nil && $0.folderID == folderID }
+    }
+
+    func restoreTrashedFolder(_ folder: Folder) {
+        perform { try store.restoreFolder(folder.id) }
+    }
+
+    func purgeTrashedFolder(_ folder: Folder) {
+        perform { try store.purgeFolder(folder.id) }
+        if let id = promptID, !store.prompts.contains(where: { $0.id == id }) { promptID = nil }
+        confirmPurgeFolderID = nil
+    }
+
+    func purgeAllTrash() {
+        perform { try store.purgeAllTrash() }
+        promptID = nil
+        trashExpanded = false
+        confirmPurgeAllTrash = false
     }
 
     // MARK: - 资源管理器

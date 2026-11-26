@@ -66,9 +66,24 @@ struct LibraryView: View {
             }
             Button("取消", role: .cancel) { model.confirmPurgePromptID = nil }
         } message: { Text("此操作无法恢复。") }
-        .confirmationDialog("删除文件夹？", isPresented: $model.confirmDeleteFolder) {
-            Button("删除文件夹", role: .destructive) { model.deleteSelectedFolder() }
-        } message: { Text("其中的提示词和子文件夹会移到根目录（未分类），不会删除。") }
+        .confirmationDialog("将文件夹移入垃圾桶？", isPresented: $model.confirmDeleteFolder) {
+            Button("移入垃圾桶", role: .destructive) { model.deleteSelectedFolder() }
+        } message: { Text("文件夹、子文件夹和其中的提示词会一起进入垃圾桶，可从垃圾桶整体恢复。") }
+        .confirmationDialog("清空垃圾桶？", isPresented: $model.confirmPurgeAllTrash) {
+            Button("全部永久删除", role: .destructive) { model.purgeAllTrash() }
+            Button("取消", role: .cancel) { model.confirmPurgeAllTrash = false }
+        } message: { Text("垃圾桶中的 \(model.trashItemCount) 个条目会被永久删除，无法恢复。") }
+        .confirmationDialog("永久删除这个文件夹？", isPresented: Binding(
+            get: { model.confirmPurgeFolderID != nil },
+            set: { if !$0 { model.confirmPurgeFolderID = nil } })) {
+            Button("永久删除", role: .destructive) {
+                if let id = model.confirmPurgeFolderID,
+                   let folder = model.store.trashedFolders.first(where: { $0.id == id }) {
+                    model.purgeTrashedFolder(folder)
+                }
+            }
+            Button("取消", role: .cancel) { model.confirmPurgeFolderID = nil }
+        } message: { Text("文件夹及其中的提示词会被永久删除，无法恢复。") }
         .confirmationDialog("草稿尚未正式提交", isPresented: $model.showRouteChoice) {
             Button("提交后切换") {
                 model.commitThenRoute = true

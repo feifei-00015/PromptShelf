@@ -4,6 +4,10 @@ struct Folder: Identifiable, Hashable {
     let id: Int
     let parentID: Int?
     let name: String
+    let deletedAt: Date?
+    let trashRootID: Int?
+
+    var isTrashed: Bool { deletedAt != nil }
 }
 
 /// 一条提示词的工作副本。草稿内容与版本指针都挂在这里。
@@ -19,6 +23,8 @@ struct Prompt: Identifiable, Hashable {
     let baseID: Int?
     let deletedAt: Date?
     let placeholderStyles: [PlaceholderStyle]
+    /// 非空表示这条提示词是随文件夹一起进入垃圾桶的，值是那次删除的根文件夹 ID。
+    let trashFolderID: Int?
 }
 
 /// 正文里 `【标签】` 的颜色样式。位置与长度使用 UTF-16 偏移，与 NSTextView 保持一致。

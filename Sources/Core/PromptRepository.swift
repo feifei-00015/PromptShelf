@@ -15,9 +15,29 @@ final class PromptRepository {
     // MARK: - 读取
 
     func folders() throws -> [Folder] {
-        try database.query("SELECT id, parent_id, name FROM folders ORDER BY name COLLATE NOCASE") { row in
-            Folder(id: row.int(0), parentID: row.optionalInt(1), name: row.text(2))
+        try database.query("""
+            SELECT id, parent_id, name, deleted_at, trash_root_id FROM folders
+            WHERE deleted_at IS NULL ORDER BY name COLLATE NOCASE
+            """) { self.folder(from: $0) }
+    }
+
+    func deletedFolders() throws -> [Folder] {
+        try database.query("""
+            SELECT id, parent_id, name, deleted_at, trash_root_id FROM folders
+            WHERE deleted_at IS NOT NULL ORDER BY name COLLATE NOCASE
+            """) { self.folder(from: $0) }
+    }
+
+    func allFolders() throws -> [Folder] {
+        try database.query("SELECT id, parent_id, name, deleted_at, trash_root_id FROM folders ORDER BY name COLLATE NOCASE") {
+            self.folder(from: $0)
         }
+    }
+
+    private func folder(from row: Row) -> Folder {
+        Folder(id: row.int(0), parentID: row.optionalInt(1), name: row.text(2),
+               deletedAt: row.optionalDouble(3).map(Date.init(timeIntervalSince1970:)),
+               trashRootID: row.optionalInt(4))
     }
 
     func prompts() throws -> [Prompt] {
@@ -25,7 +45,7 @@ final class PromptRepository {
             SELECT p.id, p.folder_id, COALESCE(p.draft_title, '未命名提示词'),
                    COALESCE(p.draft_body, ''), COALESCE(p.draft_tags, ''),
                    COALESCE(b.number, 0), COALESCE(p.draft_saved_at, 0), p.branch_id, p.base_revision_id,
-                   p.deleted_at, COALESCE(p.draft_placeholder_styles, '[]')
+                   p.deleted_at, COALESCE(p.draft_placeholder_styles, '[]'), p.trash_folder_id
             FROM prompts p LEFT JOIN revisions b ON b.id = p.base_revision_id
             ORDER BY p.draft_saved_at DESC, p.id DESC
             """) { row in
@@ -33,7 +53,8 @@ final class PromptRepository {
                    tags: row.text(4), version: row.int(5), updatedAt: Date(timeIntervalSince1970: row.double(6)),
                    branchID: row.optionalInt(7), baseID: row.optionalInt(8),
                    deletedAt: row.optionalDouble(9).map(Date.init(timeIntervalSince1970:)),
-                   placeholderStyles: decodePlaceholderStyles(row.text(10)))
+                   placeholderStyles: decodePlaceholderStyles(row.text(10)),
+                   trashFolderID: row.optionalInt(11))
         }
     }
 
@@ -85,6 +106,48 @@ final class PromptRepository {
         try database.execute("UPDATE folders SET parent_id = ? WHERE id = ?", [parentID.map(String.init), String(id)])
     }
 
+    func markFolderTrashed(id: Int, at date: Date, rootID: Int) throws {
+        try database.execute("""
+            UPDATE folders SET deleted_at = COALESCE(deleted_at, ?), trash_root_id = ? WHERE id = ?
+            """, [String(date.timeIntervalSince1970), String(rootID), String(id)])
+    }
+
+    func markPromptTrashedInFolder(id: Int, at date: Date, rootID: Int) throws {
+        try database.execute("""
+            UPDATE prompts SET deleted_at = COALESCE(deleted_at, ?), trash_folder_id = ? WHERE id = ?
+            """, [String(date.timeIntervalSince1970), String(rootID), String(id)])
+    }
+
+    func restoreFolderBatch(rootID: Int) throws {
+        try database.execute("UPDATE folders SET deleted_at = NULL, trash_root_id = NULL WHERE trash_root_id = ?",
+                             [String(rootID)])
+        try database.execute("UPDATE prompts SET deleted_at = NULL, trash_folder_id = NULL WHERE trash_folder_id = ?",
+                             [String(rootID)])
+    }
+
+    /// 永久删除一个文件夹批次：先删提示词，再删文件夹，避免外键把提示词移到根目录。
+    func purgeFolderBatch(rootID: Int) throws {
+        let folderIDs = try database.query("SELECT id FROM folders WHERE trash_root_id = ?", [String(rootID)]) { $0.int(0) }
+        guard !folderIDs.isEmpty else { return }
+        try deletePrompts(inFolders: folderIDs)
+        try deleteFolders(folderIDs)
+    }
+
+    func purgeAllTrash() throws {
+        try database.execute("DELETE FROM prompts WHERE deleted_at IS NOT NULL")
+        try database.execute("DELETE FROM folders WHERE deleted_at IS NOT NULL")
+    }
+
+    private func deletePrompts(inFolders ids: [Int]) throws {
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ", ")
+        try database.execute("DELETE FROM prompts WHERE folder_id IN (\(placeholders))", ids.map { String($0) })
+    }
+
+    private func deleteFolders(_ ids: [Int]) throws {
+        let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ", ")
+        try database.execute("DELETE FROM folders WHERE id IN (\(placeholders))", ids.map { String($0) })
+    }
+
     // MARK: - 提示词
 
     /// 新建提示词，同时建立主线分支。返回提示词 ID。
@@ -111,12 +174,14 @@ final class PromptRepository {
     }
 
     func trashPrompt(id: Int, at date: Date) throws {
-        try database.execute("UPDATE prompts SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
-                             [String(date.timeIntervalSince1970), String(id)])
+        try database.execute("""
+            UPDATE prompts SET deleted_at = ?, trash_folder_id = NULL WHERE id = ? AND deleted_at IS NULL
+            """, [String(date.timeIntervalSince1970), String(id)])
     }
 
     func restorePrompt(id: Int) throws {
-        try database.execute("UPDATE prompts SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL", [String(id)])
+        try database.execute("UPDATE prompts SET deleted_at = NULL, trash_folder_id = NULL WHERE id = ? AND deleted_at IS NOT NULL",
+                             [String(id)])
     }
 
     func deletePrompt(id: Int) throws {

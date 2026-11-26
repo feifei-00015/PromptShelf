@@ -105,6 +105,15 @@ extension Database {
                 try execute("PRAGMA user_version = 5")
             }
         }
+        if version < 6 {
+            if version == 5 { try backupBeforeMigration(label: "v6") }
+            try transaction {
+                try execute("ALTER TABLE folders ADD COLUMN deleted_at REAL")
+                try execute("ALTER TABLE folders ADD COLUMN trash_root_id INTEGER")
+                try execute("ALTER TABLE prompts ADD COLUMN trash_folder_id INTEGER")
+                try execute("PRAGMA user_version = 6")
+            }
+        }
     }
 
     private func backupBeforeMigration(label: String) throws {
