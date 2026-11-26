@@ -88,10 +88,13 @@ enum StoreError: LocalizedError {
 }
 
 enum TagText {
-    static func normalized(_ value: String) -> String {
+    static func list(_ value: String) -> [String] {
         value.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-            .joined(separator: ", ")
+    }
+
+    static func normalized(_ value: String) -> String {
+        list(value).joined(separator: ", ")
     }
 }

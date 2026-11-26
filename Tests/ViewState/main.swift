@@ -98,4 +98,17 @@ check(!model.expandedFolders.contains(sub), "可以折叠子文件夹")
 model.toggleFolder(sub)
 check(model.expandedFolders.contains(sub), "可以展开子文件夹")
 
+check(model.tagSummaries.contains { $0.name == "科研" }, "标签汇总包含已有标签")
+let researchCount = model.visiblePrompts.filter { TagText.list($0.tags).contains("科研") }.count
+model.toggleTag("科研")
+check(model.selectedTags == ["科研"], "点击标签后选中")
+check(model.isFiltering, "标签筛选进入过滤状态")
+check(model.visiblePrompts.count == researchCount, "按标签筛选出对应提示词")
+model.toggleTag("编程")
+check(model.visiblePrompts.count >= researchCount, "多选标签取并集")
+model.clearTagFilter()
+check(model.selectedTags.isEmpty && !model.isFiltering, "清除标签筛选")
+check(TagStyle.hex(for: "科研") == TagStyle.hex(for: "科研"), "标签颜色稳定")
+check(TagStyle.palette.contains(TagStyle.hex(for: "科研")), "标签颜色来自调色板")
+
 print("View model tests passed")

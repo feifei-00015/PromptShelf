@@ -1,33 +1,60 @@
 import SwiftUI
 
-/// VSCode 风格的资源管理器：文件夹可以无限嵌套，提示词直接挂在文件夹下面。
+/// VSCode 风格的资源管理器：顶部搜索与新建入口，中间多级文件夹与提示词，底部标签筛选与垃圾桶。
 struct ExplorerPane: View {
     @ObservedObject var model: LibraryViewModel
+    @State private var showTrash = false
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader("资源管理器", systemImage: "folder") {
-                Text("\(model.store.prompts.filter { $0.deletedAt == nil }.count)")
-                    .font(.caption).foregroundStyle(.tertiary)
-            }
-            searchField
+            topBar
             Divider()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    if model.search.isEmpty {
-                        tree
-                        trashSection
-                    } else {
-                        searchResults
-                    }
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 6)
+            treeArea
+            if model.tagsVisible {
+                VerticalResizeHandle(height: $model.tagPanelHeight, range: 90...400)
+                tagPanel
             }
             Divider()
-            bottomBar
+            trashBar
         }
         .background(Color(nsColor: .controlBackgroundColor))
+    }
+
+    // MARK: - 顶部
+
+    private var topBar: some View {
+        VStack(spacing: 6) {
+            searchField
+            HStack(spacing: 6) {
+                Button { model.createPrompt() } label: {
+                    Label("提示词", systemImage: "doc.badge.plus")
+                        .lineLimit(1)
+                }
+                .buttonStyle(ExplorerActionStyle())
+                .help("在当前文件夹中新建提示词")
+
+                Button { model.beginNewFolder() } label: {
+                    Label("文件夹", systemImage: "folder.badge.plus")
+                        .lineLimit(1)
+                }
+                .buttonStyle(ExplorerActionStyle())
+                .help("在当前文件夹中新建子文件夹")
+
+                Button { model.tagsVisible.toggle() } label: {
+                    Image(systemName: "tag")
+                        .frame(width: 26, height: 24)
+                        .background(model.tagsVisible || !model.selectedTags.isEmpty
+                                    ? Color.accentColor.opacity(0.2)
+                                    : Color.primary.opacity(0.06),
+                                    in: RoundedRectangle(cornerRadius: 5))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("标签筛选")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
     }
 
     private var searchField: some View {
@@ -47,97 +74,146 @@ struct ExplorerPane: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 5))
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+    }
+
+    // MARK: - 树
+
+    private var treeArea: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 1) {
+                tree
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contextMenu {
+            Button("新建文件夹…") {
+                model.folderID = nil
+                model.beginNewFolder()
+            }
+            Button("新建提示词") { model.createPrompt(in: nil) }
+        }
     }
 
     @ViewBuilder
     private var tree: some View {
-        ForEach(model.rootFolders) { folder in
-            ExplorerFolderRow(model: model, folder: folder, depth: 0)
-        }
-        ForEach(model.prompts(in: nil)) { prompt in
-            ExplorerPromptRow(model: model, prompt: prompt, depth: 0)
-        }
-        if model.rootFolders.isEmpty && model.prompts(in: nil).isEmpty {
-            Text("还没有内容，点击下方 + 新建")
-                .font(.caption).foregroundStyle(.secondary)
-                .padding(.horizontal, 8).padding(.vertical, 10)
-        }
-    }
-
-    @ViewBuilder
-    private var searchResults: some View {
-        if model.visiblePrompts.isEmpty {
-            Text("没有搜索结果")
+        if model.isFiltering && model.rootFolders.isEmpty && model.prompts(in: nil).isEmpty {
+            Text("没有匹配的提示词")
                 .font(.caption).foregroundStyle(.secondary)
                 .padding(.horizontal, 8).padding(.vertical, 10)
         } else {
-            ForEach(model.visiblePrompts) { prompt in
+            ForEach(model.rootFolders) { folder in
+                ExplorerFolderRow(model: model, folder: folder, depth: 0)
+            }
+            ForEach(model.prompts(in: nil)) { prompt in
                 ExplorerPromptRow(model: model, prompt: prompt, depth: 0)
             }
+            if !model.isFiltering && model.rootFolders.isEmpty && model.prompts(in: nil).isEmpty {
+                Text("还没有内容，用上方的按钮新建")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.horizontal, 8).padding(.vertical, 10)
+            }
         }
     }
 
-    private var trashSection: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Divider().padding(.vertical, 6)
-            Button {
-                model.trashExpanded.toggle()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: model.trashExpanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 10)
-                    Image(systemName: "trash").font(.caption).foregroundStyle(.secondary)
-                    Text("垃圾桶").font(.callout)
-                    Spacer()
-                    Text("\(model.trashedPrompts.count)").font(.caption2).foregroundStyle(.tertiary)
-                }
-                .padding(.horizontal, 6).frame(height: 24)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+    // MARK: - 标签筛选
 
-            if model.trashExpanded {
-                if model.trashedPrompts.isEmpty {
-                    Text("垃圾桶为空")
-                        .font(.caption2).foregroundStyle(.tertiary)
-                        .padding(.leading, 28).padding(.vertical, 4)
-                } else {
-                    ForEach(model.trashedPrompts) { prompt in
-                        ExplorerPromptRow(model: model, prompt: prompt, depth: 1, trashed: true)
+    private var tagPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("标签筛选").font(.caption).foregroundStyle(.secondary)
+                if !model.selectedTags.isEmpty {
+                    Text("已选 \(model.selectedTags.count) 个").font(.caption2).foregroundStyle(.tertiary)
+                }
+                Spacer()
+                if !model.selectedTags.isEmpty {
+                    Button("清除") { model.clearTagFilter() }
+                        .buttonStyle(.plain).font(.caption)
+                }
+            }
+            if model.tagSummaries.isEmpty {
+                Text("还没有标签。在提示词的标签栏里添加后，会出现在这里。")
+                    .font(.caption2).foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ScrollView {
+                    FlowLayout(spacing: 6) {
+                        ForEach(model.tagSummaries) { item in
+                            TagChip(model: model, tag: item.name, count: item.count)
+                        }
                     }
+                    .padding(2)
                 }
-            }
-        }
-    }
-
-    private var bottomBar: some View {
-        HStack(spacing: 4) {
-            Button { model.createPrompt() } label: {
-                Image(systemName: "plus")
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("在当前文件夹中新建提示词")
-            Button { model.beginNewFolder() } label: {
-                Image(systemName: "folder.badge.plus")
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("在当前文件夹中新建子文件夹")
-            Spacer()
-            if let folderID = model.folderID {
-                Text(model.store.folders.first { $0.id == folderID }?.name ?? "根目录")
-                    .font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
             }
         }
         .padding(.horizontal, 8)
-        .frame(height: 32)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
+        .frame(height: model.tagPanelHeight, alignment: .top)
+        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.6))
+    }
+
+    // MARK: - 垃圾桶
+
+    private var trashBar: some View {
+        Button { showTrash.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "trash")
+                Text("垃圾桶")
+                Spacer()
+                Text("\(model.trashedPrompts.count)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.callout)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $showTrash, arrowEdge: .top) { trashPopover }
+    }
+
+    private var trashPopover: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("垃圾桶").font(.headline).padding(12)
+            Divider()
+            if model.trashedPrompts.isEmpty {
+                Text("垃圾桶为空")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView {
+                    VStack(spacing: 1) {
+                        ForEach(model.trashedPrompts) { prompt in
+                            Button {
+                                model.choosePrompt(prompt.id)
+                                showTrash = false
+                            } label: {
+                                HStack {
+                                    Text(prompt.title).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .font(.callout)
+                                .padding(.horizontal, 10)
+                                .frame(height: 26)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("恢复提示词") { model.restorePrompt(prompt.id) }
+                                Button("永久删除", role: .destructive) { model.confirmPurgePromptID = prompt.id }
+                            }
+                        }
+                    }
+                    .padding(6)
+                }
+                .frame(maxHeight: 260)
+            }
+        }
+        .frame(width: 260)
     }
 }
 
@@ -147,15 +223,20 @@ struct ExplorerFolderRow: View {
     let depth: Int
     @State private var hovering = false
 
-    private var isExpanded: Bool { model.expandedFolders.contains(folder.id) }
+    private var isExpanded: Bool { model.isFiltering || model.expandedFolders.contains(folder.id) }
     private var isSelected: Bool { model.promptID == nil && model.folderID == folder.id }
     private var hasChildren: Bool { model.hasChildren(folder) }
+
+    private var visibleChildren: [Folder] {
+        let children = model.childFolders(of: folder.id)
+        return model.isFiltering ? children.filter(model.folderMatches) : children
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             row
             if isExpanded {
-                ForEach(model.childFolders(of: folder.id)) { child in
+                ForEach(visibleChildren) { child in
                     ExplorerFolderRow(model: model, folder: child, depth: depth + 1)
                 }
                 ForEach(model.prompts(in: folder.id)) { prompt in
@@ -248,5 +329,28 @@ struct ExplorerPromptRow: View {
                 Button("删除整个提示词", role: .destructive) { model.trashPrompt(prompt.id) }
             }
         }
+    }
+}
+
+struct TagChip: View {
+    @ObservedObject var model: LibraryViewModel
+    let tag: String
+    let count: Int
+
+    private var selected: Bool { model.selectedTags.contains(tag) }
+
+    var body: some View {
+        Button { model.toggleTag(tag) } label: {
+            HStack(spacing: 4) {
+                Text(tag).font(.caption)
+                Text("\(count)").font(.caption2).opacity(0.75)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .background(TagStyle.color(for: tag).opacity(selected ? 1 : 0.28), in: Capsule())
+            .overlay(Capsule().stroke(TagStyle.color(for: tag).opacity(selected ? 1 : 0.45), lineWidth: 0.5))
+        }
+        .buttonStyle(.plain)
+        .help(selected ? "取消筛选：\(tag)" : "筛选标签：\(tag)")
     }
 }

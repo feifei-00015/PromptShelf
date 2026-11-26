@@ -45,7 +45,11 @@ final class LibraryViewModel: ObservableObject {
     @Published var revisionID: Int?
     @Published var search = ""
     @Published var expandedFolders: Set<Int> = []
-    @Published var trashExpanded = false
+    @Published var tagsVisible = false
+    @Published var tagPanelHeight: CGFloat = 150 {
+        didSet { UserDefaults.standard.set(Double(tagPanelHeight), forKey: Self.tagPanelHeightKey) }
+    }
+    @Published var selectedTags: Set<String> = []
 
     // 草稿编辑
     @Published var title = ""
@@ -111,6 +115,7 @@ final class LibraryViewModel: ObservableObject {
     private static let sidebarWidthKey = "PromptShelf.sidebarWidth"
     private static let historyWidthKey = "PromptShelf.historyWidth"
     private static let workbenchWidthKey = "PromptShelf.workbenchSourceWidth"
+    private static let tagPanelHeightKey = "PromptShelf.tagPanelHeight"
     private static let defaultColors = ["#E8A23A", "#5DADE2", "#66BB88", "#BF85D5", "#E87686"]
 
     init(store: LibraryStore) {
@@ -121,6 +126,7 @@ final class LibraryViewModel: ObservableObject {
         self.sidebarWidth = Self.savedWidth(Self.sidebarWidthKey, fallback: 200)
         self.historyWidth = Self.savedWidth(Self.historyWidthKey, fallback: 260)
         self.workbenchSourceWidth = Self.savedWidth(Self.workbenchWidthKey, fallback: 420)
+        self.tagPanelHeight = Self.savedWidth(Self.tagPanelHeightKey, fallback: 150)
         // 视图只观察本对象；持久数据变化时转发，避免只改 store 的操作不刷新界面。
         storeCancellable = store.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
@@ -148,31 +154,76 @@ final class LibraryViewModel: ObservableObject {
             || prompt.placeholderStyles != placeholderStyles
     }
 
-    var visiblePrompts: [Prompt] {
-        store.prompts.filter { prompt in
-            prompt.deletedAt == nil
-                && (search.isEmpty || [prompt.title, prompt.body, prompt.tags].contains {
-                    $0.localizedCaseInsensitiveContains(search)
-                })
+    var isFiltering: Bool { !search.isEmpty || !selectedTags.isEmpty }
+
+    func matchesFilter(_ prompt: Prompt) -> Bool {
+        guard prompt.deletedAt == nil else { return false }
+        if !selectedTags.isEmpty {
+            let tags = Set(TagText.list(prompt.tags))
+            if tags.isDisjoint(with: selectedTags) { return false }
         }
+        if !search.isEmpty {
+            return [prompt.title, prompt.body, prompt.tags].contains {
+                $0.localizedCaseInsensitiveContains(search)
+            }
+        }
+        return true
     }
+
+    var visiblePrompts: [Prompt] { store.prompts.filter(matchesFilter) }
 
     var trashedPrompts: [Prompt] { store.prompts.filter { $0.deletedAt != nil } }
 
-    var rootFolders: [Folder] { store.folders.filter { $0.parentID == nil } }
+    var rootFolders: [Folder] {
+        let roots = store.folders.filter { $0.parentID == nil }
+        return isFiltering ? roots.filter(folderMatches) : roots
+    }
 
     func childFolders(of folderID: Int) -> [Folder] {
         store.folders.filter { $0.parentID == folderID }
     }
 
+    /// 文件夹下按当前搜索与标签筛选过的提示词。
     func prompts(in folderID: Int?) -> [Prompt] {
         store.prompts
-            .filter { $0.deletedAt == nil && $0.folderID == folderID }
+            .filter { $0.folderID == folderID && matchesFilter($0) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
+    func folderMatches(_ folder: Folder) -> Bool {
+        if !prompts(in: folder.id).isEmpty { return true }
+        return childFolders(of: folder.id).contains(where: folderMatches)
+    }
+
     func hasChildren(_ folder: Folder) -> Bool {
-        !childFolders(of: folder.id).isEmpty || !prompts(in: folder.id).isEmpty
+        if isFiltering { return folderMatches(folder) }
+        return !childFolders(of: folder.id).isEmpty || !prompts(in: folder.id).isEmpty
+    }
+
+    struct TagSummary: Identifiable, Hashable {
+        let name: String
+        let count: Int
+        var id: String { name }
+    }
+
+    var tagSummaries: [TagSummary] {
+        var counts: [String: Int] = [:]
+        for prompt in store.prompts where prompt.deletedAt == nil {
+            for tag in Set(TagText.list(prompt.tags)) {
+                counts[tag, default: 0] += 1
+            }
+        }
+        return counts.map { TagSummary(name: $0.key, count: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func toggleTag(_ tag: String) {
+        if selectedTags.contains(tag) { selectedTags.remove(tag) }
+        else { selectedTags.insert(tag) }
+    }
+
+    func clearTagFilter() {
+        selectedTags.removeAll()
     }
 
     var removeVersionReason: String? {

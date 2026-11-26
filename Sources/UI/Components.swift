@@ -145,3 +145,109 @@ struct ResizeHandle: View {
             .accessibilityLabel("调整区域宽度")
     }
 }
+
+/// 标签颜色的确定性映射：同一个标签名始终得到同一种颜色，不需要额外存储。
+enum TagStyle {
+    static let palette = ["#5DADE2", "#66BB88", "#BF85D5", "#E8A23A", "#E87686", "#4DB6AC", "#9575CD", "#FFB74D"]
+
+    static func color(for tag: String) -> Color {
+        let value = Int(hex(for: tag).dropFirst(), radix: 16) ?? 0
+        return Color(red: Double((value >> 16) & 255) / 255,
+                     green: Double((value >> 8) & 255) / 255,
+                     blue: Double(value & 255) / 255)
+    }
+
+    static func hex(for tag: String) -> String {
+        var hash: UInt64 = 1469598103934665603
+        for scalar in tag.unicodeScalars {
+            hash = (hash ^ UInt64(scalar.value)) &* 1099511628211
+        }
+        return palette[Int(hash % UInt64(palette.count))]
+    }
+}
+
+/// 垂直方向的分栏边界：向上拖动增加高度。
+struct VerticalResizeHandle: View {
+    @Binding var height: CGFloat
+    let range: ClosedRange<CGFloat>
+    @State private var startHeight: CGFloat?
+    @State private var hovering = false
+    @State private var cursorPushed = false
+
+    var body: some View {
+        Rectangle()
+            .fill(hovering ? Color.accentColor.opacity(0.45) : Color.gray.opacity(0.22))
+            .frame(height: 5)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                hovering = inside
+                if inside && !cursorPushed {
+                    NSCursor.resizeUpDown.push()
+                    cursorPushed = true
+                } else if !inside && cursorPushed {
+                    NSCursor.pop()
+                    cursorPushed = false
+                }
+            }
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    if startHeight == nil { startHeight = height }
+                    let base = startHeight ?? height
+                    height = min(range.upperBound, max(range.lowerBound, base - value.translation.height))
+                }
+                .onEnded { _ in startHeight = nil })
+            .accessibilityLabel("调整标签面板高度")
+    }
+}
+
+/// 标签胶囊的自动换行布局。
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+        }
+        return CGSize(width: width == .infinity ? x : width, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+struct ExplorerActionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.caption)
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .frame(maxWidth: .infinity)
+            .background(configuration.isPressed ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.07),
+                        in: RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+    }
+}
