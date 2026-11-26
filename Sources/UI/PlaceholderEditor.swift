@@ -43,7 +43,7 @@ final class TokenTextView: NSTextView {
     }
 
     /// 应用颜色；隐藏没有聚焦的占位符里的 `（cN）`，让用户只看到 `【名称】`。
-    func applyAppearance() {
+    func applyAppearance(force: Bool = false) {
         guard let storage = textStorage, !isApplyingAppearance, !hasMarkedText() else { return }
         let text = string
         let tokens = PlaceholderSyntax.tokens(in: text)
@@ -57,7 +57,7 @@ final class TokenTextView: NSTextView {
             if !isEditing(token, selection: selection) { hidden.insert(suffix.location) }
         }
 
-        guard text != lastAppliedText || palette != lastAppliedPalette || hidden != lastHiddenSuffixes else { return }
+        guard force || text != lastAppliedText || palette != lastAppliedPalette || hidden != lastHiddenSuffixes else { return }
         isApplyingAppearance = true
         defer { isApplyingAppearance = false }
 
@@ -215,18 +215,20 @@ struct PlaceholderEditor: NSViewRepresentable {
         view.palette = palette
 
         var needsAppearance = false
+        var forceAppearance = false
         if context.coordinator.loadedIdentity != identity ||
             (context.coordinator.lastBoundText != text && view.string != text) {
             view.string = text
             view.seedStyles(styles)
             context.coordinator.loadedIdentity = identity
             needsAppearance = true
+            forceAppearance = true
         }
         if context.coordinator.lastPalette != palette {
             context.coordinator.lastPalette = palette
             needsAppearance = true
         }
         context.coordinator.lastBoundText = text
-        if needsAppearance { view.applyAppearance() }
+        if needsAppearance { view.applyAppearance(force: forceAppearance) }
     }
 }

@@ -19,6 +19,7 @@ PromptShelf 是一款面向 macOS 的轻量级提示词管理器。它把常用�
 ## 当前已具备
 
 - 资源管理器式多级文件夹（文件夹内可再建文件夹或提示词），提示词以标题挂在所属文件夹下；顶部搜索与三个图标按钮、空白处和文件夹的右键菜单；搜索与剪贴板复制。
+- 鼠标悬停在提示词上会在右侧弹出只读预览，显示标签、简介与作者。
 - 提示词与文件夹都可通过拖动改变位置：拖入文件夹、拖回根目录，文件夹之间不能形成循环。
 - 垃圾桶固定在左栏底部：删除文件夹会把整棵文件夹和提示词一起移入；垃圾桶按原层级展示，恢复文件夹时整体还原，恢复单个提示词回到原文件夹，右键可清空。打开标签筛选面板时垃圾桶被顶到面板上方。
 - 标签筛选面板：在左栏底部展开、可上下拖动调整高度；按提示词标签汇总并赋予固定颜色，未选中半透明、选中实色，支持多选筛选与一键清除。垃圾箱与标签面板的高度会相互让位，展开后仍为提示词树保留最小空间。
@@ -37,17 +38,26 @@ Sources/
     VersionRules.swift       版本操作资格（纯函数，输入 VersionGraph）
     WorkbenchModel.swift     工作台状态与组合/移动/分组规则
     Database.swift           SQLite 连接、语句准备、事务
-    Schema.swift             建表、v2–v5 迁移、升级前一致性备份
+    Schema.swift             建表、v2–v7 迁移、升级前一致性备份
     PromptRepository.swift   全部 SQL 与行映射
     LibraryStore.swift       应用操作与可观察的持久数据
   UI/
     PromptShelfApp.swift     @main、启动失败页
-    LibraryViewModel.swift   搜索、选中、草稿输入、弹窗、工作台状态、分栏宽度
-    LibraryView.swift        窗口布局与确认对话框
-    ExplorerPane.swift      资源管理器：多级文件夹 + 提示词树、搜索、标签筛选、垃圾桶
+    LibraryViewModel.swift   界面状态与操作编排
+      +Explorer.swift        资源管理器、垃圾桶、文件夹/提示词移动
+      +Placeholder.swift     全局占位符调色板
+    LibraryView.swift        窗口布局、分栏与确认对话框
+    ExplorerPane.swift       资源管理器外壳：顶部栏、标签筛选、垃圾桶
+    ExplorerRows.swift       文件夹/提示词/垃圾桶行与拖动预览
+    PromptPreviewCard.swift  提示词悬停预览（标签、简介、作者）
     EditorPane.swift  HistoryPane.swift
-    VersionGraphView.swift   WorkbenchView.swift  Sheets.swift  Components.swift
+    Theme.swift              颜色、标签配色、图标按钮样式
+    LayoutControls.swift     分栏拖拽、流式布局、底部尺寸约束
+    TagViews.swift           尖角标签胶囊
+    PlaceholderSettingsView.swift  占位符颜色设置与预览
     PlaceholderEditor.swift  AppKit 正文编辑器；EditorIdentity 区分提示词与模块
+    VersionGraphView.swift   WorkbenchView.swift  Sheets.swift
+    Components.swift         PaneHeader、ModePicker
 Tests/main.swift             Core 行为测试 + 纯规则测试
 Tests/ViewState/main.swift   视图模型交互测试（独立临时库，不渲染界面）
 ```
@@ -57,7 +67,7 @@ Tests/ViewState/main.swift   视图模型交互测试（独立临时库，不渲
 说明：
 
 - `LibraryStore` 负责完整用户操作（保存草稿、提交与自动分叉、回退、折叠、灰色节点、垃圾桶、工作台读写），并把结果放入 `@Published` 数据；具体 SQL 全在 `PromptRepository`。
-- `LibraryViewModel` 只保存界面状态（当前提示词、预览版本、草稿文本、搜索、弹窗、布局、工作台选择），不写 SQL，也不做资格判断。
+- `LibraryViewModel` 保存界面状态（当前提示词、预览版本、草稿文本、搜索、弹窗、布局、工作台选择）并编排用户操作，不写 SQL，也不做版本资格判断；资源管理器/垃圾桶与占位符调色板已拆到扩展文件。
 - 编辑器身份从整数哈希改为 `EditorIdentity.prompt(Int)` / `.module(UUID)`，切换内容时不再受 `UUID.hashValue` 变化或碰撞影响。
 - `PROMPTSHELF_DATABASE` 环境变量可指定数据库路径，仅用于隔离的构建冒烟测试；正常启动仍使用应用支持目录。
 

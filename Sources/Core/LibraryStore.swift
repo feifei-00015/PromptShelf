@@ -104,8 +104,10 @@ final class LibraryStore: ObservableObject {
     }
 
     func purgeAllTrash() throws {
+        let loadedPromptID = revisions.first?.promptID
+        let loadedWasTrashed = prompts.first(where: { $0.id == loadedPromptID })?.deletedAt != nil
         try repository.transaction { try repository.purgeAllTrash() }
-        try loadRevisions(for: nil)
+        if loadedWasTrashed { try loadRevisions(for: nil) }
         try reload()
     }
 
