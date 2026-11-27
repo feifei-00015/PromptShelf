@@ -6,6 +6,7 @@ private struct GraphItem: Identifiable {
     let inExpandedGroup: Bool
     let x: CGFloat
     let y: CGFloat
+    let showsVersionLabel: Bool
     var id: Int { revision.id }
 }
 
@@ -82,15 +83,17 @@ struct VersionGraphView: View {
         }
         let effectiveBranches = laneBranches.isEmpty ? orderedBranches : laneBranches
         let branchCount = max(effectiveBranches.count, 1)
+        // 主线贴左；右侧给每条分支和版本号留出空间。
+        let startX = sideInset
+        let versionLabelWidth: CGFloat = 22
         let gap: CGFloat
         if branchCount == 1 {
             gap = 0
         } else {
-            let available = max(1, width - sideInset * 2)
-            gap = min(56, max(6, available / CGFloat(branchCount - 1)))
+            let available = max(1, width - startX - versionLabelWidth - 10)
+            gap = min(56, max(12, available / CGFloat(branchCount - 1)))
         }
-        let totalWidth = gap * CGFloat(branchCount - 1)
-        let startX = branchCount == 1 ? width / 2 : (width - totalWidth) / 2
+        let showsVersionLabel = branchCount == 1 || gap >= 34
 
         var result: [GraphItem] = []
         var row = 0
@@ -106,7 +109,8 @@ struct VersionGraphView: View {
                 group: itemGroup,
                 inExpandedGroup: group(for: revision).map { expandedGroups.contains($0.id) } ?? false,
                 x: startX + CGFloat(lane) * gap,
-                y: topInset + CGFloat(row) * rowHeight
+                y: topInset + CGFloat(row) * rowHeight,
+                showsVersionLabel: showsVersionLabel
             ))
             row += 1
         }
@@ -135,6 +139,11 @@ struct VersionGraphView: View {
                         .allowsHitTesting(false)
                     ForEach(graphItems) { item in
                         nodeView(item)
+                    }
+                    ForEach(graphItems) { item in
+                        if item.showsVersionLabel {
+                            versionLabel(item)
+                        }
                     }
                     if let dragStart, let dragCurrent {
                         let rect = selectionRect(from: dragStart, to: dragCurrent)
@@ -261,6 +270,15 @@ struct VersionGraphView: View {
         .position(x: item.x, y: item.y)
     }
 
+    private func versionLabel(_ item: GraphItem) -> some View {
+        Text("#\(item.revision.number)")
+            .font(.system(size: 9, weight: .medium, design: .rounded))
+            .foregroundStyle(item.revision.id == selectedID ? Color.orange : .secondary)
+            .frame(width: 22, alignment: .leading)
+            .position(x: item.x + 21, y: item.y)
+            .allowsHitTesting(false)
+    }
+
     private func accessibilityText(for item: GraphItem) -> String {
         let revision = item.revision
         let summary = revision.summary.isEmpty ? "无备注" : revision.summary
@@ -271,78 +289,91 @@ struct VersionGraphView: View {
 
     @ViewBuilder
     private func detailCard(_ item: GraphItem) -> some View {
-        let revision = item.revision
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("#\(revision.number)")
-                    .font(.headline)
-                Text(branchName(for: revision.branchID))
-                    .font(.caption2)
-                    .fontWeight(.semibold)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(color(for: revision.branchID).opacity(0.16), in: Capsule())
-                Spacer(minLength: 4)
+        if let group = item.group, !item.inExpandedGroup {
+            groupCard(group)
+        } else {
+            revisionCard(item.revision)
+        }
+    }
+
+    private func revisionCard(_ revision: Revision) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(revision.summary.isEmpty ? "无备注" : revision.summary)
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(4)
+                .textSelection(.enabled)
+
+            HStack(spacing: 4) {
+                Text(revision.createdAt, format: .dateTime.year().month().day().hour().minute())
+                Text("· #\(revision.number)")
+                Text("· \(branchName(for: revision.branchID))")
+                    .foregroundStyle(color(for: revision.branchID))
                 if revision.id == baseID {
-                    Text("当前")
-                        .font(.caption2)
+                    Text("· 当前")
                         .foregroundStyle(.orange)
                 }
                 if revision.archived {
-                    Text("灰色")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Text("· 灰色")
                 }
             }
-            Text(revision.createdAt, format: .dateTime.year().month().day().hour().minute())
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
 
-            if let group = item.group, !item.inExpandedGroup {
-                Text("折叠了 \(group.count) 个版本")
-                    .fontWeight(.semibold)
-                let members = groupMembers(group)
-                if let first = members.first, let last = members.last {
-                    Text("\(first.createdAt.formatted(date: .abbreviated, time: .shortened)) — \(last.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(members) { node in
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("#\(node.number)  \(node.summary.isEmpty ? "无备注" : node.summary)")
-                                    .font(.caption)
-                                    .fontWeight(.semibold)
-                                if !node.details.isEmpty {
-                                    Text(node.details)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .textSelection(.enabled)
-                                }
+            Divider()
+
+            Text("简介")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            if revision.details.isEmpty {
+                Text("暂无简介")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            } else {
+                Text(revision.details)
+                    .font(.caption)
+                    .textSelection(.enabled)
+            }
+
+            if !revision.versionName.isEmpty {
+                Text("版本名：\(revision.versionName)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func groupCard(_ group: FoldGroup) -> some View {
+        let members = groupMembers(group)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("折叠了 \(group.count) 个版本")
+                .font(.system(size: 15, weight: .semibold))
+            if let first = members.first, let last = members.last {
+                Text("\(first.createdAt.formatted(date: .abbreviated, time: .shortened)) — \(last.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(members) { node in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("#\(node.number)  \(node.summary.isEmpty ? "无备注" : node.summary)")
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                            if !node.details.isEmpty {
+                                Text(node.details)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 260)
-            } else {
-                Text(revision.summary.isEmpty ? "无备注" : revision.summary)
-                    .font(.system(size: 13, weight: .semibold))
-                    .textSelection(.enabled)
-                if !revision.versionName.isEmpty {
-                    Text("版本名：\(revision.versionName)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-                if !revision.details.isEmpty {
-                    Divider()
-                    Text(revision.details)
-                        .font(.caption)
-                        .textSelection(.enabled)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxHeight: 260)
         }
     }
 
