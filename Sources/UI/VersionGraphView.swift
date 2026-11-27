@@ -9,6 +9,8 @@ private struct GraphItem: Identifiable {
     var id: Int { revision.id }
 }
 
+/// 版本树只画节点，所有文字都放进悬停卡片。
+/// 一条提交占一行，分支决定节点的 x 轨道；不再有横向滚动，也不再在节点旁排备注。
 struct VersionGraphView: View {
     let revisions: [Revision]
     let branches: [PromptBranch]
@@ -30,10 +32,11 @@ struct VersionGraphView: View {
     @State private var dragStart: CGPoint?
     @State private var dragCurrent: CGPoint?
 
-    private let laneWidth: CGFloat = 150
-    private let rowHeight: CGFloat = 32
-    private let hitWidth: CGFloat = 32
-    private let labelWidth: CGFloat = 106
+    private let rowHeight: CGFloat = 36
+    private let topInset: CGFloat = 26
+    private let sideInset: CGFloat = 18
+    private let hitSize: CGFloat = 30
+    private let nodeSize: CGFloat = 11
     private let laneColors: [Color] = [.blue, .teal, .purple, .green, .pink, .indigo, .mint, .brown]
 
     private var orderedBranches: [PromptBranch] {
@@ -49,6 +52,15 @@ struct VersionGraphView: View {
         return laneColors[index % laneColors.count]
     }
 
+    private func branchName(for branchID: Int?) -> String {
+        guard let branch = orderedBranches.first(where: { $0.id == branchID }) else { return "分支" }
+        return branch.originID == nil ? "主线" : branch.name
+    }
+
+    private func branch(for branchID: Int?) -> PromptBranch? {
+        orderedBranches.first { $0.id == branchID }
+    }
+
     private func group(for revision: Revision) -> FoldGroup? {
         foldGroups.first { group in
             guard group.branchID == revision.branchID,
@@ -58,44 +70,54 @@ struct VersionGraphView: View {
         }
     }
 
-    private func positions(mainX: CGFloat) -> [Int: CGPoint] {
-        var result: [Int: CGPoint] = [:]
-        for (index, branch) in orderedBranches.enumerated() {
-            let originY = branch.originID.flatMap { result[$0]?.y }
-            var y = originY.map { $0 + rowHeight } ?? 49
-            for revision in revisions.filter({ $0.branchID == branch.id }).sorted(by: { $0.number < $1.number }) {
-                if let group = group(for: revision), !expandedGroups.contains(group.id), revision.id != group.firstID {
-                    result[revision.id] = result[group.firstID]
-                    continue
-                }
-                if revision.archived {
-                    result[revision.id] = CGPoint(x: mainX + CGFloat(index) * laneWidth + 30, y: y - rowHeight / 2)
-                    continue
-                }
-                result[revision.id] = CGPoint(x: mainX + CGFloat(index) * laneWidth, y: y)
-                y += rowHeight
+    /// 从旧到新、从上到下排成一行一个提交。折叠组只保留最早的那个节点，
+    /// 其余成员的连线会沿 parentID 走到这个代表节点上。
+    private func layout(width: CGFloat) -> [GraphItem] {
+        let ordered = revisions.sorted { a, b in
+            if a.number != b.number { return a.number < b.number }
+            return a.id < b.id
+        }
+        let laneBranches = orderedBranches.filter { branch in
+            revisions.contains { $0.branchID == branch.id }
+        }
+        let effectiveBranches = laneBranches.isEmpty ? orderedBranches : laneBranches
+        let branchCount = max(effectiveBranches.count, 1)
+        let gap: CGFloat
+        if branchCount == 1 {
+            gap = 0
+        } else {
+            let available = max(1, width - sideInset * 2)
+            gap = min(56, max(6, available / CGFloat(branchCount - 1)))
+        }
+        let totalWidth = gap * CGFloat(branchCount - 1)
+        let startX = branchCount == 1 ? width / 2 : (width - totalWidth) / 2
+
+        var result: [GraphItem] = []
+        var row = 0
+        for revision in ordered {
+            if let group = group(for: revision), !expandedGroups.contains(group.id), revision.id != group.firstID {
+                continue
             }
+            let lane = effectiveBranches.firstIndex(where: { $0.id == revision.branchID }) ?? 0
+            let isRepresentative = group(for: revision).map { $0.firstID == revision.id } ?? false
+            let itemGroup = isRepresentative ? group(for: revision) : nil
+            result.append(GraphItem(
+                revision: revision,
+                group: itemGroup,
+                inExpandedGroup: group(for: revision).map { expandedGroups.contains($0.id) } ?? false,
+                x: startX + CGFloat(lane) * gap,
+                y: topInset + CGFloat(row) * rowHeight
+            ))
+            row += 1
         }
         return result
     }
 
-    private func items(mainX: CGFloat) -> [GraphItem] {
-        let places = positions(mainX: mainX)
-        return revisions.compactMap { revision in
-            guard let point = places[revision.id] else { return nil }
-            let group = group(for: revision)
-            if let group, !expandedGroups.contains(group.id), group.firstID != revision.id { return nil }
-            return GraphItem(revision: revision, group: group?.firstID == revision.id ? group : nil,
-                             inExpandedGroup: group.map { expandedGroups.contains($0.id) } ?? false,
-                             x: point.x, y: point.y)
-        }
-    }
-
     var body: some View {
         GeometryReader { geometry in
-            let mainX = geometry.size.width / 2
-            let graphItems = items(mainX: mainX)
-            ScrollView([.horizontal, .vertical]) {
+            let graphItems = layout(width: geometry.size.width)
+            let contentHeight = max(geometry.size.height, (graphItems.last?.y ?? topInset) + topInset + 20)
+            ScrollView(.vertical, showsIndicators: false) {
                 ZStack(alignment: .topLeading) {
                     Rectangle().fill(.clear).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .local)
@@ -106,21 +128,13 @@ struct VersionGraphView: View {
                             .onEnded { value in
                                 let rect = selectionRect(from: dragStart ?? value.startLocation, to: value.location)
                                 selectedFoldIDs = Set(graphItems.filter { rect.contains(CGPoint(x: $0.x, y: $0.y)) }.map(\.id))
-                                dragStart = nil; dragCurrent = nil
+                                dragStart = nil
+                                dragCurrent = nil
                             })
-                    Canvas { context, _ in drawConnections(in: &context, items: graphItems) }.allowsHitTesting(false)
-                    ForEach(Array(orderedBranches.enumerated()), id: \.element.id) { index, branch in
-                        Text(branch.originID == nil ? "主线" : branch.name)
-                            .font(.caption).fontWeight(.semibold).foregroundStyle(color(for: branch.id))
-                            .frame(width: laneWidth - 14, alignment: .leading)
-                            .position(x: mainX + CGFloat(index) * laneWidth + (laneWidth - 14) / 2 - 12, y: 19)
-                            .contextMenu {
-                                Button("切换到此分支") { onSwitchBranch(branch) }
-                                Button("重命名分支") { onRenameBranch(branch) }
-                            }
-                    }
+                    Canvas { context, _ in drawConnections(in: &context, items: graphItems) }
+                        .allowsHitTesting(false)
                     ForEach(graphItems) { item in
-                        nodeButton(item)
+                        nodeView(item)
                     }
                     if let dragStart, let dragCurrent {
                         let rect = selectionRect(from: dragStart, to: dragCurrent)
@@ -131,8 +145,7 @@ struct VersionGraphView: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .frame(width: max(geometry.size.width, mainX + CGFloat(orderedBranches.count) * laneWidth),
-                       height: max(geometry.size.height, (graphItems.map(\.y).max() ?? 49) + 65), alignment: .topLeading)
+                .frame(width: geometry.size.width, height: contentHeight, alignment: .topLeading)
             }
         }
     }
@@ -145,7 +158,7 @@ struct VersionGraphView: View {
     private func visibleParent(of revision: Revision, in visible: [Int: GraphItem]) -> GraphItem? {
         var parentID = revision.parentID
         while let id = parentID {
-            if let item = visible[id], !item.revision.archived { return item }
+            if let item = visible[id] { return item }
             parentID = revisions.first(where: { $0.id == id })?.parentID
         }
         return nil
@@ -153,130 +166,190 @@ struct VersionGraphView: View {
 
     private func drawConnections(in context: inout GraphicsContext, items: [GraphItem]) {
         let visible = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
-        let sameLane = items.filter { item in
-            guard let parent = visibleParent(of: item.revision, in: visible) else { return false }
-            return parent.x == item.x
-        }
-        for item in sameLane + items.filter({ item in
-            guard let parent = visibleParent(of: item.revision, in: visible) else { return false }
-            return parent.x != item.x
-        }) {
+        for item in items {
             guard let parent = visibleParent(of: item.revision, in: visible) else { continue }
+            let dashed = item.revision.archived || parent.revision.archived
+            let branchColor = color(for: item.revision.branchID)
             var path = Path()
-            path.move(to: CGPoint(x: parent.x, y: parent.y))
-            if item.revision.archived {
-                path.addLine(to: CGPoint(x: item.x, y: item.y))
-                context.stroke(path, with: .color(.gray.opacity(0.65)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            if abs(item.x - parent.x) < 0.5 {
+                path.move(to: CGPoint(x: item.x, y: item.y))
+                path.addLine(to: CGPoint(x: parent.x, y: parent.y))
             } else {
-                if parent.x != item.x {
-                    let turnY = parent.y + rowHeight / 2
-                    path.addQuadCurve(to: CGPoint(x: parent.x + 18, y: turnY),
-                                      control: CGPoint(x: parent.x + 18, y: parent.y + 3))
-                    path.addLine(to: CGPoint(x: item.x, y: turnY))
-                }
-                path.addLine(to: CGPoint(x: item.x, y: item.y))
-                context.stroke(path, with: .color(color(for: item.revision.branchID).opacity(0.85)), lineWidth: 1.8)
+                // 分支线先在自己的轨道上走到分叉点附近，再弯进父节点所在轨道，
+                // 避免从子节点处提前并线、穿过中间版本。
+                let bendY = parent.y + rowHeight * 0.5
+                path.move(to: CGPoint(x: item.x, y: item.y))
+                path.addLine(to: CGPoint(x: item.x, y: bendY))
+                path.addQuadCurve(to: CGPoint(x: parent.x, y: bendY - 8),
+                                  control: CGPoint(x: parent.x, y: bendY))
+                path.addLine(to: CGPoint(x: parent.x, y: parent.y))
             }
-        }
-        for group in foldGroups where expandedGroups.contains(group.id) {
-            guard let first = visible[group.firstID], let last = visible[group.lastID] else { continue }
-            let x = first.x - 15
-            var bracket = Path()
-            bracket.move(to: CGPoint(x: x + 5, y: first.y - 13))
-            bracket.addLine(to: CGPoint(x: x, y: first.y - 13))
-            bracket.addLine(to: CGPoint(x: x, y: last.y + 13))
-            bracket.addLine(to: CGPoint(x: x + 5, y: last.y + 13))
-            context.stroke(bracket, with: .color(color(for: group.branchID).opacity(0.4)), lineWidth: 1.2)
+            context.stroke(
+                path,
+                with: .color(dashed ? .gray.opacity(0.55) : branchColor.opacity(0.8)),
+                style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: dashed ? [3, 3] : [])
+            )
         }
     }
 
-    private func nodeButton(_ item: GraphItem) -> some View {
+    private func nodeView(_ item: GraphItem) -> some View {
         let revision = item.revision
-        let branchColor = color(for: revision.branchID)
         let selected = revision.id == selectedID
-        let circleColor: Color = selected ? .orange : revision.archived ? .gray :
-            (item.group != nil && !item.inExpandedGroup) || item.inExpandedGroup ? branchColor.opacity(0.4) : branchColor
-        return HStack(spacing: 4) {
-            Button {
-                selectedFoldIDs.removeAll()
-                if let group = item.group {
-                    if expandedGroups.contains(group.id) { expandedGroups.remove(group.id) }
-                    else { expandedGroups.insert(group.id) }
+        let isBase = revision.id == baseID
+        let isGroup = item.group != nil || item.inExpandedGroup
+        let branchColor = color(for: revision.branchID)
+        let fill: Color = selected ? .orange : (revision.archived ? .gray : (isGroup ? branchColor.opacity(0.55) : branchColor))
+        let diameter: CGFloat = selected ? 17 : (isGroup ? 15 : nodeSize)
+
+        return Button {
+            selectedFoldIDs.removeAll()
+            if let group = item.group {
+                if expandedGroups.contains(group.id) {
+                    expandedGroups.remove(group.id)
+                } else {
+                    expandedGroups.insert(group.id)
                 }
-                else { onSelect(revision) }
-            } label: {
-                ZStack {
-                    Rectangle().fill(Color.white.opacity(0.001))
-                        .frame(width: hitWidth, height: hitWidth)
-                    if revision.id == baseID && !selected {
-                        Circle().stroke(branchColor.opacity(0.8), lineWidth: 1.5).frame(width: 25, height: 25)
-                    }
-                    if selectedFoldIDs.contains(revision.id) && !selected {
-                        Circle().stroke(Color.white.opacity(0.9), lineWidth: 3).frame(width: 26, height: 26)
-                    }
-                    Circle().fill(circleColor).frame(width: selected ? 23 : item.group == nil ? 14 : 18,
-                                                     height: selected ? 23 : item.group == nil ? 14 : 18)
-                    if item.group != nil { Image(systemName: "square.stack.3d.up.fill").font(.system(size: 8)).foregroundStyle(.white) }
-                }
-                .frame(width: hitWidth, height: hitWidth)
-                .contentShape(Rectangle())
+            } else {
+                onSelect(revision)
             }
-            .buttonStyle(.plain)
+        } label: {
+            ZStack {
+                Circle().fill(Color.white.opacity(0.001))
+                    .frame(width: hitSize, height: hitSize)
+                if isBase && !selected {
+                    Circle().stroke(branchColor.opacity(0.9), lineWidth: 1.5)
+                        .frame(width: 20, height: 20)
+                }
+                if selectedFoldIDs.contains(revision.id) && !selected {
+                    Circle().stroke(Color.white.opacity(0.9), lineWidth: 2.5)
+                        .frame(width: 22, height: 22)
+                }
+                Circle().fill(fill)
+                    .frame(width: diameter, height: diameter)
+                if isGroup {
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.system(size: 7))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: hitSize, height: hitSize)
             .contentShape(Rectangle())
-            .accessibilityLabel("\(revision.summary.isEmpty ? "无备注" : revision.summary)，\(revision.createdAt.formatted(date: .abbreviated, time: .shortened))")
-            .help(item.group.map { "\(expandedGroups.contains($0.id) ? "收起" : "展开") \($0.count) 个版本" } ?? "单击预览版本")
-            .onHover { hovering in
-                if hovering { hoveredID = revision.id }
-                else { endHover(for: revision.id) }
-            }
-            .popover(isPresented: Binding(get: { hoveredID == revision.id }, set: { if !$0 { hoveredID = nil; hoveringCardID = nil } }), arrowEdge: .trailing) {
-                hoverCard(item).padding(14).frame(width: 270, alignment: .leading)
-                    .onHover { hovering in
-                        hoveringCardID = hovering ? revision.id : nil
-                        if !hovering { endHover(for: revision.id) }
-                    }
-            }
-            .contextMenu { nodeMenu(item) }
-            Text(item.group != nil && !item.inExpandedGroup ? "折叠 \(item.group!.count) 个版本" :
-                 (revision.summary.isEmpty ? "无备注" : revision.summary))
-                .lineLimit(2)
-                .font(.caption2)
-                .foregroundStyle(revision.archived ? .gray : .primary)
-                .frame(width: labelWidth, alignment: .leading)
-                .allowsHitTesting(false)
         }
-        .frame(width: hitWidth + 4 + labelWidth, alignment: .leading)
-        .position(x: item.x + (hitWidth + 4 + labelWidth) / 2 - hitWidth / 2, y: item.y)
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .accessibilityLabel(accessibilityText(for: item))
+        .onHover { hovering in
+            if hovering {
+                hoveredID = revision.id
+            } else {
+                endHover(for: revision.id)
+            }
+        }
+        .popover(isPresented: Binding(
+            get: { hoveredID == revision.id },
+            set: { if !$0 { hoveredID = nil; hoveringCardID = nil } }
+        ), arrowEdge: .trailing) {
+            detailCard(item)
+                .padding(14)
+                .frame(width: 280, alignment: .leading)
+                .onHover { hovering in
+                    hoveringCardID = hovering ? revision.id : nil
+                    if !hovering { endHover(for: revision.id) }
+                }
+        }
+        .contextMenu { nodeMenu(item) }
+        .position(x: item.x, y: item.y)
     }
 
-    @ViewBuilder private func hoverCard(_ item: GraphItem) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+    private func accessibilityText(for item: GraphItem) -> String {
+        let revision = item.revision
+        let summary = revision.summary.isEmpty ? "无备注" : revision.summary
+        let time = revision.createdAt.formatted(date: .abbreviated, time: .shortened)
+        let group = item.group.map { "，折叠 \($0.count) 个版本" } ?? ""
+        return "#\(revision.number)，\(branchName(for: revision.branchID))，\(summary)，\(time)\(group)"
+    }
+
+    @ViewBuilder
+    private func detailCard(_ item: GraphItem) -> some View {
+        let revision = item.revision
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("#\(revision.number)")
+                    .font(.headline)
+                Text(branchName(for: revision.branchID))
+                    .font(.caption2)
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(color(for: revision.branchID).opacity(0.16), in: Capsule())
+                Spacer(minLength: 4)
+                if revision.id == baseID {
+                    Text("当前")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
+                if revision.archived {
+                    Text("灰色")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Text(revision.createdAt, format: .dateTime.year().month().day().hour().minute())
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             if let group = item.group, !item.inExpandedGroup {
-                let members = revisions.filter { $0.branchID == group.branchID && $0.number >= number(group.firstID) && $0.number <= number(group.lastID) }.sorted { $0.number < $1.number }
-                Text("折叠了 \(group.count) 个版本").fontWeight(.semibold)
+                Text("折叠了 \(group.count) 个版本")
+                    .fontWeight(.semibold)
+                let members = groupMembers(group)
                 if let first = members.first, let last = members.last {
                     Text("\(first.createdAt.formatted(date: .abbreviated, time: .shortened)) — \(last.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 10) {
                         ForEach(members) { node in
-                            Text(node.summary.isEmpty ? "无备注" : node.summary).font(.caption).fontWeight(.semibold)
-                            if !node.details.isEmpty { Text(node.details).font(.caption2).textSelection(.enabled) }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("#\(node.number)  \(node.summary.isEmpty ? "无备注" : node.summary)")
+                                    .font(.caption)
+                                    .fontWeight(.semibold)
+                                if !node.details.isEmpty {
+                                    Text(node.details)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                            }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 280)
+                .frame(maxHeight: 260)
             } else {
-                Text(item.revision.createdAt, format: .dateTime.year().month().day().hour().minute())
-                    .font(.caption).foregroundStyle(.secondary)
-                Text(item.revision.summary.isEmpty ? "无简要备注" : item.revision.summary).fontWeight(.semibold)
-                if !item.revision.details.isEmpty {
+                Text(revision.summary.isEmpty ? "无备注" : revision.summary)
+                    .font(.system(size: 13, weight: .semibold))
+                    .textSelection(.enabled)
+                if !revision.versionName.isEmpty {
+                    Text("版本名：\(revision.versionName)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                if !revision.details.isEmpty {
                     Divider()
-                    Text(item.revision.details).font(.caption).textSelection(.enabled)
+                    Text(revision.details)
+                        .font(.caption)
+                        .textSelection(.enabled)
                 }
             }
         }
+    }
+
+    private func groupMembers(_ group: FoldGroup) -> [Revision] {
+        revisions
+            .filter { $0.branchID == group.branchID && $0.number >= number(of: group.firstID) && $0.number <= number(of: group.lastID) }
+            .sorted { $0.number < $1.number }
     }
 
     private func endHover(for id: Int) {
@@ -285,15 +358,19 @@ struct VersionGraphView: View {
         }
     }
 
-    @ViewBuilder private func nodeMenu(_ item: GraphItem) -> some View {
+    @ViewBuilder
+    private func nodeMenu(_ item: GraphItem) -> some View {
         let node = item.revision
         if let group = item.group {
             Button(expandedGroups.contains(group.id) ? "收起版本组" : "展开版本组") {
-                if expandedGroups.contains(group.id) { expandedGroups.remove(group.id) }
-                else { expandedGroups.insert(group.id) }
+                if expandedGroups.contains(group.id) {
+                    expandedGroups.remove(group.id)
+                } else {
+                    expandedGroups.insert(group.id)
+                }
             }
             Button("解除折叠") { onUnfold(group) }
-            Button("预览此版本") { onSelect(node) }
+            Button("预览此版本") { onSelect(groupMembers(group).first ?? node) }
         } else if node.archived {
             Button("预览灰色节点") { onSelect(node) }
             Button("恢复灰色节点") { onUnarchive(node) }
@@ -304,7 +381,14 @@ struct VersionGraphView: View {
             Divider()
             Button("移至灰色节点") { onArchive(node) }
         }
+        if let branch = branch(for: node.branchID) {
+            Divider()
+            Button("切换到此分支") { onSwitchBranch(branch) }
+            Button("重命名分支") { onRenameBranch(branch) }
+        }
     }
 
-    private func number(_ id: Int) -> Int { revisions.first(where: { $0.id == id })?.number ?? 0 }
+    private func number(of id: Int) -> Int {
+        revisions.first(where: { $0.id == id })?.number ?? 0
+    }
 }
