@@ -63,6 +63,92 @@ check(blockTokens[0].colorIndex == 2, "多行占位符支持颜色序号")
 check(PlaceholderSyntax.tokens(in: "【单行】")[0].isBlock == false, "单行占位符不是代码块")
 check(PlaceholderPalette.defaults.count == 7, "默认七色")
 
+// MARK: - 版本对照：规则切行与对齐
+
+let compareOld = """
+你是一名资深代码审查员。请审查我提供的代码，并给出改进建议。
+
+背景：
+我们是一个小团队，代码 review 的时间有限。希望你能优先指出会影响上线的严重问题，不要纠结格式。
+
+如果代码超过 300 行，我会分段发给你；你可以先告诉我需要补哪些上下文。
+
+审查重点：
+1. 正确性：边界条件、空值、并发。
+2. 安全性：输入校验、权限、敏感信息。
+3. 可维护性：命名、重复代码、过长函数。
+
+输出要求：
+先用一段话总结整体风险，再按严重程度列出问题。每个问题说明位置、原因和修复建议。最后给一个总体评价。
+
+注意：
+- 不要重写整段代码，只给最小修改。
+- 如果信息不足，先提问。
+- 用中文回答。
+"""
+
+let compareNew = """
+# 角色
+你是一名资深代码审查员，服务于一个每两天发一次版的小团队。
+
+# 目标
+在有限时间内，优先发现会导致线上故障、数据泄漏或难以维护的问题；格式问题只在影响可读性时提出。
+
+# 审查维度
+- 正确性：边界条件、空值、并发与重试。
+- 安全性：输入校验、权限边界、敏感信息泄漏。
+- 可维护性：命名、重复逻辑、过长函数。
+
+# 输出格式
+先给出一句话结论（通过 / 有风险 / 阻塞上线），再用表格列出问题：
+
+| 严重程度 | 位置 | 问题 | 证据 | 最小修复 |
+|---|---|---|---|---|
+| 阻塞 | ... | ... | ... | ... |
+
+最后补充：
+1. 本次没有覆盖到的风险；
+2. 建议补充的测试。
+
+# 约束
+- 只给最小修改，不重写整段代码。
+- 信息不足时先提问，不要猜测。
+- 如果代码片段不完整，明确指出缺少什么。
+- 用中文回答；代码、标识符保持原文。
+"""
+
+let oldPseudo = TextSegmentation.split(compareOld)
+let newPseudo = TextSegmentation.split(compareNew)
+check(oldPseudo.count == 18, "A 切出 18 行")
+check(newPseudo.count == 21, "B 切出 21 行")
+check(oldPseudo.filter { $0.block == 3 }.count == 2, "背景段切出两句")
+check(oldPseudo.filter { $0.block == 10 }.count == 3, "输出段切出三句")
+check(newPseudo.filter { $0.block == 4 }.count == 1, "目标段只有一行")
+check(newPseudo.first(where: { $0.text == "# 角色" })?.kind == .heading, "标题原子化")
+check(oldPseudo.filter { $0.kind == .list }.count == 6, "A 有六个列表项")
+check(newPseudo.filter { $0.kind == .list }.count == 9, "B 有九个列表项")
+
+let compareResult = TextDiff.compare(old: compareOld, new: compareNew)
+check(compareResult.oldLineCount == 18 && compareResult.newLineCount == 21, "对照行数统计")
+check(compareResult.complete, "每个 A/B 行都出现一次")
+check(compareResult.rows.count == 15, "15 个对照行")
+let statusCounts = Dictionary(grouping: compareResult.rows, by: \.status).mapValues(\.count)
+check(statusCounts[.inserted] == 2, "两个新增块: \(statusCounts)")
+check(statusCounts[.modified] == 6, "六个小改: \(statusCounts)")
+check(statusCounts[.rewrite] == 4, "四个改写: \(statusCounts)")
+check(statusCounts[.format] == 3, "三个标题/格式: \(statusCounts)")
+check(compareResult.rows[2].old.map(\.id) == ["A02", "A03", "A04", "A05", "A06"], "背景改写块左侧行号")
+check(compareResult.rows[2].new.map(\.id) == ["B03", "B04"], "背景改写块右侧行号")
+check(compareResult.rows[3].status == .format, "审查重点对标题")
+check(compareResult.rows[8].status == .rewrite, "输出段落降级为改写")
+check(compareResult.rows[10].status == .format, "注意对约束")
+check(compareResult.rows[11].status == .rewrite, "语序调整降级为改写")
+check(compareResult.rows[1].new.contains { line in
+    line.segments.contains { $0.kind == .insertion }
+}, "角色句新增片段")
+check(compareResult.rows[4].old.first?.marker == "1. ", "旧列表符号")
+check(compareResult.rows[4].new.first?.marker == "- ", "新列表符号")
+
 // MARK: - 持久化与用户操作
 
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PromptShelfTests-\(UUID())")

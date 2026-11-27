@@ -12,7 +12,13 @@ struct EditorPane: View {
                 if prompt.deletedAt != nil {
                     trashPreview(prompt)
                 } else if let revision = model.selectedRevision {
-                    revisionPreview(revision)
+                    if model.isComparingRevision, let parent = model.revisionParent {
+                        CompareView(old: parent, new: revision) {
+                            model.isComparingRevision = false
+                        }
+                    } else {
+                        revisionPreview(revision)
+                    }
                 } else {
                     draftEditor(prompt)
                 }
@@ -29,8 +35,11 @@ struct EditorPane: View {
 
     private func header(_ prompt: Prompt) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
+                if model.selectedRevision != nil {
+                    compareButton
+                }
                 actionButtons(prompt)
             }
             if prompt.deletedAt == nil && model.selectedRevision == nil {
@@ -53,6 +62,25 @@ struct EditorPane: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 8)
+    }
+
+    private var compareButton: some View {
+        Button {
+            model.isComparingRevision.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "rectangle.split.2x1")
+                Text(model.isComparingRevision ? "对照中" : "对照")
+            }
+            .font(.callout)
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(model.isComparingRevision ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06),
+                        in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.revisionParent == nil)
+        .help(model.revisionParent == nil ? "首个版本没有上一版" : "与上一版对照")
     }
 
     @ViewBuilder

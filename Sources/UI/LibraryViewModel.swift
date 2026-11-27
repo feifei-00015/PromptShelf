@@ -43,6 +43,7 @@ final class LibraryViewModel: ObservableObject {
         didSet { if promptID != oldValue { selectPrompt(promptID) } }
     }
     @Published var revisionID: Int?
+    @Published var isComparingRevision = false
     @Published var search = ""
     @Published var expandedFolders: Set<Int> = []
     @Published var tagsVisible = false
@@ -158,6 +159,11 @@ final class LibraryViewModel: ObservableObject {
     var selectedPrompt: Prompt? { store.prompts.first { $0.id == promptID } }
     var selectedRevision: Revision? { store.revisions.first { $0.id == revisionID } }
 
+    var revisionParent: Revision? {
+        guard let parentID = selectedRevision?.parentID else { return nil }
+        return store.revisions.first { $0.id == parentID }
+    }
+
     var draftDiffersFromBase: Bool {
         guard let prompt = selectedPrompt else { return false }
         guard let base = store.revisions.first(where: { $0.id == prompt.baseID }) else {
@@ -262,6 +268,7 @@ final class LibraryViewModel: ObservableObject {
 
     func selectPrompt(_ id: Int?) {
         revisionID = nil
+        isComparingRevision = false
         expandedGroups.removeAll()
         selectedFoldIDs.removeAll()
         commitThenRoute = false
@@ -306,6 +313,9 @@ final class LibraryViewModel: ObservableObject {
         if hasChanges && !saveDraft() { return }
         selectedFoldIDs.removeAll()
         revisionID = revision.id
+        if revision.parentID == nil || revisionParent == nil {
+            isComparingRevision = false
+        }
     }
 
     func createPrompt() {
