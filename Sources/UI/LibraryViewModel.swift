@@ -260,6 +260,43 @@ final class LibraryViewModel: ObservableObject {
         return store.foldEligibility(promptID: promptID, ids: Array(selectedFoldIDs))
     }
 
+    /// 框选里常常会带上起点、分叉点、末端或当前工作点。
+    /// 这里在不改动这些锚点的前提下，找出最长的一段可以折叠的连续版本。
+    var foldableSelection: [Int] {
+        guard let promptID, selectedFoldIDs.count >= 2 else { return [] }
+        let selected = selectedFoldIDs.compactMap { id in store.revisions.first { $0.id == id } }
+        let branches = store.branches.sorted { a, b in
+            if a.originID == nil { return true }
+            if b.originID == nil { return false }
+            return a.id < b.id
+        }
+        for branch in branches {
+            let nodes = selected.filter { $0.branchID == branch.id }.sorted { $0.number < $1.number }
+            guard nodes.count >= 2 else { continue }
+            var runs: [[Revision]] = []
+            var run: [Revision] = []
+            for node in nodes {
+                if let last = run.last, node.parentID != last.id {
+                    if run.count >= 2 { runs.append(run) }
+                    run = []
+                }
+                run.append(node)
+            }
+            if run.count >= 2 { runs.append(run) }
+            for run in runs {
+                for length in stride(from: run.count, through: 2, by: -1) {
+                    for start in 0...(run.count - length) {
+                        let ids = run[start..<(start + length)].map(\.id)
+                        if store.foldEligibility(promptID: promptID, ids: ids) == nil {
+                            return ids
+                        }
+                    }
+                }
+            }
+        }
+        return []
+    }
+
     var commitButtonDisabled: Bool {
         commitSummary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -430,6 +467,14 @@ final class LibraryViewModel: ObservableObject {
         guard let promptID, foldReason == nil else { return }
         perform {
             try store.fold(promptID: promptID, ids: Array(selectedFoldIDs))
+            selectedFoldIDs.removeAll()
+        }
+    }
+
+    func foldSelection(_ ids: [Int]) {
+        guard let promptID, ids.count >= 2 else { return }
+        perform {
+            try store.fold(promptID: promptID, ids: ids)
             selectedFoldIDs.removeAll()
         }
     }

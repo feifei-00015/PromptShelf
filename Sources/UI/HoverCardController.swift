@@ -6,8 +6,10 @@ import SwiftUI
 final class HoverCardController: ObservableObject {
     private var panel: NSPanel?
     private var hosting: NSHostingView<AnyView>?
+    private var hideGeneration = 0
 
     func show(_ content: AnyView, near point: CGPoint) {
+        hideGeneration += 1
         let host = NSHostingView(rootView: content)
         host.layoutSubtreeIfNeeded()
         var size = host.fittingSize
@@ -28,11 +30,50 @@ final class HoverCardController: ObservableObject {
         if y < visible.minY { y = point.y + 18 }
         if y + size.height > visible.maxY { y = visible.maxY - size.height - 8 }
         panel.setFrameOrigin(NSPoint(x: x, y: y))
-        panel.orderFrontRegardless()
+
+        let wasVisible = panel.isVisible
+        if wasVisible {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                panel.animator().alphaValue = 1
+            }
+        } else {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            host.wantsLayer = true
+            host.layoutSubtreeIfNeeded()
+            if let layer = host.layer {
+                layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                layer.position = CGPoint(x: host.bounds.midX, y: host.bounds.midY)
+                let pop = CABasicAnimation(keyPath: "transform.scale")
+                pop.fromValue = 0.92
+                pop.toValue = 1.0
+                pop.duration = 0.18
+                pop.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                layer.add(pop, forKey: "pop")
+            }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+            }
+        }
     }
 
     func hide() {
-        panel?.orderOut(nil)
+        guard let panel, panel.isVisible else { return }
+        hideGeneration += 1
+        let generation = hideGeneration
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+        } completionHandler: {
+            if generation == self.hideGeneration {
+                panel.orderOut(nil)
+                panel.alphaValue = 1
+            }
+        }
     }
 
     private func makePanel() -> NSPanel {
@@ -47,6 +88,7 @@ final class HoverCardController: ObservableObject {
         panel.hasShadow = true
         panel.ignoresMouseEvents = true
         panel.becomesKeyOnlyIfNeeded = true
+        panel.animationBehavior = .none
         panel.hidesOnDeactivate = true
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]

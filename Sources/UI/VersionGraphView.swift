@@ -27,6 +27,14 @@ private struct GraphItem: Identifiable {
     var id: Int { revision.id }
 }
 
+private struct LaneMetrics {
+    let branches: [PromptBranch]
+    let startX: CGFloat
+    let gap: CGFloat
+    let showsVersionLabel: Bool
+}
+
+
 /// 版本树只画节点，所有文字都放进悬停卡片。
 /// 一条提交占一行，分支决定节点的 x 轨道；不再有横向滚动，也不再在节点旁排备注。
 struct VersionGraphView: View {
@@ -54,6 +62,7 @@ struct VersionGraphView: View {
 
     private let rowHeight: CGFloat = 40
     private let topInset: CGFloat = 24
+    private let branchHeaderHeight: CGFloat = 28
     private let sideInset: CGFloat = 20
     private let nodeSize: CGFloat = 14
     private let selectionColor = treeColor("#E8A23A")
@@ -76,9 +85,16 @@ struct VersionGraphView: View {
         return laneColors[index % laneColors.count]
     }
 
+    private func displayBranchName(_ branch: PromptBranch) -> String {
+        if branch.originID == nil && (branch.name == "main" || branch.name.isEmpty) {
+            return "主线"
+        }
+        return branch.name
+    }
+
     private func branchName(for branchID: Int?) -> String {
         guard let branch = orderedBranches.first(where: { $0.id == branchID }) else { return "分支" }
-        return branch.originID == nil ? "主线" : branch.name
+        return displayBranchName(branch)
     }
 
     private func branch(for branchID: Int?) -> PromptBranch? {
@@ -94,21 +110,14 @@ struct VersionGraphView: View {
         }
     }
 
-    /// 从旧到新、从上到下排成一行一个提交。折叠组只保留最早的那个节点，
-    /// 其余成员的连线会沿 parentID 走到这个代表节点上。
-    private func layout(width: CGFloat) -> [GraphItem] {
-        let ordered = revisions.sorted { a, b in
-            if a.number != b.number { return a.number < b.number }
-            return a.id < b.id
-        }
+    private func laneMetrics(width: CGFloat) -> LaneMetrics {
         let laneBranches = orderedBranches.filter { branch in
             revisions.contains { $0.branchID == branch.id }
         }
-        let effectiveBranches = laneBranches.isEmpty ? orderedBranches : laneBranches
-        let branchCount = max(effectiveBranches.count, 1)
-        // 主线贴左；右侧给每条分支和版本号留出空间。
+        let branches = laneBranches.isEmpty ? orderedBranches : laneBranches
+        let branchCount = max(branches.count, 1)
         let startX = sideInset
-        let versionLabelWidth: CGFloat = 22
+        let versionLabelWidth: CGFloat = 24
         let gap: CGFloat
         if branchCount == 1 {
             gap = 0
@@ -116,63 +125,119 @@ struct VersionGraphView: View {
             let available = max(1, width - startX - versionLabelWidth - 10)
             gap = min(56, max(12, available / CGFloat(branchCount - 1)))
         }
-        let showsVersionLabel = branchCount == 1 || gap >= 34
+        return LaneMetrics(branches: branches,
+                           startX: startX,
+                           gap: gap,
+                           showsVersionLabel: branchCount == 1 || gap >= 34)
+    }
+
+    private func depth(of revision: Revision, cache: inout [Int: Int]) -> Int {
+        if let value = cache[revision.id] { return value }
+        guard let parentID = revision.parentID,
+              let parent = revisions.first(where: { $0.id == parentID }) else {
+            cache[revision.id] = 0
+            return 0
+        }
+        let value = depth(of: parent, cache: &cache) + 1
+        cache[revision.id] = value
+        return value
+    }
+
+    /// 同一层级的主线和支线放在同一行，圆圈横向对齐；
+    /// 折叠组只保留最早的那个节点，其余成员的连线会沿 parentID 走到代表节点。
+    private func layout(width: CGFloat, metrics: LaneMetrics) -> [GraphItem] {
+        let ordered = revisions.sorted { a, b in
+            if a.number != b.number { return a.number < b.number }
+            return a.id < b.id
+        }
+        var depths: [Int: Int] = [:]
+        for revision in revisions {
+            _ = depth(of: revision, cache: &depths)
+        }
 
         var result: [GraphItem] = []
-        var row = 0
         for revision in ordered {
             if let group = group(for: revision), !expandedGroups.contains(group.id), revision.id != group.firstID {
                 continue
             }
-            let lane = effectiveBranches.firstIndex(where: { $0.id == revision.branchID }) ?? 0
+            let lane = metrics.branches.firstIndex(where: { $0.id == revision.branchID }) ?? 0
             let isRepresentative = group(for: revision).map { $0.firstID == revision.id } ?? false
             let itemGroup = isRepresentative ? group(for: revision) : nil
             result.append(GraphItem(
                 revision: revision,
                 group: itemGroup,
                 inExpandedGroup: group(for: revision).map { expandedGroups.contains($0.id) } ?? false,
-                x: startX + CGFloat(lane) * gap,
-                y: topInset + CGFloat(row) * rowHeight,
-                showsVersionLabel: showsVersionLabel
+                x: metrics.startX + CGFloat(lane) * metrics.gap,
+                y: topInset + CGFloat(depths[revision.id] ?? 0) * rowHeight,
+                showsVersionLabel: metrics.showsVersionLabel
             ))
-            row += 1
         }
         return result
     }
 
+    private func branchHeader(metrics: LaneMetrics) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(metrics.branches.enumerated()), id: \.element.id) { index, branch in
+                let laneX = metrics.startX + CGFloat(index) * metrics.gap
+                let width = max(28, metrics.gap - 8)
+                Button {
+                    onRenameBranch(branch)
+                } label: {
+                    Text(displayBranchName(branch))
+                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                        .foregroundStyle(color(for: branch.id))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(width: width, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .help("点击重命名「\(branch.name)」")
+                .position(x: laneX - 8 + width / 2, y: branchHeaderHeight / 2)
+            }
+        }
+        .frame(height: branchHeaderHeight)
+        .overlay(alignment: .bottom) { Divider().opacity(0.5) }
+    }
+
     var body: some View {
         GeometryReader { geometry in
-            let graphItems = layout(width: geometry.size.width)
-            let contentHeight = max(geometry.size.height, (graphItems.last?.y ?? topInset) + topInset + 20)
-            ScrollView(.vertical, showsIndicators: false) {
-                ZStack(alignment: .topLeading) {
-                    Rectangle().fill(.clear).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .local)
-                            .onChanged { value in
-                                if dragStart == nil { dragStart = value.startLocation }
-                                dragCurrent = value.location
-                            }
-                            .onEnded { value in
-                                let rect = selectionRect(from: dragStart ?? value.startLocation, to: value.location)
-                                selectedFoldIDs = Set(graphItems.filter { rect.contains(CGPoint(x: $0.x, y: $0.y)) }.map(\.id))
-                                dragStart = nil
-                                dragCurrent = nil
-                            })
-                    Canvas { context, _ in drawConnections(in: &context, items: graphItems) }
-                        .allowsHitTesting(false)
-                    ForEach(graphItems) { item in
-                        nodeView(item)
-                    }
-                    if let dragStart, let dragCurrent {
-                        let rect = selectionRect(from: dragStart, to: dragCurrent)
-                        Rectangle().fill(Color.accentColor.opacity(0.12))
-                            .overlay(Rectangle().stroke(Color.accentColor.opacity(0.65)))
-                            .frame(width: rect.width, height: rect.height)
-                            .position(x: rect.midX, y: rect.midY)
+            let metrics = laneMetrics(width: geometry.size.width)
+            let graphItems = layout(width: geometry.size.width, metrics: metrics)
+            let contentHeight = (graphItems.map(\.y).max() ?? topInset) + topInset + 20
+            VStack(spacing: 0) {
+                branchHeader(metrics: metrics)
+                ScrollView(.vertical, showsIndicators: false) {
+                    ZStack(alignment: .topLeading) {
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .local)
+                                .onChanged { value in
+                                    if dragStart == nil { dragStart = value.startLocation }
+                                    dragCurrent = value.location
+                                }
+                                .onEnded { value in
+                                    let rect = selectionRect(from: dragStart ?? value.startLocation, to: value.location)
+                                    selectedFoldIDs = Set(graphItems.filter { rect.contains(CGPoint(x: $0.x, y: $0.y)) }.map(\.id))
+                                    dragStart = nil
+                                    dragCurrent = nil
+                                })
+                        Canvas { context, _ in drawConnections(in: &context, items: graphItems) }
                             .allowsHitTesting(false)
+                        ForEach(graphItems) { item in
+                            nodeView(item)
+                        }
+                        if let dragStart, let dragCurrent {
+                            let rect = selectionRect(from: dragStart, to: dragCurrent)
+                            Rectangle().fill(Color.accentColor.opacity(0.12))
+                                .overlay(Rectangle().stroke(Color.accentColor.opacity(0.65)))
+                                .frame(width: rect.width, height: rect.height)
+                                .position(x: rect.midX, y: rect.midY)
+                                .allowsHitTesting(false)
+                        }
                     }
+                    .frame(width: geometry.size.width,
+                           height: max(contentHeight, geometry.size.height - branchHeaderHeight),
+                           alignment: .topLeading)
                 }
-                .frame(width: geometry.size.width, height: contentHeight, alignment: .topLeading)
             }
         }
         .onDisappear {
@@ -236,7 +301,8 @@ struct VersionGraphView: View {
         let isBase = revision.id == baseID
         let isGroup = item.group != nil || item.inExpandedGroup
         let branchColor = color(for: revision.branchID)
-        let diameter: CGFloat = selected ? 18 : (isGroup ? 16 : nodeSize)
+        let foldSelected = selectedFoldIDs.contains(revision.id)
+        let diameter: CGFloat = selected ? 18 : (isGroup ? 16 : (revision.archived ? 11 : nodeSize))
         let nodeCenterX: CGFloat = 16
         let rowWidth: CGFloat = item.showsVersionLabel ? 48 : 32
 
@@ -257,50 +323,53 @@ struct VersionGraphView: View {
             }
         } label: {
             ZStack(alignment: .leading) {
-                if hovered || selected {
+                if selected {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(selected ? selectionColor.opacity(0.13) : Color.primary.opacity(0.055))
+                        .fill(selectionColor.opacity(0.13))
+                        .frame(width: rowWidth - 4, height: 28)
+                        .offset(x: 2)
+                } else if hovered {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.primary.opacity(0.055))
+                        .frame(width: rowWidth - 4, height: 28)
+                        .offset(x: 2)
+                } else if foldSelected {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.12))
+                        .frame(width: rowWidth - 4, height: 28)
+                        .offset(x: 2)
+                } else if isBase {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(branchColor.opacity(0.05))
                         .frame(width: rowWidth - 4, height: 28)
                         .offset(x: 2)
                 }
 
-                if isBase && !selected {
-                    Circle().stroke(branchColor.opacity(0.55), lineWidth: 1.5)
-                        .frame(width: 22, height: 22)
-                        .offset(x: nodeCenterX - 11)
-                }
-                if selectedFoldIDs.contains(revision.id) && !selected {
-                    Circle().stroke(Color.primary.opacity(0.7), lineWidth: 2)
-                        .frame(width: diameter + 6, height: diameter + 6)
-                        .offset(x: nodeCenterX - (diameter + 6) / 2)
-                }
-
-                // 底色圆把节点和线隔开，线条不会直接穿进圆点。
-                Circle().fill(Color(nsColor: .windowBackgroundColor))
-                    .frame(width: diameter + 5, height: diameter + 5)
-                    .offset(x: nodeCenterX - (diameter + 5) / 2)
-
                 if selected {
-                    Circle().fill(selectionColor)
-                        .frame(width: diameter, height: diameter)
-                        .shadow(color: selectionColor.opacity(0.35), radius: 4)
-                        .offset(x: nodeCenterX - diameter / 2)
                     if isGroup {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(selectionColor)
+                            .frame(width: 18, height: 18)
+                            .shadow(color: selectionColor.opacity(0.35), radius: 4)
+                            .offset(x: nodeCenterX - 9)
                         Image(systemName: "square.stack.3d.up.fill")
                             .font(.system(size: 8, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: diameter, height: diameter)
-                            .offset(x: nodeCenterX - diameter / 2)
+                            .frame(width: 18, height: 18)
+                            .offset(x: nodeCenterX - 9)
                     } else {
+                        Circle().fill(selectionColor)
+                            .frame(width: diameter, height: diameter)
+                            .shadow(color: selectionColor.opacity(0.35), radius: 4)
+                            .offset(x: nodeCenterX - diameter / 2)
                         Circle().fill(.white)
                             .frame(width: 4, height: 4)
                             .offset(x: nodeCenterX - 2)
                     }
                 } else if revision.archived {
-                    Circle()
-                        .stroke(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
-                        .frame(width: 12, height: 12)
-                        .offset(x: nodeCenterX - 6)
+                    Circle().fill(Color.secondary.opacity(0.45))
+                        .frame(width: diameter, height: diameter)
+                        .offset(x: nodeCenterX - diameter / 2)
                 } else if isGroup {
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(branchColor)
@@ -315,15 +384,19 @@ struct VersionGraphView: View {
                     Circle().fill(branchColor)
                         .frame(width: diameter, height: diameter)
                         .offset(x: nodeCenterX - diameter / 2)
+                    if isBase {
+                        Circle().fill(.white)
+                            .frame(width: 3, height: 3)
+                            .offset(x: nodeCenterX - 1.5)
+                    }
                 }
 
                 if item.showsVersionLabel {
-                    Text("#\(revision.number)")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
+                    Text("v\(revision.number)")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(selected ? selectionColor
                                          : revision.archived ? Color.secondary : Color.primary.opacity(0.72))
-                        .frame(width: 22, alignment: .leading)
+                        .frame(width: 24, alignment: .leading)
                         .offset(x: 24)
                 }
             }
@@ -351,7 +424,7 @@ struct VersionGraphView: View {
         let summary = revision.summary.isEmpty ? "无备注" : revision.summary
         let time = revision.createdAt.formatted(date: .abbreviated, time: .shortened)
         let group = item.group.map { "，折叠 \($0.count) 个版本" } ?? ""
-        return "#\(revision.number)，\(branchName(for: revision.branchID))，\(summary)，\(time)\(group)"
+        return "v\(revision.number)，\(branchName(for: revision.branchID))，\(summary)，\(time)\(group)"
     }
 
     @ViewBuilder
@@ -372,7 +445,7 @@ struct VersionGraphView: View {
 
             HStack(spacing: 4) {
                 Text(revision.createdAt, format: .dateTime.year().month().day().hour().minute())
-                Text("· #\(revision.number)")
+                Text("· v\(revision.number)")
                 Text("· \(branchName(for: revision.branchID))")
                     .foregroundStyle(color(for: revision.branchID))
                 if revision.id == baseID {
@@ -425,7 +498,7 @@ struct VersionGraphView: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(members) { node in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("#\(node.number)  \(node.summary.isEmpty ? "无备注" : node.summary)")
+                        Text("v\(node.number)  \(node.summary.isEmpty ? "无备注" : node.summary)")
                             .font(.caption)
                             .fontWeight(.semibold)
                         if !node.details.isEmpty {
