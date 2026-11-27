@@ -5,25 +5,6 @@ struct HistoryPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 16) {
-                Button { model.checkoutMainLine() } label: { Image(systemName: "arrow.down.to.line") }
-                    .disabled(model.selectedPrompt == nil || model.store.branches.first(where: { $0.originID == nil })?.tipID == nil)
-                    .help("回到主线最新版本")
-                    .accessibilityLabel("回到主线最新版本")
-                Button { model.foldSelectedNodes() } label: { Image(systemName: "square.stack.3d.up") }
-                    .disabled(model.foldReason != nil)
-                    .help(model.foldReason ?? "折叠所选节点")
-                    .accessibilityLabel("折叠所选节点")
-                Button {} label: { Image(systemName: "arrow.up.right.square") }
-                    .disabled(true)
-                    .help("分离为新提示词 · 即将支持")
-                    .accessibilityLabel("分离为新提示词，即将支持")
-                Spacer()
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 14).frame(height: 54)
-            Divider()
-
             if model.selectedFoldIDs.count >= 2 {
                 selectionBar
             }

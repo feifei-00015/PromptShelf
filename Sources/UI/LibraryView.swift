@@ -38,6 +38,28 @@ struct LibraryView: View {
             }.frame(width: model.historyWidth)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .overlay(alignment: .bottomTrailing) {
+            if !model.workbenchMode,
+               let prompt = model.selectedPrompt,
+               prompt.deletedAt == nil {
+                let mainTipID = model.store.branches.first(where: { $0.originID == nil })?.tipID
+                Button { model.checkoutMainLine() } label: {
+                    Label("回到主线", systemImage: "arrow.down.to.line")
+                        .font(.caption)
+                        .padding(.horizontal, 11)
+                        .frame(height: 30)
+                        .background(.regularMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+                        .shadow(color: Color.black.opacity(0.10), radius: 6, y: 2)
+                }
+                .buttonStyle(.plain)
+                .disabled(mainTipID == nil)
+                .opacity(mainTipID == nil ? 0.45 : 1)
+                .help("回到主线最新版本")
+                .padding(.trailing, 14)
+                .padding(.bottom, 12)
+            }
+        }
         .sheet(item: $model.sheet) { kind in FormSheet(model: model, kind: kind) }
         .sheet(isPresented: $model.showSaveWorkbench) { SaveWorkbenchSheet(model: model) }
         .alert("已保存为新提示词草稿", isPresented: Binding(

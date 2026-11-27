@@ -57,8 +57,6 @@ struct VersionGraphView: View {
     @State private var hoveredID: Int?
     @State private var hoverCandidateID: Int?
     @State private var hoverWorkItem: DispatchWorkItem?
-    @State private var dragStart: CGPoint?
-    @State private var dragCurrent: CGPoint?
 
     private let rowHeight: CGFloat = 40
     private let topInset: CGFloat = 24
@@ -208,30 +206,10 @@ struct VersionGraphView: View {
                 branchHeader(metrics: metrics)
                 ScrollView(.vertical, showsIndicators: false) {
                     ZStack(alignment: .topLeading) {
-                        Rectangle().fill(.clear).contentShape(Rectangle())
-                            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .local)
-                                .onChanged { value in
-                                    if dragStart == nil { dragStart = value.startLocation }
-                                    dragCurrent = value.location
-                                }
-                                .onEnded { value in
-                                    let rect = selectionRect(from: dragStart ?? value.startLocation, to: value.location)
-                                    selectedFoldIDs = Set(graphItems.filter { rect.contains(CGPoint(x: $0.x, y: $0.y)) }.map(\.id))
-                                    dragStart = nil
-                                    dragCurrent = nil
-                                })
                         Canvas { context, _ in drawConnections(in: &context, items: graphItems) }
                             .allowsHitTesting(false)
                         ForEach(graphItems) { item in
                             nodeView(item)
-                        }
-                        if let dragStart, let dragCurrent {
-                            let rect = selectionRect(from: dragStart, to: dragCurrent)
-                            Rectangle().fill(Color.accentColor.opacity(0.12))
-                                .overlay(Rectangle().stroke(Color.accentColor.opacity(0.65)))
-                                .frame(width: rect.width, height: rect.height)
-                                .position(x: rect.midX, y: rect.midY)
-                                .allowsHitTesting(false)
                         }
                     }
                     .frame(width: geometry.size.width,
@@ -250,11 +228,6 @@ struct VersionGraphView: View {
             hoverCandidateID = nil
             hoverWorkItem?.cancel()
         }
-    }
-
-    private func selectionRect(from start: CGPoint, to end: CGPoint) -> CGRect {
-        CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
-               width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
 
     private func visibleParent(of revision: Revision, in visible: [Int: GraphItem]) -> GraphItem? {
@@ -307,6 +280,10 @@ struct VersionGraphView: View {
         let rowWidth: CGFloat = item.showsVersionLabel ? 48 : 32
 
         return Button {
+            if commandKeyDown {
+                toggleFoldSelection(revision.id)
+                return
+            }
             hoverWorkItem?.cancel()
             hoverCandidateID = nil
             hoveredID = nil
@@ -336,11 +313,6 @@ struct VersionGraphView: View {
                 } else if foldSelected {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(Color.accentColor.opacity(0.12))
-                        .frame(width: rowWidth - 4, height: 28)
-                        .offset(x: 2)
-                } else if isBase {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(branchColor.opacity(0.05))
                         .frame(width: rowWidth - 4, height: 28)
                         .offset(x: 2)
                 }
@@ -395,6 +367,7 @@ struct VersionGraphView: View {
                     Text("v\(revision.number)")
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(selected ? selectionColor
+                                         : foldSelected ? Color.accentColor
                                          : revision.archived ? Color.secondary : Color.primary.opacity(0.72))
                         .frame(width: 24, alignment: .leading)
                         .offset(x: 24)
@@ -408,6 +381,7 @@ struct VersionGraphView: View {
         .buttonStyle(NodePressStyle())
         .contentShape(Rectangle())
         .accessibilityLabel(accessibilityText(for: item))
+        .accessibilityHint("按住 Command 点击可多选；多选后可折叠")
         .onHover { hovering in
             if hovering {
                 scheduleHover(for: item)
@@ -417,6 +391,23 @@ struct VersionGraphView: View {
         }
         .contextMenu { nodeMenu(item) }
         .position(x: item.x - nodeCenterX + rowWidth / 2, y: item.y)
+    }
+
+    private var commandKeyDown: Bool {
+        NSApp.currentEvent?.modifierFlags.contains(.command) == true
+            || NSEvent.modifierFlags.contains(.command)
+    }
+
+    private func toggleFoldSelection(_ id: Int) {
+        hoverWorkItem?.cancel()
+        hoverCandidateID = nil
+        hoveredID = nil
+        hoverCard.hide()
+        if selectedFoldIDs.contains(id) {
+            selectedFoldIDs.remove(id)
+        } else {
+            selectedFoldIDs.insert(id)
+        }
     }
 
     private func accessibilityText(for item: GraphItem) -> String {
