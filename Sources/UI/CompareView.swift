@@ -38,6 +38,7 @@ struct CompareView: View {
                             .padding(.vertical, 6)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                         }
+                        .scrollIndicators(.visible)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
@@ -54,9 +55,9 @@ struct CompareView: View {
                 Text("#\(old.number) → #\(new.number)")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Text("\(result.rows.count) 个对照行")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                Text("\(result.rows.count) 个对照行 · A \(result.oldLineCount)/\(result.oldLineCount) · B \(result.newLineCount)/\(result.newLineCount)")
+                    .font(.caption2)
+                    .foregroundStyle(result.complete ? Color.green : Color.red)
                 Spacer()
                 Button("退出对照") { onClose() }
                     .buttonStyle(.plain)
@@ -69,6 +70,9 @@ struct CompareView: View {
                 legend("⇄", "改写", .secondary)
                 legend("+", "新增", .green)
                 Spacer()
+                Text("向下滚动查看全部")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
         }
         .padding(.horizontal, 18)
