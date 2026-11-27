@@ -1,4 +1,21 @@
+import AppKit
 import SwiftUI
+
+private func treeColor(_ hex: String) -> Color {
+    let value = Int(hex.dropFirst(), radix: 16) ?? 0xE8A23A
+    return Color(red: Double((value >> 16) & 255) / 255,
+                 green: Double((value >> 8) & 255) / 255,
+                 blue: Double(value & 255) / 255)
+}
+
+private struct NodePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.965 : 1)
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
 
 private struct GraphItem: Identifiable {
     let revision: Revision
@@ -28,17 +45,23 @@ struct VersionGraphView: View {
     let onArchive: (Revision) -> Void
     let onUnarchive: (Revision) -> Void
     let onUnfold: (FoldGroup) -> Void
+    @StateObject private var hoverCard = HoverCardController()
     @State private var hoveredID: Int?
-    @State private var hoveringCardID: Int?
+    @State private var hoverCandidateID: Int?
+    @State private var hoverWorkItem: DispatchWorkItem?
     @State private var dragStart: CGPoint?
     @State private var dragCurrent: CGPoint?
 
-    private let rowHeight: CGFloat = 36
-    private let topInset: CGFloat = 26
-    private let sideInset: CGFloat = 18
-    private let hitSize: CGFloat = 30
-    private let nodeSize: CGFloat = 11
-    private let laneColors: [Color] = [.blue, .teal, .purple, .green, .pink, .indigo, .mint, .brown]
+    private let rowHeight: CGFloat = 40
+    private let topInset: CGFloat = 24
+    private let sideInset: CGFloat = 20
+    private let nodeSize: CGFloat = 14
+    private let selectionColor = treeColor("#E8A23A")
+    private let laneColors: [Color] = [
+        treeColor("#5DADE2"), treeColor("#66BB88"), treeColor("#BF85D5"),
+        treeColor("#E8A23A"), treeColor("#E87686"), treeColor("#4DB6AC"),
+        treeColor("#9575CD"), treeColor("#FFB74D")
+    ]
 
     private var orderedBranches: [PromptBranch] {
         branches.sorted { a, b in
@@ -140,11 +163,6 @@ struct VersionGraphView: View {
                     ForEach(graphItems) { item in
                         nodeView(item)
                     }
-                    ForEach(graphItems) { item in
-                        if item.showsVersionLabel {
-                            versionLabel(item)
-                        }
-                    }
                     if let dragStart, let dragCurrent {
                         let rect = selectionRect(from: dragStart, to: dragCurrent)
                         Rectangle().fill(Color.accentColor.opacity(0.12))
@@ -156,6 +174,16 @@ struct VersionGraphView: View {
                 }
                 .frame(width: geometry.size.width, height: contentHeight, alignment: .topLeading)
             }
+        }
+        .onDisappear {
+            hoverCard.hide()
+            hoverWorkItem?.cancel()
+        }
+        .onChange(of: revisions.map(\.id)) { _, _ in
+            hoverCard.hide()
+            hoveredID = nil
+            hoverCandidateID = nil
+            hoverWorkItem?.cancel()
         }
     }
 
@@ -184,19 +212,19 @@ struct VersionGraphView: View {
                 path.move(to: CGPoint(x: item.x, y: item.y))
                 path.addLine(to: CGPoint(x: parent.x, y: parent.y))
             } else {
-                // 分支线先在自己的轨道上走到分叉点附近，再弯进父节点所在轨道，
-                // 避免从子节点处提前并线、穿过中间版本。
+                // 全部用水平/垂直直线：分支先在自己的轨道向上走，
+                // 到分叉点附近横移到父节点轨道，再接到父节点。
                 let bendY = parent.y + rowHeight * 0.5
                 path.move(to: CGPoint(x: item.x, y: item.y))
                 path.addLine(to: CGPoint(x: item.x, y: bendY))
-                path.addQuadCurve(to: CGPoint(x: parent.x, y: bendY - 8),
-                                  control: CGPoint(x: parent.x, y: bendY))
+                path.addLine(to: CGPoint(x: parent.x, y: bendY))
                 path.addLine(to: CGPoint(x: parent.x, y: parent.y))
             }
+            let isMain = branch(for: item.revision.branchID)?.originID == nil
             context.stroke(
                 path,
-                with: .color(dashed ? .gray.opacity(0.55) : branchColor.opacity(0.8)),
-                style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: dashed ? [3, 3] : [])
+                with: .color(dashed ? .gray.opacity(0.5) : branchColor.opacity(dashed ? 0.5 : 0.55)),
+                style: StrokeStyle(lineWidth: isMain ? 1.8 : 1.6, lineCap: .round, lineJoin: .miter, dash: dashed ? [3, 3] : [])
             )
         }
     }
@@ -204,13 +232,19 @@ struct VersionGraphView: View {
     private func nodeView(_ item: GraphItem) -> some View {
         let revision = item.revision
         let selected = revision.id == selectedID
+        let hovered = hoveredID == revision.id
         let isBase = revision.id == baseID
         let isGroup = item.group != nil || item.inExpandedGroup
         let branchColor = color(for: revision.branchID)
-        let fill: Color = selected ? .orange : (revision.archived ? .gray : (isGroup ? branchColor.opacity(0.55) : branchColor))
-        let diameter: CGFloat = selected ? 17 : (isGroup ? 15 : nodeSize)
+        let diameter: CGFloat = selected ? 18 : (isGroup ? 16 : nodeSize)
+        let nodeCenterX: CGFloat = 16
+        let rowWidth: CGFloat = item.showsVersionLabel ? 48 : 32
 
         return Button {
+            hoverWorkItem?.cancel()
+            hoverCandidateID = nil
+            hoveredID = nil
+            hoverCard.hide()
             selectedFoldIDs.removeAll()
             if let group = item.group {
                 if expandedGroups.contains(group.id) {
@@ -222,61 +256,94 @@ struct VersionGraphView: View {
                 onSelect(revision)
             }
         } label: {
-            ZStack {
-                Circle().fill(Color.white.opacity(0.001))
-                    .frame(width: hitSize, height: hitSize)
+            ZStack(alignment: .leading) {
+                if hovered || selected {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(selected ? selectionColor.opacity(0.13) : Color.primary.opacity(0.055))
+                        .frame(width: rowWidth - 4, height: 28)
+                        .offset(x: 2)
+                }
+
                 if isBase && !selected {
-                    Circle().stroke(branchColor.opacity(0.9), lineWidth: 1.5)
-                        .frame(width: 20, height: 20)
+                    Circle().stroke(branchColor.opacity(0.55), lineWidth: 1.5)
+                        .frame(width: 22, height: 22)
+                        .offset(x: nodeCenterX - 11)
                 }
                 if selectedFoldIDs.contains(revision.id) && !selected {
-                    Circle().stroke(Color.white.opacity(0.9), lineWidth: 2.5)
-                        .frame(width: 22, height: 22)
+                    Circle().stroke(Color.primary.opacity(0.7), lineWidth: 2)
+                        .frame(width: diameter + 6, height: diameter + 6)
+                        .offset(x: nodeCenterX - (diameter + 6) / 2)
                 }
-                Circle().fill(fill)
-                    .frame(width: diameter, height: diameter)
-                if isGroup {
+
+                // 底色圆把节点和线隔开，线条不会直接穿进圆点。
+                Circle().fill(Color(nsColor: .windowBackgroundColor))
+                    .frame(width: diameter + 5, height: diameter + 5)
+                    .offset(x: nodeCenterX - (diameter + 5) / 2)
+
+                if selected {
+                    Circle().fill(selectionColor)
+                        .frame(width: diameter, height: diameter)
+                        .shadow(color: selectionColor.opacity(0.35), radius: 4)
+                        .offset(x: nodeCenterX - diameter / 2)
+                    if isGroup {
+                        Image(systemName: "square.stack.3d.up.fill")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: diameter, height: diameter)
+                            .offset(x: nodeCenterX - diameter / 2)
+                    } else {
+                        Circle().fill(.white)
+                            .frame(width: 4, height: 4)
+                            .offset(x: nodeCenterX - 2)
+                    }
+                } else if revision.archived {
+                    Circle()
+                        .stroke(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+                        .frame(width: 12, height: 12)
+                        .offset(x: nodeCenterX - 6)
+                } else if isGroup {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(branchColor)
+                        .frame(width: 16, height: 16)
+                        .offset(x: nodeCenterX - 8)
                     Image(systemName: "square.stack.3d.up.fill")
-                        .font(.system(size: 7))
+                        .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.white)
+                        .frame(width: 16, height: 16)
+                        .offset(x: nodeCenterX - 8)
+                } else {
+                    Circle().fill(branchColor)
+                        .frame(width: diameter, height: diameter)
+                        .offset(x: nodeCenterX - diameter / 2)
+                }
+
+                if item.showsVersionLabel {
+                    Text("#\(revision.number)")
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(selected ? selectionColor
+                                         : revision.archived ? Color.secondary : Color.primary.opacity(0.72))
+                        .frame(width: 22, alignment: .leading)
+                        .offset(x: 24)
                 }
             }
-            .frame(width: hitSize, height: hitSize)
+            .frame(width: rowWidth, height: rowHeight, alignment: .leading)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.12), value: hovered)
+            .animation(.easeOut(duration: 0.15), value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NodePressStyle())
         .contentShape(Rectangle())
         .accessibilityLabel(accessibilityText(for: item))
         .onHover { hovering in
             if hovering {
-                hoveredID = revision.id
+                scheduleHover(for: item)
             } else {
                 endHover(for: revision.id)
             }
         }
-        .popover(isPresented: Binding(
-            get: { hoveredID == revision.id },
-            set: { if !$0 { hoveredID = nil; hoveringCardID = nil } }
-        ), arrowEdge: .trailing) {
-            detailCard(item)
-                .padding(14)
-                .frame(width: 280, alignment: .leading)
-                .onHover { hovering in
-                    hoveringCardID = hovering ? revision.id : nil
-                    if !hovering { endHover(for: revision.id) }
-                }
-        }
         .contextMenu { nodeMenu(item) }
-        .position(x: item.x, y: item.y)
-    }
-
-    private func versionLabel(_ item: GraphItem) -> some View {
-        Text("#\(item.revision.number)")
-            .font(.system(size: 9, weight: .medium, design: .rounded))
-            .foregroundStyle(item.revision.id == selectedID ? Color.orange : .secondary)
-            .frame(width: 22, alignment: .leading)
-            .position(x: item.x + 21, y: item.y)
-            .allowsHitTesting(false)
+        .position(x: item.x - nodeCenterX + rowWidth / 2, y: item.y)
     }
 
     private func accessibilityText(for item: GraphItem) -> String {
@@ -355,25 +422,22 @@ struct VersionGraphView: View {
                     .foregroundStyle(.secondary)
             }
             Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(members) { node in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("#\(node.number)  \(node.summary.isEmpty ? "无备注" : node.summary)")
-                                .font(.caption)
-                                .fontWeight(.semibold)
-                            if !node.details.isEmpty {
-                                Text(node.details)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(members) { node in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("#\(node.number)  \(node.summary.isEmpty ? "无备注" : node.summary)")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                        if !node.details.isEmpty {
+                            Text(node.details)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxHeight: 260)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -383,10 +447,42 @@ struct VersionGraphView: View {
             .sorted { $0.number < $1.number }
     }
 
-    private func endHover(for id: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            if hoveredID == id && hoveringCardID != id { hoveredID = nil }
+    /// 悬停片刻再弹卡片。立刻弹窗会在鼠标掠过时频繁创建 NSPopover，
+    /// 既闪烁，也会让点击像是被一层窗口挡了一下。
+    private func scheduleHover(for item: GraphItem) {
+        hoverWorkItem?.cancel()
+        hoverCandidateID = item.id
+        let work = DispatchWorkItem {
+            guard hoverCandidateID == item.id else { return }
+            hoveredID = item.id
+            hoverCard.show(cardView(item), near: NSEvent.mouseLocation)
         }
+        hoverWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
+    }
+
+    private func endHover(for id: Int) {
+        hoverWorkItem?.cancel()
+        if hoverCandidateID == id { hoverCandidateID = nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            if hoveredID == id && hoverCandidateID != id {
+                hoveredID = nil
+                hoverCard.hide()
+            }
+        }
+    }
+
+    private func cardView(_ item: GraphItem) -> AnyView {
+        AnyView(
+            detailCard(item)
+                .padding(14)
+                .frame(width: 248, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+                )
+        )
     }
 
     @ViewBuilder
