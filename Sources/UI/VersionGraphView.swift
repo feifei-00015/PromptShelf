@@ -426,16 +426,26 @@ struct VersionGraphView: View {
         if let group = item.group, !item.inExpandedGroup {
             groupCard(group)
         } else {
-            revisionCard(item.revision)
+            revisionCard(item.revision, showsVersionName: !item.showsVersionLabel)
         }
     }
 
-    private func revisionCard(_ revision: Revision) -> some View {
+    private func revisionCard(_ revision: Revision, showsVersionName: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(revision.summary.isEmpty ? "无备注" : revision.summary)
                 .font(.system(size: 15, weight: .semibold))
                 .lineLimit(4)
                 .textSelection(.enabled)
+
+            if showsVersionName {
+                let name = revision.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty {
+                    Text(name)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
 
             HStack(spacing: 4) {
                 Text(revision.createdAt, format: .dateTime.year().month().day().hour().minute())
@@ -485,8 +495,9 @@ struct VersionGraphView: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(members) { node in
                     VStack(alignment: .leading, spacing: 3) {
-                        let memberTitle = versionDisplayName(node)
-                        Text(node.summary.isEmpty ? memberTitle : "\(memberTitle)  \(node.summary)")
+                        let memberName = node.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Text(memberName.isEmpty ? (node.summary.isEmpty ? "无备注" : node.summary)
+                             : (node.summary.isEmpty ? memberName : "\(memberName)  \(node.summary)"))
                             .font(.caption)
                             .fontWeight(.semibold)
                         if !node.details.isEmpty {
