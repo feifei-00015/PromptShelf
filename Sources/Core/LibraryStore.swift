@@ -309,7 +309,26 @@ final class LibraryStore: ObservableObject {
         if let reason = VersionRules.archiveEligibility(in: graph(promptID: promptID), revisionID: revisionID) {
             throw StoreError.invalidInput(reason)
         }
-        try repository.setArchived(revisionID: revisionID, archived: true)
+        guard let node = revisions.first(where: { $0.id == revisionID && $0.promptID == promptID }) else {
+            throw StoreError.invalidInput("版本不存在")
+        }
+        let ancestor = nearestActiveAncestor(of: node)
+        let isTip = branches.first(where: { $0.id == node.branchID })?.tipID == revisionID
+        let isBase = prompts.first(where: { $0.id == promptID })?.baseID == revisionID
+        let removedGroups = groups(containing: node)
+        try repository.transaction {
+            for group in removedGroups {
+                try repository.deleteFoldGroup(id: group.id)
+            }
+            try repository.setArchived(revisionID: revisionID, archived: true)
+            if isTip, let branchID = node.branchID {
+                try repository.setBranchTip(branchID: branchID, tipID: ancestor)
+            }
+            if isBase {
+                try repository.setBaseRevision(promptID: promptID, revisionID: ancestor)
+            }
+        }
+        try reload()
         try loadRevisions(for: promptID)
     }
 
@@ -317,18 +336,70 @@ final class LibraryStore: ObservableObject {
         guard let node = revisions.first(where: { $0.id == revisionID && $0.promptID == promptID && $0.archived }) else {
             throw StoreError.invalidInput("灰色节点不存在")
         }
-        var ancestorID = node.parentID
-        while let id = ancestorID, let ancestor = revisions.first(where: { $0.id == id }), ancestor.archived {
-            ancestorID = ancestor.parentID
-        }
+        let ancestorID = nearestActiveAncestor(of: node)
         let restoreTip = branches.contains { $0.id == node.branchID && $0.tipID == ancestorID }
+        let restoreBase = prompts.first(where: { $0.id == promptID })?.baseID == ancestorID
         try repository.transaction {
             try repository.setArchived(revisionID: revisionID, archived: false)
             if restoreTip, let branchID = node.branchID {
                 try repository.updateBranchTip(branchID: branchID, tipID: revisionID)
             }
+            if restoreBase {
+                try repository.setBaseRevision(promptID: promptID, revisionID: revisionID)
+            }
         }
+        try reload()
         try loadRevisions(for: promptID)
+    }
+
+    /// 彻底删除灰色节点：把它的子版本接到它的父版本上，再删掉这一行。
+    func purgeArchivedRevision(promptID: Int, revisionID: Int) throws {
+        guard let node = revisions.first(where: { $0.id == revisionID && $0.promptID == promptID && $0.archived }) else {
+            throw StoreError.invalidInput("灰色节点不存在")
+        }
+        guard !branches.contains(where: { $0.originID == revisionID }) &&
+              !revisions.contains(where: { $0.parentID == revisionID && $0.branchID != node.branchID }) else {
+            throw StoreError.invalidInput("分叉点不能彻底删除")
+        }
+        let ancestor = nearestActiveAncestor(of: node)
+        let isTip = branches.first(where: { $0.id == node.branchID })?.tipID == revisionID
+        let isBase = prompts.first(where: { $0.id == promptID })?.baseID == revisionID
+        let removedGroups = groups(containing: node)
+        try repository.transaction {
+            for group in removedGroups {
+                try repository.deleteFoldGroup(id: group.id)
+            }
+            if isTip, let branchID = node.branchID {
+                try repository.setBranchTip(branchID: branchID, tipID: ancestor)
+            }
+            if isBase {
+                try repository.setBaseRevision(promptID: promptID, revisionID: ancestor)
+            }
+            try repository.deleteRevisionAndReparent(promptID: promptID,
+                                                     revisionID: revisionID,
+                                                     parentID: node.parentID)
+        }
+        try reload()
+        try loadRevisions(for: promptID)
+    }
+
+    private func nearestActiveAncestor(of node: Revision) -> Int? {
+        var current = node.parentID
+        while let id = current {
+            guard let revision = revisions.first(where: { $0.id == id }) else { return nil }
+            if !revision.archived { return id }
+            current = revision.parentID
+        }
+        return nil
+    }
+
+    private func groups(containing node: Revision) -> [FoldGroup] {
+        foldGroups.filter { group in
+            guard group.branchID == node.branchID,
+                  let first = revisions.first(where: { $0.id == group.firstID }),
+                  let last = revisions.first(where: { $0.id == group.lastID }) else { return false }
+            return first.number <= node.number && node.number <= last.number
+        }
     }
 
     func removeVersionEligibility(promptID: Int, revisionID: Int?) -> String? {

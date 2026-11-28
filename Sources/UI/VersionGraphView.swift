@@ -52,6 +52,7 @@ struct VersionGraphView: View {
     let onRenameBranch: (PromptBranch) -> Void
     let onArchive: (Revision) -> Void
     let onUnarchive: (Revision) -> Void
+    let onPurgeArchived: (Revision) -> Void
     let onUnfold: (FoldGroup) -> Void
     @StateObject private var hoverCard = HoverCardController()
     @State private var hoveredID: Int?
@@ -115,18 +116,18 @@ struct VersionGraphView: View {
         let branches = laneBranches.isEmpty ? orderedBranches : laneBranches
         let branchCount = max(branches.count, 1)
         let startX = sideInset
-        let versionLabelWidth: CGFloat = 24
+        let versionLabelWidth: CGFloat = 34
         let gap: CGFloat
         if branchCount == 1 {
             gap = 0
         } else {
             let available = max(1, width - startX - versionLabelWidth - 10)
-            gap = min(56, max(12, available / CGFloat(branchCount - 1)))
+            gap = min(72, max(12, available / CGFloat(branchCount - 1)))
         }
         return LaneMetrics(branches: branches,
                            startX: startX,
                            gap: gap,
-                           showsVersionLabel: branchCount == 1 || gap >= 34)
+                           showsVersionLabel: branchCount == 1 || gap >= 58)
     }
 
     private func depth(of revision: Revision, cache: inout [Int: Int]) -> Int {
@@ -250,13 +251,10 @@ struct VersionGraphView: View {
                 path.move(to: CGPoint(x: item.x, y: item.y))
                 path.addLine(to: CGPoint(x: parent.x, y: parent.y))
             } else {
-                // 全部用水平/垂直直线：分支先在自己的轨道向上走，
-                // 到分叉点附近横移到父节点轨道，再接到父节点。
-                let bendY = parent.y + rowHeight * 0.5
-                path.move(to: CGPoint(x: item.x, y: item.y))
-                path.addLine(to: CGPoint(x: item.x, y: bendY))
-                path.addLine(to: CGPoint(x: parent.x, y: bendY))
-                path.addLine(to: CGPoint(x: parent.x, y: parent.y))
+                // 从分叉节点直接横向出去，再向下接到子节点。
+                path.move(to: CGPoint(x: parent.x, y: parent.y))
+                path.addLine(to: CGPoint(x: item.x, y: parent.y))
+                path.addLine(to: CGPoint(x: item.x, y: item.y))
             }
             let isMain = branch(for: item.revision.branchID)?.originID == nil
             context.stroke(
@@ -271,13 +269,12 @@ struct VersionGraphView: View {
         let revision = item.revision
         let selected = revision.id == selectedID
         let hovered = hoveredID == revision.id
-        let isBase = revision.id == baseID
         let isGroup = item.group != nil || item.inExpandedGroup
         let branchColor = color(for: revision.branchID)
         let foldSelected = selectedFoldIDs.contains(revision.id)
         let diameter: CGFloat = selected ? 18 : (isGroup ? 16 : (revision.archived ? 11 : nodeSize))
         let nodeCenterX: CGFloat = 16
-        let rowWidth: CGFloat = item.showsVersionLabel ? 48 : 32
+        let rowWidth: CGFloat = item.showsVersionLabel ? 60 : 32
 
         return Button {
             if commandKeyDown {
@@ -356,20 +353,19 @@ struct VersionGraphView: View {
                     Circle().fill(branchColor)
                         .frame(width: diameter, height: diameter)
                         .offset(x: nodeCenterX - diameter / 2)
-                    if isBase {
-                        Circle().fill(.white)
-                            .frame(width: 3, height: 3)
-                            .offset(x: nodeCenterX - 1.5)
-                    }
+
                 }
 
                 if item.showsVersionLabel {
-                    Text("v\(revision.number)")
+                    Text(versionDisplayName(revision))
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(selected ? selectionColor
                                          : foldSelected ? Color.accentColor
                                          : revision.archived ? Color.secondary : Color.primary.opacity(0.72))
-                        .frame(width: 24, alignment: .leading)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(width: 34, alignment: .leading)
+                        .background(Color(nsColor: .windowBackgroundColor).opacity(0.92))
                         .offset(x: 24)
                 }
             }
@@ -391,6 +387,11 @@ struct VersionGraphView: View {
         }
         .contextMenu { nodeMenu(item) }
         .position(x: item.x - nodeCenterX + rowWidth / 2, y: item.y)
+    }
+
+    private func versionDisplayName(_ revision: Revision) -> String {
+        let name = revision.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "v\(revision.number)" : name
     }
 
     private var commandKeyDown: Bool {
@@ -436,7 +437,6 @@ struct VersionGraphView: View {
 
             HStack(spacing: 4) {
                 Text(revision.createdAt, format: .dateTime.year().month().day().hour().minute())
-                Text("· v\(revision.number)")
                 Text("· \(branchName(for: revision.branchID))")
                     .foregroundStyle(color(for: revision.branchID))
                 if revision.id == baseID {
@@ -466,12 +466,6 @@ struct VersionGraphView: View {
                     .textSelection(.enabled)
             }
 
-            if !revision.versionName.isEmpty {
-                Text("版本名：\(revision.versionName)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-            }
         }
     }
 
@@ -489,7 +483,8 @@ struct VersionGraphView: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(members) { node in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("v\(node.number)  \(node.summary.isEmpty ? "无备注" : node.summary)")
+                        let memberTitle = versionDisplayName(node)
+                        Text(node.summary.isEmpty ? memberTitle : "\(memberTitle)  \(node.summary)")
                             .font(.caption)
                             .fontWeight(.semibold)
                         if !node.details.isEmpty {
@@ -565,18 +560,27 @@ struct VersionGraphView: View {
         } else if node.archived {
             Button("预览灰色节点") { onSelect(node) }
             Button("恢复灰色节点") { onUnarchive(node) }
+            Divider()
+            Button("彻底删除", role: .destructive) { onPurgeArchived(node) }
         } else {
             Button("预览") { onSelect(node) }
             Button("回到此版本") { onCheckout(node) }
             Button("从这里新建分支") { onNewBranch(node) }
             Divider()
             Button("移至灰色节点") { onArchive(node) }
+                .disabled(isForkPoint(node))
+                .help(isForkPoint(node) ? "分叉点不能设为灰色节点" : "从活动版本链移到灰色节点，可恢复")
         }
         if let branch = branch(for: node.branchID) {
             Divider()
             Button("切换到此分支") { onSwitchBranch(branch) }
             Button("重命名分支") { onRenameBranch(branch) }
         }
+    }
+
+    private func isForkPoint(_ revision: Revision) -> Bool {
+        branches.contains { $0.originID == revision.id }
+            || revisions.contains { $0.parentID == revision.id && $0.branchID != revision.branchID }
     }
 
     private func number(of id: Int) -> Int {

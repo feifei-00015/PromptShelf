@@ -100,6 +100,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var commitDetails = ""
     @Published var errorMessage: String?
     @Published var confirmPurgePromptID: Int?
+    @Published var confirmPurgeRevisionID: Int?
     @Published var confirmDeleteFolder = false
     @Published var confirmPurgeAllTrash = false
     @Published var confirmPurgeFolderID: Int?
@@ -493,6 +494,20 @@ final class LibraryViewModel: ObservableObject {
 
     func unarchive(_ node: Revision) {
         perform { try store.unarchive(node.id, promptID: node.promptID) }
+    }
+
+    func requestPurgeArchived(_ node: Revision) {
+        confirmPurgeRevisionID = node.id
+    }
+
+    func purgeArchivedRevision(_ id: Int) {
+        guard let promptID else { return }
+        perform {
+            try store.purgeArchivedRevision(promptID: promptID, revisionID: id)
+            selectedFoldIDs.remove(id)
+            if revisionID == id { revisionID = nil }
+        }
+        confirmPurgeRevisionID = nil
     }
 
     func toggleGroup(_ id: Int) {

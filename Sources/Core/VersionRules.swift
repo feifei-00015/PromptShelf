@@ -45,18 +45,13 @@ enum VersionRules {
     }
 
     static func archiveEligibility(in graph: VersionGraph, revisionID: Int) -> String? {
-        guard let node = graph.revisions.first(where: { $0.id == revisionID && !$0.archived }),
-              node.parentID != nil,
-              !graph.branches.contains(where: { $0.tipID == revisionID || $0.originID == revisionID }),
-              !graph.revisions.contains(where: { $0.parentID == revisionID && $0.branchID != node.branchID }),
-              graph.baseID != revisionID,
-              !graph.foldGroups.contains(where: { group in
-                  group.branchID == node.branchID &&
-                  node.number >= number(of: group.firstID, in: graph, default: Int.max) &&
-                  node.number <= number(of: group.lastID, in: graph, default: Int.min)
-              }) else {
-            return "这个节点是起点、分叉点、末端或工作起点，不能移除"
+        guard let node = graph.revisions.first(where: { $0.id == revisionID && $0.promptID == graph.promptID }) else {
+            return "版本不存在"
         }
+        guard !node.archived else { return "这个节点已经是灰色节点" }
+        let isFork = graph.branches.contains(where: { $0.originID == revisionID })
+            || graph.revisions.contains(where: { $0.parentID == revisionID && $0.branchID != node.branchID })
+        guard !isFork else { return "分叉点不能设为灰色节点" }
         return nil
     }
 

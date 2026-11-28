@@ -36,6 +36,7 @@ struct HistoryPane: View {
                     },
                     onArchive: { model.archive($0) },
                     onUnarchive: { model.unarchive($0) },
+                    onPurgeArchived: { model.requestPurgeArchived($0) },
                     onUnfold: { model.unfold($0) }
                 )
             }

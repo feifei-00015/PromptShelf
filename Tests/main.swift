@@ -34,9 +34,10 @@ check(VersionRules.foldEligibility(in: graph, ids: [5, 7]) == "起点、分叉�
 check(VersionRules.foldEligibility(in: graph, ids: [3, 3]) == "不能重复选择版本", "duplicate selection rejected")
 
 check(VersionRules.archiveEligibility(in: graph, revisionID: 3) == nil, "middle node archivable")
-check(VersionRules.archiveEligibility(in: graph, revisionID: 1) != nil, "root protected from archive")
-check(VersionRules.archiveEligibility(in: graph, revisionID: 2) != nil, "fork origin protected from archive")
-check(VersionRules.archiveEligibility(in: graph, revisionID: 7) != nil, "tip protected from archive")
+check(VersionRules.archiveEligibility(in: graph, revisionID: 1) == nil, "root can be gray")
+check(VersionRules.archiveEligibility(in: graph, revisionID: 2) == "分叉点不能设为灰色节点", "fork origin protected from archive")
+check(VersionRules.archiveEligibility(in: graph, revisionID: 6) == nil, "branch child can be gray")
+check(VersionRules.archiveEligibility(in: graph, revisionID: 7) == nil, "tip can be gray")
 
 check(VersionRules.removeEligibility(in: graph, revisionID: 4) == nil, "middle node removable")
 check(VersionRules.removeEligibility(in: graph, revisionID: 1) == "首个版本不能移除", "root protected from removal")
@@ -202,7 +203,12 @@ try store.unfold(store.foldGroups[0].id, promptID: id)
 try store.archive(main[3].id, promptID: id)
 check(store.revisions.first(where: { $0.id == main[3].id })?.archived == true, "gray node")
 try store.unarchive(main[3].id, promptID: id)
-do { try store.archive(root, promptID: id); fatalError("root must be protected") } catch StoreError.invalidInput { }
+let tip = main.last!
+let tipParent = main[main.count - 2]
+try store.archive(tip.id, promptID: id)
+check(store.branches.first(where: { $0.id == tip.branchID })?.tipID == tipParent.id, "archive tip moves tip to parent")
+try store.unarchive(tip.id, promptID: id)
+check(store.branches.first(where: { $0.id == tip.branchID })?.tipID == tip.id, "unarchive restores tip")
 let reopened = try LibraryStore(databaseURL: url)
 try reopened.loadRevisions(for: id)
 check(reopened.branches.count == 12 && reopened.prompts.first?.body == "主线 7", "persistence")
@@ -336,6 +342,19 @@ try store.trashFolder(originFolder)
 try store.purgeAllTrash()
 check(store.prompts.allSatisfy { $0.deletedAt == nil }, "清空垃圾桶后没有已删除提示词")
 check(store.trashedFolders.isEmpty, "清空垃圾桶后没有已删除文件夹")
+let purgePrompt = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: purgePrompt)
+try store.saveDraft(promptID: purgePrompt, title: "删除测试", body: "A", tags: "")
+let purgeRoot = try store.commit(promptID: purgePrompt, versionName: "", note: "")
+try store.saveDraft(promptID: purgePrompt, title: "删除测试", body: "B", tags: "")
+let purgeMiddle = try store.commit(promptID: purgePrompt, versionName: "", note: "")
+try store.saveDraft(promptID: purgePrompt, title: "删除测试", body: "C", tags: "")
+let purgeTip = try store.commit(promptID: purgePrompt, versionName: "", note: "")
+try store.archive(purgeMiddle, promptID: purgePrompt)
+try store.purgeArchivedRevision(promptID: purgePrompt, revisionID: purgeMiddle)
+check(!store.revisions.contains { $0.id == purgeMiddle }, "gray node permanently deleted")
+check(store.revisions.first(where: { $0.id == purgeTip })?.parentID == purgeRoot, "children reconnect past deleted gray node")
+
 let schemaVersion = try store.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
 check(schemaVersion == 7, "schema reaches v7")
 

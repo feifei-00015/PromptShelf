@@ -84,6 +84,14 @@ struct LibraryView: View {
             }
             Button("取消", role: .cancel) { model.confirmPurgePromptID = nil }
         } message: { Text("此操作无法恢复。") }
+        .confirmationDialog("彻底删除这个灰色节点？", isPresented: Binding(
+            get: { model.confirmPurgeRevisionID != nil },
+            set: { if !$0 { model.confirmPurgeRevisionID = nil } })) {
+            Button("彻底删除", role: .destructive) {
+                if let id = model.confirmPurgeRevisionID { model.purgeArchivedRevision(id) }
+            }
+            Button("取消", role: .cancel) { model.confirmPurgeRevisionID = nil }
+        } message: { Text("前后版本会直接连接，删除后无法恢复。") }
         .confirmationDialog("将文件夹移入垃圾桶？", isPresented: $model.confirmDeleteFolder) {
             Button("移入垃圾桶", role: .destructive) { model.deleteSelectedFolder() }
         } message: { Text("文件夹、子文件夹和其中的提示词会一起进入垃圾桶，可从垃圾桶整体恢复。") }

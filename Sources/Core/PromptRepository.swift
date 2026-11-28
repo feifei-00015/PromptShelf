@@ -254,6 +254,24 @@ final class PromptRepository {
         try database.execute("UPDATE branches SET tip_id = ? WHERE id = ?", [String(tipID), String(branchID)])
     }
 
+    func setBranchTip(branchID: Int, tipID: Int?) throws {
+        try database.execute("UPDATE branches SET tip_id = ? WHERE id = ?",
+                             [tipID.map(String.init), String(branchID)])
+    }
+
+    func setBaseRevision(promptID: Int, revisionID: Int?) throws {
+        try database.execute("UPDATE prompts SET base_revision_id = ? WHERE id = ?",
+                             [revisionID.map(String.init), String(promptID)])
+    }
+
+    /// 彻底删除灰色节点：子版本直接接到它的父版本上。
+    func deleteRevisionAndReparent(promptID: Int, revisionID: Int, parentID: Int?) throws {
+        try database.execute("UPDATE revisions SET parent_id = ? WHERE prompt_id = ? AND parent_id = ?",
+                             [parentID.map(String.init), String(promptID), String(revisionID)])
+        try database.execute("DELETE FROM revisions WHERE id = ? AND prompt_id = ?",
+                             [String(revisionID), String(promptID)])
+    }
+
     func moveBranchTipIfNeeded(branchID: Int?, from revisionID: Int, to newTipID: Int) throws {
         try database.execute("UPDATE branches SET tip_id = ? WHERE id = ? AND tip_id = ?",
                              [String(newTipID), branchID.map(String.init), String(revisionID)])
