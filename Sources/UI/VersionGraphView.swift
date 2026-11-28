@@ -426,25 +426,26 @@ struct VersionGraphView: View {
         if let group = item.group, !item.inExpandedGroup {
             groupCard(group)
         } else {
-            revisionCard(item.revision, showsVersionName: !item.showsVersionLabel)
+            revisionCard(item.revision, showsVersionMeta: !item.showsVersionLabel)
         }
     }
 
-    private func revisionCard(_ revision: Revision, showsVersionName: Bool) -> some View {
+    private func revisionCard(_ revision: Revision, showsVersionMeta: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(revision.summary.isEmpty ? "无备注" : revision.summary)
                 .font(.system(size: 15, weight: .semibold))
                 .lineLimit(4)
                 .textSelection(.enabled)
 
-            if showsVersionName {
+            if showsVersionMeta {
+                let numberLabel = "v\(revision.number)"
                 let name = revision.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty {
-                    Text(name)
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                let versionLabel = (name.isEmpty || name.caseInsensitiveCompare(numberLabel) == .orderedSame)
+                    ? numberLabel : "\(numberLabel) · \(name)"
+                Text(versionLabel)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
             HStack(spacing: 4) {
