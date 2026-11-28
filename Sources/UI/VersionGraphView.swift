@@ -251,9 +251,12 @@ struct VersionGraphView: View {
                 path.move(to: CGPoint(x: item.x, y: item.y))
                 path.addLine(to: CGPoint(x: parent.x, y: parent.y))
             } else {
-                // 从分叉节点直接横向出去，再向下接到子节点。
+                // 从分叉节点下缘直接横向出去，再向下接到子节点。
+                // 最前面这一小段藏在节点圆点下面，所以视觉上是贴着节点横着分叉。
+                let forkY = parent.y + 8
                 path.move(to: CGPoint(x: parent.x, y: parent.y))
-                path.addLine(to: CGPoint(x: item.x, y: parent.y))
+                path.addLine(to: CGPoint(x: parent.x, y: forkY))
+                path.addLine(to: CGPoint(x: item.x, y: forkY))
                 path.addLine(to: CGPoint(x: item.x, y: item.y))
             }
             let isMain = branch(for: item.revision.branchID)?.originID == nil
@@ -365,7 +368,6 @@ struct VersionGraphView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(width: 34, alignment: .leading)
-                        .background(Color(nsColor: .windowBackgroundColor).opacity(0.92))
                         .offset(x: 24)
                 }
             }
