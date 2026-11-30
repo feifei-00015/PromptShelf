@@ -2,6 +2,11 @@
 set -euo pipefail
 cd "${0:A:h}/.."
 mkdir -p build/vfs build/module-cache
+if command -v python3 >/dev/null 2>&1; then
+    python3 scripts/check-localization.py
+else
+    echo "warning: python3 not found; skipped localization check" >&2
+fi
 STRAY=/Library/Developer/CommandLineTools/usr/include/swift/module.modulemap
 FLAGS=(-target "$(uname -m)-apple-macos14.0")
 if [[ -f "$STRAY" ]]; then

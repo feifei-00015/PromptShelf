@@ -2,32 +2,50 @@ import SwiftUI
 
 struct EditorPane: View {
     @ObservedObject var model: LibraryViewModel
+    @ObservedObject var session: EditorSession
+    let onActivate: () -> Void
+    let onClose: () -> Void
     @FocusState private var titleFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            if let prompt = model.selectedPrompt {
+            if let prompt = session.selectedPrompt {
                 header(prompt)
                 Divider()
                 if prompt.deletedAt != nil {
                     trashPreview(prompt)
-                } else if let revision = model.selectedRevision {
-                    if model.isComparingRevision, let parent = model.revisionParent {
-                        CompareView(old: parent, new: revision) {
-                            model.isComparingRevision = false
-                        }
-                    } else {
-                        revisionPreview(revision)
+                } else if let revision = session.selectedRevision, session.isComparingRevision,
+                          let parent = session.revisionParent {
+                    CompareView(old: parent, new: revision,
+                                title: session.selectedPrompt?.title ?? "") {
+                        session.isComparingRevision = false
                     }
+                } else if let revision = session.selectedRevision, !session.isEditingDraft {
+                    revisionPreview(revision)
                 } else {
                     draftEditor(prompt)
                 }
-                if prompt.deletedAt == nil { bottomBar(prompt) }
+                if prompt.deletedAt == nil && session.isEditingDraft { bottomBar() }
             } else {
-                ContentUnavailableView("选择一个提示词", systemImage: "doc.text",
-                                       description: Text("可以从左侧文件夹中查找，或点击底部的 + 新建"))
+                ContentUnavailableView("提示词已不存在", systemImage: "doc.text",
+                                       description: Text("这个窗格对应的提示词已被删除"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+        .simultaneousGesture(TapGesture().onEnded { onActivate() })
+        .sheet(item: $session.sheet) { kind in
+            EditorFormSheet(session: session, kind: kind)
+        }
+        .confirmationDialog("草稿尚未正式提交", isPresented: $session.showRouteChoice) {
+            Button("提交后切换") {
+                session.commitThenRoute = true
+                session.sheet = .commit
+            }
+            Button("放弃修改并切换", role: .destructive) { session.discardRouteChanges() }
+            Button("取消", role: .cancel) { session.cancelRoute() }
+        } message: {
+            Text("切换工作起点会替换当前草稿。")
         }
     }
 
@@ -35,114 +53,227 @@ struct EditorPane: View {
 
     private func header(_ prompt: Prompt) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
-            HStack(spacing: 10) {
-                Spacer()
-                if model.selectedRevision != nil {
-                    compareButton
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .frame(width: 18, height: 18)
+                            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 4))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("关闭此提示词窗格")
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                        .draggable("pane:\(session.id.uuidString)") {
+                            ExplorerDragPreview(systemImage: "rectangle.split.2x1",
+                                                title: session.selectedPrompt?.title ?? AppLocalization.string("提示词"))
+                        }
+                        .help("拖动调整左右顺序")
                 }
-                actionButtons(prompt)
+                Spacer(minLength: 6)
+                HStack(spacing: 6) {
+                    if session.selectedRevision != nil {
+                        compareButton
+                    }
+                    actionButtons(prompt)
+                }
+                .layoutPriority(1)
             }
-            if prompt.deletedAt == nil && model.selectedRevision == nil {
+            if prompt.deletedAt == nil && session.isEditingDraft {
                 HStack(spacing: 6) {
                     Spacer()
                     metadataButton("tag", help: "标签：添加或移除这条提示词的标签",
-                                   active: model.tagsEditorVisible) {
-                        model.tagsEditorVisible.toggle()
+                                   active: session.tagsEditorVisible) {
+                        session.tagsEditorVisible.toggle()
                     }
                     metadataButton("quote.opening", help: "简介：写一段关于这条提示词的简短说明",
-                                   active: model.summaryEditorVisible) {
-                        model.summaryEditorVisible.toggle()
+                                   active: session.summaryEditorVisible) {
+                        session.summaryEditorVisible.toggle()
                     }
                     metadataButton("person", help: "作者：记录这条提示词的作者",
-                                   active: model.authorEditorVisible) {
-                        model.authorEditorVisible.toggle()
+                                   active: session.authorEditorVisible) {
+                        session.authorEditorVisible.toggle()
                     }
                 }
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 10)
         .padding(.vertical, 8)
     }
 
     private var compareButton: some View {
-        Button {
-            model.isComparingRevision.toggle()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "rectangle.split.2x1")
-                Text(model.isComparingRevision ? "对照中" : "对照")
-            }
-            .font(.callout)
-            .padding(.horizontal, 8)
-            .frame(height: 24)
-            .background(model.isComparingRevision ? Color.accentColor.opacity(0.18) : Color.primary.opacity(0.06),
-                        in: RoundedRectangle(cornerRadius: 6))
+        Button(action: activateThen { session.isComparingRevision.toggle() }) {
+            Label(LocalizedStringKey(session.isComparingRevision ? "对照中" : "对照"), systemImage: "rectangle.split.2x1")
         }
-        .buttonStyle(.plain)
-        .disabled(model.revisionParent == nil)
-        .help(model.revisionParent == nil ? "首个版本没有上一版" : "与上一版对照")
+        .buttonStyle(EditorActionButtonStyle(active: session.isComparingRevision))
+        .disabled(session.revisionParent == nil)
+        .help(Text(LocalizedStringKey(session.revisionParent == nil ? "首个版本没有上一版" : "与上一版对照")))
     }
 
     @ViewBuilder
     private func actionButtons(_ prompt: Prompt) -> some View {
         if prompt.deletedAt != nil {
             if prompt.trashFolderID == nil {
-                Button("恢复提示词") { model.restorePrompt(prompt.id) }
+                Button(action: activateThen { model.restorePrompt(prompt.id) }) {
+                    Label("恢复提示词", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(EditorActionButtonStyle())
             } else {
-                Button("恢复提示词") {}
-                    .disabled(true)
-                    .help("请先在垃圾桶中恢复它所在的文件夹")
+                Button {} label: {
+                    Label("恢复提示词", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(EditorActionButtonStyle())
+                .disabled(true)
+                .help("请先在垃圾桶中恢复它所在的文件夹")
             }
-            Button("永久删除", role: .destructive) { model.confirmPurgePromptID = prompt.id }
-        } else if model.selectedRevision == nil {
-            Button("复制") { model.copy(model.draftBody) }
-                .disabled(model.draftBody.isEmpty)
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-            Button("保存草稿") { _ = model.saveDraft() }
-                .disabled(!model.hasChanges)
-                .keyboardShortcut("s", modifiers: .command)
-            Button("提交版本") {
-                model.commitThenRoute = false
-                model.sheet = .commit
+            Button(role: .destructive, action: activateThen { model.confirmPurgePromptID = prompt.id }) {
+                Label("永久删除", systemImage: "trash")
             }
-        } else if let revision = model.selectedRevision {
-            Button("复制此版本") { model.copy(revision.body) }
+            .buttonStyle(EditorActionButtonStyle(tint: .red))
+        } else if session.isEditingDraft {
+            Button(action: activateThen { model.copy(session.draftBody) }) {
+                Label("复制", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(EditorActionButtonStyle())
+            .disabled(session.draftBody.isEmpty)
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            Button(action: activateThen { _ = session.saveDraft() }) {
+                Label("暂存", systemImage: "square.and.arrow.down")
+            }
+            .buttonStyle(EditorActionButtonStyle())
+            .disabled(!session.hasChanges)
+            .keyboardShortcut("s", modifiers: .command)
+            .help(Text(LocalizedStringKey(session.selectedRevision?.pending == true
+                  ? "把修改暂存到这个虚节点" : "暂存当前草稿，不生成正式版本")))
+            Button(action: activateThen {
+                session.commitThenRoute = false
+                session.sheet = .commit
+            }) {
+                Label("提交", systemImage: "checkmark.circle")
+            }
+            .buttonStyle(EditorActionButtonStyle())
+            .disabled(session.baseRevisionLocked || !session.baseRevisionEditable)
+            .help(Text(LocalizedStringKey(session.baseRevisionLocked
+                  ? "当前工作起点已上锁，请先解锁或从其他节点新建分支"
+                  : !session.baseRevisionEditable
+                  ? "当前工作起点不是分支末端，请先选择末节点或新建分支"
+                  : session.selectedRevision?.pending == true
+                  ? "提交后这个虚节点会变为正式节点"
+                  : "提交后会新增一个正式节点")))
+        } else if let revision = session.selectedRevision {
+            Button(action: activateThen { model.copy(revision.body) }) {
+                Label("复制", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(EditorActionButtonStyle())
+            .help("复制此版本正文")
             if revision.archived {
-                Button("恢复灰色节点") { model.unarchive(revision) }
+                Button(action: activateThen { session.unarchive(revision) }) {
+                    Label("恢复灰色节点", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(EditorActionButtonStyle())
+            } else if revision.locked {
+                HStack(spacing: 4) {
+                    Image(systemName: "lock.fill")
+                    Text("已上锁")
+                }
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                Button(action: activateThen { session.unlock(revision) }) {
+                    Label("解锁节点", systemImage: "lock.open")
+                }
+                .buttonStyle(EditorActionButtonStyle(tint: .orange))
             } else {
-                Button("回到此版本") { model.requestRoute(.revision(revision.id)) }
-                Button("从这里新建分支") { model.showNewBranch(from: revision.id) }
+                Button(action: activateThen { session.showNewBranch(from: revision.id) }) {
+                    Label("新建分支", systemImage: "arrow.triangle.branch")
+                }
+                .buttonStyle(EditorActionButtonStyle())
+                Button(action: activateThen { session.showMerge(from: revision) }) {
+                    Label("合并分支", systemImage: "arrow.triangle.merge")
+                }
+                .buttonStyle(EditorActionButtonStyle())
+                .disabled(!session.canMerge(revision))
+                .help(Text(LocalizedStringKey(session.canMerge(revision) ? "把这个节点的内容并入其他分支"
+                      : "没有可合并的目标分支")))
             }
         }
     }
 
     private func metadataButton(_ systemImage: String, help: String, active: Bool,
                                 action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button(action: activateThen(action)) {
             Image(systemName: systemImage)
                 .frame(width: 26, height: 24)
                 .contentShape(Rectangle())
         }
         .buttonStyle(ExplorerIconButtonStyle(active: active))
-        .help(help)
+        .help(LocalizedStringKey(help))
     }
 
     // MARK: - 草稿编辑
 
     private func draftEditor(_ prompt: Prompt) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            TextField("标题", text: $model.title)
+            if let editing = session.selectedRevision ?? session.baseRevision {
+                if editing.pending {
+                    Label("虚节点 · 暂存中；提交后才会变为正式节点",
+                          systemImage: "circle.dashed")
+                        .font(.caption)
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+                } else if session.isBranchTip(editing) {
+                    Label("正在编辑「\(session.branchName(for: editing.branchID))」的末节点；提交后会新增一个正式节点",
+                          systemImage: "pencil")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 6))
+                }
+            }
+            if !session.baseRevisionEditable {
+                Label("当前工作起点不是分支末端。过去节点只能只读查看，请点击末节点或新建分支再修改。",
+                      systemImage: "lock.doc")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+            }
+            if session.baseRevisionLocked {
+                Label("当前工作起点已上锁，草稿可以查看和保存，但不能提交新版本。",
+                      systemImage: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+            }
+            TextField("标题", text: $session.title)
                 .font(.title2).textFieldStyle(.plain)
                 .focused($titleFocused)
+                .onChange(of: titleFocused) { _, focused in
+                    if focused { onActivate() }
+                }
 
-            if model.tagsEditorVisible { tagEditor }
-            if model.summaryEditorVisible { summaryEditor }
-            if model.authorEditorVisible { authorEditor }
+            if session.tagsEditorVisible { tagEditor }
+            if session.summaryEditorVisible { summaryEditor }
+            if session.authorEditorVisible { authorEditor }
 
             Divider()
             PlaceholderEditor(identity: .prompt(prompt.id), palette: model.placeholderPalette,
-                              text: $model.draftBody,
-                              styles: $model.placeholderStyles)
+                              onFocus: onActivate,
+                              text: $session.draftBody,
+                              styles: $session.placeholderStyles)
         }
         .padding(18)
         .task(id: prompt.id) {
@@ -152,13 +283,13 @@ struct EditorPane: View {
 
     private var tagEditor: some View {
         FlowLayout(spacing: 6) {
-            ForEach(model.tagList, id: \.self) { tag in
-                EditableTagBadge(tag: tag) { model.removeTag(tag) }
+            ForEach(session.tagList, id: \.self) { tag in
+                EditableTagBadge(tag: tag) { onActivate(); session.removeTag(tag) }
             }
-            Button {
-                model.newTag = ""
-                model.showTagInput = true
-            } label: {
+            Button(action: activateThen {
+                session.newTag = ""
+                session.showTagInput = true
+            }) {
                 Image(systemName: "plus")
                     .font(.system(size: 11, weight: .medium))
                     .frame(width: 26, height: 22)
@@ -167,44 +298,44 @@ struct EditorPane: View {
             }
             .buttonStyle(.plain)
             .help("添加标签")
-            .popover(isPresented: $model.showTagInput, arrowEdge: .bottom) { tagInputPopover }
+            .popover(isPresented: $session.showTagInput, arrowEdge: .bottom) { tagInputPopover }
         }
     }
 
     private var tagInputPopover: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("添加标签").font(.headline)
-            TextField("标签名称", text: $model.newTag)
+            TextField("标签名称", text: $session.newTag)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 200)
                 .onSubmit(addTag)
             HStack {
                 Spacer()
-                Button("取消") { model.showTagInput = false }
+                Button("取消") { session.showTagInput = false }
                 Button("添加") { addTag() }
-                    .disabled(model.newTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                              || model.tagList.contains(model.newTag.trimmingCharacters(in: .whitespacesAndNewlines)))
+                    .disabled(session.newTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || session.tagList.contains(session.newTag.trimmingCharacters(in: .whitespacesAndNewlines)))
             }
         }
         .padding(14)
     }
 
     private func addTag() {
-        model.addTag(model.newTag)
-        model.newTag = ""
-        model.showTagInput = false
+        session.addTag(session.newTag)
+        session.newTag = ""
+        session.showTagInput = false
     }
 
     private var summaryEditor: some View {
         VStack(spacing: 0) {
             Divider()
             ZStack {
-                TextEditor(text: $model.summary)
+                TextEditor(text: $session.summary)
                     .font(.callout.italic())
                     .scrollContentBackground(.hidden)
                     .frame(height: 92)
                     .padding(.horizontal, 4)
-                if model.summary.isEmpty {
+                if session.summary.isEmpty {
                     Text("【简要介绍一下提示词】")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.tertiary)
@@ -219,7 +350,7 @@ struct EditorPane: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "person").font(.caption).foregroundStyle(.secondary)
-                TextField("作者", text: $model.author)
+                TextField("作者", text: $session.author)
                     .textFieldStyle(.plain)
                     .font(.callout)
             }
@@ -248,6 +379,22 @@ struct EditorPane: View {
             Text(revision.title).font(.title2)
             Text("#\(revision.number)\(revision.versionName.isEmpty ? "" : " · \(revision.versionName)") · \(revision.createdAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption).foregroundStyle(.secondary)
+            if revision.locked {
+                Label("已上锁 · 只读", systemImage: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if !revision.archived, !session.isBranchTip(revision) {
+                Label("过去节点只读；要修改请先新建分支", systemImage: "lock.doc")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let sourceID = revision.mergedFromID,
+               let source = session.revisions.first(where: { $0.id == sourceID }) {
+                Label("并入自 \(session.branchName(for: source.branchID)) · v\(source.number)",
+                      systemImage: "arrow.triangle.merge")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if !revision.summary.isEmpty { Text("简要备注：\(revision.summary)").font(.subheadline) }
             if !revision.details.isEmpty { Text(revision.details).font(.subheadline).textSelection(.enabled) }
             if !revision.tags.isEmpty { Text(revision.tags).font(.caption).foregroundStyle(.secondary) }
@@ -261,32 +408,30 @@ struct EditorPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func bottomBar(_ prompt: Prompt) -> some View {
+    private func bottomBar() -> some View {
         VStack(spacing: 0) {
             Divider()
-            HStack {
-                if model.selectedRevision == nil {
-                    Button {
-                        model.showPlaceholderPopover = true
-                    } label: {
-                        Label("占位符设置", systemImage: "tag")
-                    }
-                    .popover(isPresented: $model.showPlaceholderPopover, arrowEdge: .top) {
-                        PlaceholderSettingsView(model: model)
-                    }
+            HStack(spacing: 8) {
+                Button(action: activateThen { session.showPlaceholderPopover = true }) {
+                    Label("占位符设置", systemImage: "tag")
+                }
+                .buttonStyle(EditorActionButtonStyle())
+                .popover(isPresented: $session.showPlaceholderPopover, arrowEdge: .top) {
+                    PlaceholderSettingsView(model: model)
                 }
                 Spacer()
-                Button(role: .destructive) {
-                    if let id = model.selectedRevision?.id ?? prompt.baseID {
-                        model.requestRoute(.removeVersion(id))
-                    }
-                } label: {
-                    Label("删除当前版本", systemImage: "trash")
-                }
-                .disabled(model.removeVersionReason != nil)
-                .help(model.removeVersionReason ?? "移到灰色节点并回到上一版")
+                Text(session.selectedRevision?.pending == true
+                     ? (session.hasChanges ? "虚节点有未暂存修改" : "虚节点已暂存")
+                     : (session.hasChanges ? "有未暂存修改" : "已暂存"))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
-            .font(.callout).padding(14)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
         }
+    }
+
+    private func activateThen(_ action: @escaping () -> Void) -> () -> Void {
+        { onActivate(); action() }
     }
 }

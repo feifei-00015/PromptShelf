@@ -113,8 +113,16 @@ enum TextDiff {
     // MARK: - 序列对齐
 
     private static func align(_ a: [DiffLine], _ b: [DiffLine]) -> [RawRow] {
+        // 逐格算字符级 LCS 的复杂度是 O(m·n·L²)：几百行就会卡住主线程。
+        if a.count * b.count <= 40_000 { return dpAlign(a, b) }
+        return anchoredAlign(a, b)
+    }
+
+    private static func dpAlign(_ a: [DiffLine], _ b: [DiffLine]) -> [RawRow] {
         let threshold = 0.45
         let m = a.count, n = b.count
+        let normsA = a.map(norm)
+        let normsB = b.map(norm)
         var dp = Array(repeating: Array(repeating: 0.0, count: n + 1), count: m + 1)
         var trace = Array(repeating: Array(repeating: Trace.insert, count: n + 1), count: m + 1)
         if m > 0 {
@@ -128,7 +136,7 @@ enum TextDiff {
             let inf = -1e15
             for i in 1...m {
                 for j in 1...n {
-                    let s = similarity(a[i - 1], b[j - 1])
+                    let s = similarity(a[i - 1], normsA[i - 1], b[j - 1], normsB[j - 1])
                     let match = s >= threshold ? dp[i - 1][j - 1] + (s - threshold) : inf
                     let delete = dp[i - 1][j]
                     let insert = dp[i][j - 1]
@@ -183,10 +191,12 @@ enum TextDiff {
                 flush()
                 let oldLine = old!
                 let newLine = new!
-                let same = norm(oldLine) == norm(newLine)
+                let oldNorm = norm(oldLine)
+                let newNorm = norm(newLine)
+                let same = oldNorm == newNorm
                 rows.append(RawRow(status: same ? .same : .modified,
                                    old: [oldLine], new: [newLine],
-                                   sim: similarity(oldLine, newLine), plain: false))
+                                   sim: similarity(oldLine, oldNorm, newLine, newNorm), plain: false))
             case .delete:
                 pendingOld.append(old!)
             case .insert:
@@ -194,6 +204,96 @@ enum TextDiff {
             }
         }
         flush()
+        return rows
+    }
+
+    /// 大文本：先用「只出现一次且两边都相同」的行当锚点，把问题切成小段；
+    /// 段内继续走 O(m·n) 的精确对照，段太大就按位置配对兜底。
+    /// 这样几百行的提示词既不会卡死，也不会退化成「整篇都改了」。
+    private static func anchoredAlign(_ a: [DiffLine], _ b: [DiffLine]) -> [RawRow] {
+        let anchors = uniqueLineAnchors(a, b)
+        var rows: [RawRow] = []
+        var oldIndex = 0
+        var newIndex = 0
+        for (i, j) in anchors {
+            rows += gapRows(Array(a[oldIndex..<i]), Array(b[newIndex..<j]))
+            rows.append(RawRow(status: .same, old: [a[i]], new: [b[j]], sim: 1, plain: false))
+            oldIndex = i + 1
+            newIndex = j + 1
+        }
+        rows += gapRows(Array(a[oldIndex...]), Array(b[newIndex...]))
+        return rows
+    }
+
+    /// 在两边各只出现一次的行里找单调递增的锚点对（patience diff 的做法）。
+    private static func uniqueLineAnchors(_ a: [DiffLine], _ b: [DiffLine]) -> [(Int, Int)] {
+        var countA: [String: Int] = [:]
+        for line in a { countA[norm(line), default: 0] += 1 }
+        var indexB: [String: Int] = [:]
+        for (j, line) in b.enumerated() {
+            let key = norm(line)
+            indexB[key] = indexB[key] == nil ? j : -1
+        }
+        var candidates: [(Int, Int)] = []
+        for (i, line) in a.enumerated() where countA[norm(line)] == 1 {
+            let key = norm(line)
+            if let j = indexB[key], j >= 0 { candidates.append((i, j)) }
+        }
+        guard !candidates.isEmpty else { return [] }
+
+        // 对 j 求最长递增子序列，保证锚点在两边都单调。
+        var tails: [Int] = []
+        var tailIndices: [Int] = []
+        var previous = Array(repeating: -1, count: candidates.count)
+        for (k, candidate) in candidates.enumerated() {
+            var low = 0, high = tails.count
+            while low < high {
+                let mid = (low + high) / 2
+                if tails[mid] < candidate.1 { low = mid + 1 } else { high = mid }
+            }
+            if low == tails.count {
+                tails.append(candidate.1)
+                tailIndices.append(k)
+            } else {
+                tails[low] = candidate.1
+                tailIndices[low] = k
+            }
+            previous[k] = low > 0 ? tailIndices[low - 1] : -1
+        }
+        var result: [(Int, Int)] = []
+        var cursor = tailIndices.last ?? -1
+        while cursor >= 0 {
+            result.append(candidates[cursor])
+            cursor = previous[cursor]
+        }
+        return result.reversed()
+    }
+
+    /// 两段之间的对照：小段走精确算法，大段按位置配对（多出来的算删除 / 插入）。
+    private static func gapRows(_ old: [DiffLine], _ new: [DiffLine]) -> [RawRow] {
+        if old.isEmpty {
+            return new.isEmpty ? [] : [RawRow(status: .inserted, old: [], new: new, sim: nil, plain: false)]
+        }
+        if new.isEmpty {
+            return [RawRow(status: .deleted, old: old, new: [], sim: nil, plain: false)]
+        }
+        if old.count * new.count <= 40_000 { return dpAlign(old, new) }
+
+        var rows: [RawRow] = []
+        let common = min(old.count, new.count)
+        for k in 0..<common {
+            let oldLine = old[k], newLine = new[k]
+            let oldNorm = norm(oldLine), newNorm = norm(newLine)
+            let same = oldNorm == newNorm
+            rows.append(RawRow(status: same ? .same : .modified, old: [oldLine], new: [newLine],
+                               sim: similarity(oldLine, oldNorm, newLine, newNorm), plain: false))
+        }
+        if old.count > common {
+            rows.append(RawRow(status: .deleted, old: Array(old.dropFirst(common)), new: [], sim: nil, plain: false))
+        }
+        if new.count > common {
+            rows.append(RawRow(status: .inserted, old: [], new: Array(new.dropFirst(common)), sim: nil, plain: false))
+        }
         return rows
     }
 
@@ -379,19 +479,30 @@ enum TextDiff {
     // MARK: - 相似度
 
     private static func similarity(_ a: DiffLine, _ b: DiffLine) -> Double {
-        let na = norm(a), nb = norm(b)
+        similarity(a, norm(a), b, norm(b))
+    }
+
+    /// 已经算过 norm 的版本：align 的 m×n 循环里复用，省掉重复的字符串处理。
+    private static func similarity(_ a: DiffLine, _ na: String, _ b: DiffLine, _ nb: String) -> Double {
         guard !na.isEmpty, !nb.isEmpty else { return 0 }
+        // 共同字符数不可能超过较短的一行，长度差太大时直接判为不相似，
+        // 省掉绝大多数字符级 LCS。
+        let shorter = min(na.count, nb.count), longer = max(na.count, nb.count)
+        var bonus = 0.0
+        if a.kind == b.kind { bonus += 0.06 }
+        if (a.kind == .list || a.kind == .table) && b.kind == a.kind { bonus += 0.06 }
+        let upperBound = Double(2 * shorter) / Double(shorter + longer) + bonus
+        if upperBound < 0.45 { return upperBound }
         let common = lcsLength(Array(na), Array(nb))
-        var ratio = Double(2 * common) / Double(na.count + nb.count)
-        if a.kind == b.kind { ratio += 0.06 }
-        if (a.kind == .list || a.kind == .table) && b.kind == a.kind { ratio += 0.06 }
+        let ratio = Double(2 * common) / Double(na.count + nb.count) + bonus
         return min(1, ratio)
     }
 
     private static func norm(_ line: DiffLine) -> String {
         let (_, body, trailing) = splitMarkers(line.text, kind: line.kind)
         var text = body + trailing
-        text = text.replacingOccurrences(of: "|", with: "")
+        // 竖线不能直接删掉：删了 `| 甲 | 乙 |` 和 `| 甲乙 |` 会变成同一个字符串。
+        text = text.replacingOccurrences(of: "|", with: "\u{FF5C}")
         return String(text.filter { !$0.isWhitespace })
     }
 

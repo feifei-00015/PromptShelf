@@ -64,14 +64,17 @@ final class PromptRepository {
         try database.query("""
             SELECT id, prompt_id, number, title, body, tags, created_at,
                    parent_id, branch_id, COALESCE(version_name, ''), COALESCE(note, ''), COALESCE(archived, 0),
-                   COALESCE(summary, ''), COALESCE(details, ''), COALESCE(placeholder_styles, '[]')
+                   COALESCE(summary, ''), COALESCE(details, ''), COALESCE(placeholder_styles, '[]'),
+                   COALESCE(locked, 0), merged_from_id, COALESCE(pending, 0)
             FROM revisions WHERE prompt_id = ? ORDER BY number DESC
             """, [String(promptID)]) { row in
             Revision(id: row.int(0), promptID: row.int(1), number: row.int(2), title: row.text(3),
                      body: row.text(4), tags: row.text(5), createdAt: Date(timeIntervalSince1970: row.double(6)),
                      parentID: row.optionalInt(7), branchID: row.optionalInt(8), versionName: row.text(9),
                      note: row.text(10), summary: row.text(12), details: row.text(13), archived: row.int(11) != 0,
-                     placeholderStyles: decodePlaceholderStyles(row.text(14)))
+                     placeholderStyles: decodePlaceholderStyles(row.text(14)),
+                     locked: row.int(15) != 0, mergedFromID: row.optionalInt(16),
+                     pending: row.int(17) != 0)
         }
     }
 
@@ -100,23 +103,23 @@ final class PromptRepository {
         try database.execute("UPDATE folders SET name = ? WHERE id = ?", [name, String(id)])
     }
 
-    func deleteFolder(id: Int) throws {
-        try database.execute("DELETE FROM folders WHERE id = ?", [String(id)])
-    }
-
     func moveFolder(id: Int, parentID: Int?) throws {
         try database.execute("UPDATE folders SET parent_id = ? WHERE id = ?", [parentID.map(String.init), String(id)])
     }
 
+    /// 已经在垃圾桶里的条目不再改批次归属：否则先删子文件夹、再删父文件夹时，
+    /// 子文件夹会被并进父批次，单独恢复就会失败。
     func markFolderTrashed(id: Int, at date: Date, rootID: Int) throws {
         try database.execute("""
-            UPDATE folders SET deleted_at = COALESCE(deleted_at, ?), trash_root_id = ? WHERE id = ?
+            UPDATE folders SET deleted_at = COALESCE(deleted_at, ?), trash_root_id = COALESCE(trash_root_id, ?)
+            WHERE id = ? AND deleted_at IS NULL
             """, [String(date.timeIntervalSince1970), String(rootID), String(id)])
     }
 
     func markPromptTrashedInFolder(id: Int, at date: Date, rootID: Int) throws {
         try database.execute("""
-            UPDATE prompts SET deleted_at = COALESCE(deleted_at, ?), trash_folder_id = ? WHERE id = ?
+            UPDATE prompts SET deleted_at = COALESCE(deleted_at, ?), trash_folder_id = COALESCE(trash_folder_id, ?)
+            WHERE id = ? AND deleted_at IS NULL
             """, [String(date.timeIntervalSince1970), String(rootID), String(id)])
     }
 
@@ -158,9 +161,10 @@ final class PromptRepository {
     // MARK: - 提示词
 
     /// 新建提示词，同时建立主线分支。返回提示词 ID。
-    func createPrompt(folderID: Int?) throws -> Int {
+    func createPrompt(folderID: Int?, defaultTitle: String = "未命名提示词") throws -> Int {
         try database.transaction {
-            try database.execute("INSERT INTO prompts(folder_id) VALUES (?)", [folderID.map(String.init)])
+            try database.execute("INSERT INTO prompts(folder_id, draft_title) VALUES (?, ?)",
+                                 [folderID.map(String.init), defaultTitle])
             let promptID = database.lastInsertID
             let branchID = try insertBranch(promptID: promptID, name: "main", tipID: nil, originID: nil)
             try database.execute("UPDATE prompts SET branch_id = ? WHERE id = ?", [String(branchID), String(promptID)])
@@ -228,14 +232,56 @@ final class PromptRepository {
 
     func insertRevision(promptID: Int, number: Int, title: String, body: String, tags: String,
                         createdAt: Date, parentID: Int?, branchID: Int?, versionName: String,
-                        summary: String, details: String, styles: [PlaceholderStyle]) throws -> Int {
+                        summary: String, details: String, styles: [PlaceholderStyle],
+                        locked: Bool = false, mergedFromID: Int? = nil,
+                        pending: Bool = false) throws -> Int {
         try database.execute("""
-            INSERT INTO revisions(prompt_id, number, title, body, tags, created_at, parent_id, branch_id, version_name, note, summary, details, placeholder_styles)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO revisions(prompt_id, number, title, body, tags, created_at, parent_id, branch_id, version_name, note, summary, details, placeholder_styles, locked, merged_from_id, pending)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [String(promptID), String(number), title, body, tags, String(createdAt.timeIntervalSince1970),
                    parentID.map(String.init), branchID.map(String.init), versionName,
-                   summary, summary, details, styles.jsonString])
+                   summary, summary, details, styles.jsonString, locked ? "1" : "0",
+                   mergedFromID.map(String.init), pending ? "1" : "0"])
         return database.lastInsertID
+    }
+
+    /// 查一条提示词当前的虚节点。不依赖调用方是否已经把这条提示词的版本图加载进内存。
+    func pendingRevisionID(promptID: Int, baseRevisionID: Int?) -> Int? {
+        guard let baseRevisionID else { return nil }
+        return try? database.query("SELECT id FROM revisions WHERE prompt_id = ? AND id = ? AND pending = 1",
+                                   [String(promptID), String(baseRevisionID)]) { $0.int(0) }.first
+    }
+
+    /// 虚节点会先占用一个版本号，提交或放弃后都不会复用，保证排序稳定。
+    func advanceNextNumber(promptID: Int) throws {
+        try database.execute("UPDATE prompts SET next_number = next_number + 1 WHERE id = ?", [String(promptID)])
+    }
+
+    func updateRevisionContent(revisionID: Int, title: String, body: String, tags: String,
+                               styles: [PlaceholderStyle]) throws {
+        try database.execute("""
+            UPDATE revisions SET title = ?, body = ?, tags = ?, placeholder_styles = ? WHERE id = ?
+            """, [title, body, tags, styles.jsonString, String(revisionID)])
+    }
+
+    /// 提交虚节点：写入最终内容与备注，清掉 pending，并把时间改为正式提交时间。
+    func solidifyPending(revisionID: Int, title: String, body: String, tags: String,
+                         versionName: String, summary: String, details: String,
+                         styles: [PlaceholderStyle], createdAt: Date) throws {
+        try database.execute("""
+            UPDATE revisions SET title = ?, body = ?, tags = ?, version_name = ?, note = ?,
+            summary = ?, details = ?, placeholder_styles = ?, created_at = ?, pending = 0
+            WHERE id = ?
+            """, [title, body, tags, versionName, summary, summary, details, styles.jsonString,
+                   String(createdAt.timeIntervalSince1970), String(revisionID)])
+    }
+
+    func deleteRevision(id: Int) throws {
+        try database.execute("DELETE FROM revisions WHERE id = ?", [String(id)])
+    }
+
+    func deleteBranch(id: Int) throws {
+        try database.execute("DELETE FROM branches WHERE id = ?", [String(id)])
     }
 
     /// 提交后把工作起点、当前分支指向新版本，并推进版本号。
@@ -264,9 +310,11 @@ final class PromptRepository {
                              [revisionID.map(String.init), String(promptID)])
     }
 
-    /// 彻底删除灰色节点：子版本直接接到它的父版本上。
+    /// 彻底删除灰色节点：所有子版本和以它为起点的分支都接到它的父版本上。
     func deleteRevisionAndReparent(promptID: Int, revisionID: Int, parentID: Int?) throws {
         try database.execute("UPDATE revisions SET parent_id = ? WHERE prompt_id = ? AND parent_id = ?",
+                             [parentID.map(String.init), String(promptID), String(revisionID)])
+        try database.execute("UPDATE branches SET origin_id = ? WHERE prompt_id = ? AND origin_id = ?",
                              [parentID.map(String.init), String(promptID), String(revisionID)])
         try database.execute("DELETE FROM revisions WHERE id = ? AND prompt_id = ?",
                              [String(revisionID), String(promptID)])
@@ -275,10 +323,6 @@ final class PromptRepository {
     func moveBranchTipIfNeeded(branchID: Int?, from revisionID: Int, to newTipID: Int) throws {
         try database.execute("UPDATE branches SET tip_id = ? WHERE id = ? AND tip_id = ?",
                              [String(newTipID), branchID.map(String.init), String(revisionID)])
-    }
-
-    func renameBranch(id: Int, name: String) throws {
-        try database.execute("UPDATE branches SET name = ? WHERE id = ?", [name, String(id)])
     }
 
     /// 把某个版本的内容写回草稿与工作起点。
@@ -296,6 +340,21 @@ final class PromptRepository {
         try database.execute("UPDATE revisions SET archived = ? WHERE id = ?", [archived ? "1" : "0", String(revisionID)])
     }
 
+    func setLocked(revisionID: Int, locked: Bool) throws {
+        try database.execute("UPDATE revisions SET locked = ? WHERE id = ?", [locked ? "1" : "0", String(revisionID)])
+    }
+
+    func renameRevision(revisionID: Int, versionName: String) throws {
+        try database.execute("UPDATE revisions SET version_name = ? WHERE id = ?",
+                             [versionName, String(revisionID)])
+    }
+
+    /// 彻底删除合并来源前，把引用它的合并节点改成普通节点，避免留下悬空虚线。
+    func clearMergeReferences(to revisionID: Int) throws {
+        try database.execute("UPDATE revisions SET merged_from_id = NULL WHERE merged_from_id = ?",
+                             [String(revisionID)])
+    }
+
     func insertFoldGroup(promptID: Int, branchID: Int, firstID: Int, lastID: Int, count: Int) throws {
         try database.execute("INSERT INTO fold_groups(prompt_id, branch_id, first_id, last_id, count) VALUES (?, ?, ?, ?, ?)",
                              [String(promptID), String(branchID), String(firstID), String(lastID), String(count)])
@@ -303,6 +362,37 @@ final class PromptRepository {
 
     func deleteFoldGroup(id: Int) throws {
         try database.execute("DELETE FROM fold_groups WHERE id = ?", [String(id)])
+    }
+
+    // MARK: - 元信息
+
+    func metaValue(_ key: String) throws -> String? {
+        try database.query("SELECT value FROM meta WHERE key = ?", [key]) { $0.text(0) }.first
+    }
+
+    func setMetaValue(_ key: String, _ value: String) throws {
+        try database.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", [key, value])
+    }
+
+    func promptCount() throws -> Int {
+        try database.query("SELECT COUNT(*) FROM prompts") { $0.int(0) }.first ?? 0
+    }
+
+    /// 首次启动写入示例数据时使用：一次事务里插入提示词、分支与版本，不逐条重载。
+    func insertSeedPrompt(folderID: Int?, title: String, body: String, tags: String,
+                          summary: String, author: String, savedAt: Date) throws -> Int {
+        try database.execute("""
+            INSERT INTO prompts(folder_id, draft_title, draft_body, draft_tags, draft_saved_at,
+                                draft_placeholder_styles, summary, author)
+            VALUES (?, ?, ?, ?, ?, '[]', ?, ?)
+            """, [folderID.map(String.init), title, body, tags,
+                   String(savedAt.timeIntervalSince1970), summary, author])
+        return database.lastInsertID
+    }
+
+    func setPromptHead(promptID: Int, branchID: Int, baseRevisionID: Int, nextNumber: Int) throws {
+        try database.execute("UPDATE prompts SET branch_id = ?, base_revision_id = ?, next_number = ? WHERE id = ?",
+                             [String(branchID), String(baseRevisionID), String(nextNumber), String(promptID)])
     }
 
     // MARK: - 工作台
@@ -313,5 +403,15 @@ final class PromptRepository {
 
     func saveWorkbenchJSON(_ json: String) throws {
         try database.execute("INSERT OR REPLACE INTO workbench(id, data) VALUES (1, ?)", [json])
+    }
+
+    // MARK: - 快捷球
+
+    func quickBallJSON() throws -> String? {
+        try database.query("SELECT data FROM quick_ball WHERE id = 1") { $0.text(0) }.first
+    }
+
+    func saveQuickBallJSON(_ json: String) throws {
+        try database.execute("INSERT OR REPLACE INTO quick_ball(id, data) VALUES (1, ?)", [json])
     }
 }

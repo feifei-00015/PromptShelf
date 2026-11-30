@@ -3,15 +3,16 @@ import Combine
 import SwiftUI
 
 enum LibrarySheet: Identifiable {
-    case newFolder, renameFolder, newBranch, renameBranch, commit
+    case newFolder, renameFolder, newBranch, commit, renameRevision, mergeRevision
 
     var id: Int {
         switch self {
         case .newFolder: 0
         case .renameFolder: 1
         case .newBranch: 2
-        case .renameBranch: 3
         case .commit: 4
+        case .renameRevision: 5
+        case .mergeRevision: 6
         }
     }
 
@@ -20,17 +21,16 @@ enum LibrarySheet: Identifiable {
         case .newFolder: "新建文件夹"
         case .renameFolder: "重命名文件夹"
         case .newBranch: "新建分支"
-        case .renameBranch: "重命名分支"
         case .commit: "提交版本"
+        case .renameRevision: "重命名节点版本"
+        case .mergeRevision: "合并分支"
         }
     }
 }
 
 enum PendingRoute {
     case revision(Int)
-    case branch(Int)
     case newBranch(Int, String)
-    case removeVersion(Int)
 }
 
 /// 界面状态与用户操作。持久数据由 `LibraryStore` 持有，这里只保存选择、草稿输入与弹窗状态。
@@ -39,11 +39,6 @@ final class LibraryViewModel: ObservableObject {
 
     // 导航
     @Published var folderID: Int?
-    @Published var promptID: Int? {
-        didSet { if promptID != oldValue { selectPrompt(promptID) } }
-    }
-    @Published var revisionID: Int?
-    @Published var isComparingRevision = false
     @Published var search = ""
     @Published var expandedFolders: Set<Int> = []
     @Published var tagsVisible = false
@@ -53,54 +48,22 @@ final class LibraryViewModel: ObservableObject {
     }
     @Published var selectedTags: Set<String> = []
 
-    // 草稿编辑
-    @Published var title = ""
-    @Published var draftBody = ""
-    @Published var tags = ""
-    @Published var summary = "" {
-        didSet {
-            guard !isLoadingPrompt, summary != oldValue else { return }
-            scheduleMetadataSave()
-        }
-    }
-    @Published var author = "" {
-        didSet {
-            guard !isLoadingPrompt, author != oldValue else { return }
-            scheduleMetadataSave()
-        }
-    }
-    @Published var tagsEditorVisible = false
-    @Published var summaryEditorVisible = false
-    @Published var authorEditorVisible = false
-    @Published var showTagInput = false
-    @Published var newTag = ""
-    @Published var placeholderStyles: [PlaceholderStyle] = []
-    @Published var showPlaceholderPopover = false
+    // 多窗格编辑：每个会话拥有独立的草稿、版本选择和弹窗状态。
+    @Published var sessions: [EditorSession] = []
+    @Published var activeSessionID: UUID?
+
+    // 全局占位符调色板（所有窗格共享）
     @Published var placeholderPalette: [String] = PlaceholderPalette.defaults {
         didSet { savePlaceholderPalette() }
     }
     @Published var placeholderActiveIndex = 1
     @Published var placeholderEditingIndex: Int?
 
-    // 版本树界面状态
-    @Published var selectedFoldIDs: Set<Int> = []
-    @Published var expandedGroups: Set<Int> = []
-
-    // 弹窗
-    @Published var sheet: LibrarySheet?
+    // 文件夹弹窗（提示词弹窗由各自的 EditorSession 持有）
+    @Published var folderSheet: LibrarySheet?
     @Published var folderName = ""
-    @Published var branchName = ""
-    @Published var branchTargetID: Int?
-    @Published var renamedBranchID: Int?
-    @Published var pendingRoute: PendingRoute?
-    @Published var showRouteChoice = false
-    @Published var commitThenRoute = false
-    @Published var versionName = ""
-    @Published var commitSummary = ""
-    @Published var commitDetails = ""
     @Published var errorMessage: String?
     @Published var confirmPurgePromptID: Int?
-    @Published var confirmPurgeRevisionID: Int?
     @Published var confirmDeleteFolder = false
     @Published var confirmPurgeAllTrash = false
     @Published var confirmPurgeFolderID: Int?
@@ -109,20 +72,55 @@ final class LibraryViewModel: ObservableObject {
     @Published var sidebarWidth: CGFloat = 200 {
         didSet { UserDefaults.standard.set(Double(sidebarWidth), forKey: Self.sidebarWidthKey) }
     }
-    @Published var historyWidth: CGFloat = 260 {
+    @Published var historyWidth: CGFloat = FunctionPanelMetrics.defaultPanelWidth {
         didSet { UserDefaults.standard.set(Double(historyWidth), forKey: Self.historyWidthKey) }
     }
-    @Published var workbenchSourceWidth: CGFloat = 420 {
-        didSet { UserDefaults.standard.set(Double(workbenchSourceWidth), forKey: Self.workbenchWidthKey) }
+    /// 工作台完全在右侧功能区里工作，宽度和版本树分开记。
+    @Published var workbenchPanelWidth: CGFloat = FunctionPanelMetrics.defaultPanelWidth {
+        didSet { UserDefaults.standard.set(Double(workbenchPanelWidth), forKey: Self.workbenchPanelWidthKey) }
     }
+
+    // 快捷球：全局快捷键唤出、点击栏位复制提示词。
+    @Published var quickBall = QuickBallSettings() {
+        didSet {
+            guard quickBall != oldValue else { return }
+            saveQuickBall()
+            quickBallController.syncHotKey()
+        }
+    }
+    /// 快捷键注册失败（被占用等）时的提示，为空表示正常。
+    @Published var quickBallHotkeyError: String?
+
+    // 右侧功能区：nil 表示显示“选择工作区”页面；折叠后缩成只有图标的竖栏。
+    @Published var functionPage: FunctionPanelPage?
+    @Published var functionPanelCollapsed = false {
+        didSet {
+            UserDefaults.standard.set(functionPanelCollapsed,
+                                      forKey: Self.functionPanelCollapsedKey)
+        }
+    }
+    @Published var detachedFunctionPages: Set<FunctionPanelPage> = []
+    /// 曾经以独立窗口打开过的页面。下次单击时继续用窗口打开，并记住上次的位置；
+    /// 重新嵌入右侧后清除。
+    @Published var preferredWindowPages: Set<FunctionPanelPage> = [] {
+        didSet { savePreferredWindowPages() }
+    }
+    @Published var functionDropHighlight = false
+    lazy var functionWindows = DetachedFunctionWindowManager(model: self)
+    lazy var workbenchPreviewWindow = WorkbenchPreviewWindowManager()
+    lazy var quickBallController = QuickBallController(model: self)
 
     // 工作台
     @Published var workbench = WorkbenchState() {
         didSet { if workbench != oldValue { scheduleWorkbenchSave() } }
     }
-    @Published var workbenchMode = false
+    /// 工作台是否正嵌在右侧功能区。等价于 `functionPage == .workbench`，
+    /// 不再单独存一份状态，避免两处不同步。
+    var workbenchMode: Bool { functionPage == .workbench }
+    @Published var workbenchPreviewOpen = false
     @Published var workbenchUndo: [WorkbenchState] = []
-    @Published var selectedWorkbenchID: UUID?
+    @Published var selectedWorkbenchIDs: Set<UUID> = []
+    @Published var editingWorkbenchIDs: Set<UUID> = []
     @Published var showSaveWorkbench = false
     @Published var workbenchTitle = ""
     @Published var workbenchTags = ""
@@ -131,55 +129,207 @@ final class LibraryViewModel: ObservableObject {
     private var workbenchSaveTask: Task<Void, Never>?
 
     private var storeCancellable: AnyCancellable?
-    private var metadataSaveTask: Task<Void, Never>?
-    private var isLoadingPrompt = false
+    private var activeSessionCancellable: AnyCancellable?
 
     static let placeholderPaletteKey = "PromptShelf.placeholderPalette"
     private static let sidebarWidthKey = "PromptShelf.sidebarWidth"
     private static let historyWidthKey = "PromptShelf.historyWidth"
-    private static let workbenchWidthKey = "PromptShelf.workbenchSourceWidth"
+    private static let workbenchPanelWidthKey = "PromptShelf.workbenchPanelWidth"
     private static let tagPanelHeightKey = "PromptShelf.tagPanelHeight"
+    private static let functionPanelCollapsedKey = "PromptShelf.functionPanelCollapsed"
+    private static let preferredWindowPagesKey = "PromptShelf.functionPreferredWindows"
+    private static let windowFrameKeyPrefix = "PromptShelf.functionWindowFrame."
 
     init(store: LibraryStore) {
         self.store = store
         self.placeholderPalette = Self.loadPlaceholderPalette()
         self.workbench = (try? store.loadWorkbench()) ?? WorkbenchState()
+        self.quickBall = (try? store.loadQuickBall()) ?? QuickBallSettings()
         self.expandedFolders = Set(store.folders.map(\.id))
         self.sidebarWidth = Self.savedWidth(Self.sidebarWidthKey, fallback: 200)
-        self.historyWidth = Self.savedWidth(Self.historyWidthKey, fallback: 260)
-        self.workbenchSourceWidth = Self.savedWidth(Self.workbenchWidthKey, fallback: 420)
+        self.historyWidth = Self.savedWidth(Self.historyWidthKey, fallback: FunctionPanelMetrics.defaultPanelWidth)
+        self.workbenchPanelWidth = Self.savedWidth(Self.workbenchPanelWidthKey, fallback: FunctionPanelMetrics.defaultPanelWidth)
         self.tagPanelHeight = Self.savedWidth(Self.tagPanelHeightKey, fallback: 150)
+        self.functionPanelCollapsed = UserDefaults.standard.bool(forKey: Self.functionPanelCollapsedKey)
+        self.preferredWindowPages = Self.loadPreferredWindowPages()
         // 视图只观察本对象；持久数据变化时转发，避免只改 store 的操作不刷新界面。
         storeCancellable = store.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        // 启动时就注册全局快捷键，不必先打开设置页。
+        quickBallController.start()
     }
 
-    // MARK: - 派生状态
+    // MARK: - 窗格协调
 
-    var selectedPrompt: Prompt? { store.prompts.first { $0.id == promptID } }
-    var selectedRevision: Revision? { store.revisions.first { $0.id == revisionID } }
-
-    var revisionParent: Revision? {
-        guard let parentID = selectedRevision?.parentID else { return nil }
-        return store.revisions.first { $0.id == parentID }
+    var activeSession: EditorSession? {
+        guard let activeSessionID else { return nil }
+        return sessions.first { $0.id == activeSessionID }
     }
 
-    var draftDiffersFromBase: Bool {
-        guard let prompt = selectedPrompt else { return false }
-        guard let base = store.revisions.first(where: { $0.id == prompt.baseID }) else {
-            return title != "未命名提示词" || !draftBody.isEmpty || !tags.isEmpty || !placeholderStyles.isEmpty
+    var promptID: Int? {
+        get { activeSession?.promptID }
+        set { openPrompt(newValue) }
+    }
+
+    private func makeSession(promptID: Int) -> EditorSession {
+        EditorSession(store: store, promptID: promptID) { [weak self] message in
+            self?.errorMessage = message
         }
-        return title != base.title || draftBody != base.body || TagText.normalized(tags) != base.tags
-            || placeholderStyles != base.placeholderStyles
     }
 
-    var hasChanges: Bool {
-        guard let prompt = selectedPrompt else { return false }
-        return prompt.title != title
-            || prompt.body != draftBody || prompt.tags != TagText.normalized(tags)
-            || prompt.placeholderStyles != placeholderStyles
+    /// 程序化打开（测试与内部恢复用）：没有就新增一个窗格，已有就激活。
+    func openPrompt(_ id: Int?) {
+        guard let id else {
+            activeSessionID = nil
+            activeSessionCancellable = nil
+            return
+        }
+        if let existing = sessions.first(where: { $0.promptID == id }) {
+            activateSession(existing)
+            return
+        }
+        let session = makeSession(promptID: id)
+        sessions.append(session)
+        activateSession(session)
     }
+
+    /// 正常点击：单开。已有窗格就激活；否则替换当前活跃窗格的内容，不新增窗格。
+    /// 只有拖到窗格之间的分隔条才会多开。
+    func choosePrompt(_ id: Int) {
+        // 垃圾桶里的提示词不可打开：否则它会成为「新建提示词」的目标文件夹，
+        // 新建出来的条目既不在树里也不在垃圾桶里。
+        guard let prompt = store.prompts.first(where: { $0.id == id }), prompt.deletedAt == nil else { return }
+        if let existing = sessions.first(where: { $0.promptID == id }) {
+            activateSession(existing)
+            return
+        }
+        guard let active = activeSession,
+              let index = sessions.firstIndex(where: { $0.id == active.id }) else {
+            openPrompt(id)
+            return
+        }
+        active.saveMetadataNow()
+        active.autoSaveTick()
+        let session = makeSession(promptID: id)
+        sessions[index] = session
+        activateSession(session)
+    }
+
+    /// 把提示词拖到某个分隔条：在该位置拆出一个新窗格；已打开则移动并激活。
+    func splitPrompt(_ promptID: Int, at gutterIndex: Int) {
+        if let existing = sessions.first(where: { $0.promptID == promptID }) {
+            moveSession(existing.id, to: gutterIndex)
+            activateSession(existing)
+            return
+        }
+        let session = makeSession(promptID: promptID)
+        let target = min(max(0, gutterIndex), sessions.count)
+        sessions.insert(session, at: target)
+        activateSession(session)
+    }
+
+    /// 拖动窗格顶部手柄后，按分隔条位置调整左右顺序。
+    func moveSession(_ id: UUID, to gutterIndex: Int) {
+        guard let current = sessions.firstIndex(where: { $0.id == id }) else { return }
+        var target = min(max(0, gutterIndex), sessions.count)
+        let session = sessions.remove(at: current)
+        if current < target { target -= 1 }
+        target = min(max(0, target), sessions.count)
+        sessions.insert(session, at: target)
+    }
+
+    func activateSession(_ session: EditorSession) {
+        if let old = activeSession, old.id != session.id {
+            old.saveMetadataNow()
+            old.autoSaveTick()
+        }
+        activeSessionID = session.id
+        activeSessionCancellable = session.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+        session.activate()
+        folderID = session.selectedPrompt?.folderID
+        revealFolder(folderID)
+        // 第一次打开提示词时沿用原来的习惯直接显示版本树；如果用户把右侧
+        // 折叠了，或者版本树已经在独立窗口里，就不要强行展开或重复打开。
+        if functionPage == nil,
+           !functionPanelCollapsed,
+           !workbenchMode,
+           !detachedFunctionPages.contains(.versionTree),
+           !preferredWindowPages.contains(.versionTree) {
+            functionPage = .versionTree
+        }
+        objectWillChange.send()
+    }
+
+    func closeSession(_ session: EditorSession) {
+        session.flush()
+        let wasActive = activeSessionID == session.id
+        sessions.removeAll { $0.id == session.id }
+        if wasActive {
+            activeSessionID = nil
+            activeSessionCancellable = nil
+            if let next = sessions.last {
+                activateSession(next)
+            } else {
+                showWorkspaceChooserIfNeeded()
+            }
+        }
+    }
+
+    func closeSessions(forPromptID id: Int) {
+        let closing = sessions.filter { $0.promptID == id }
+        guard !closing.isEmpty else { return }
+        for session in closing { session.flush() }
+        let wasActive = closing.contains { $0.id == activeSessionID }
+        sessions.removeAll { $0.promptID == id }
+        if wasActive {
+            activeSessionID = nil
+            activeSessionCancellable = nil
+            if let next = sessions.last {
+                activateSession(next)
+            } else {
+                showWorkspaceChooserIfNeeded()
+            }
+        }
+    }
+
+    /// 最后一个提示词窗格关闭后回到“选择工作区”；折叠状态保持不动。
+    private func showWorkspaceChooserIfNeeded() {
+        guard !workbenchMode, functionPage == .versionTree else { return }
+        functionPage = nil
+    }
+
+    /// 永久删除提示词或清空垃圾桶后，关掉已经不存在的窗格。
+    func reconcileSessions() {
+        let existing = Set(store.prompts.map(\.id))
+        let missingPromptIDs = Set(sessions.map(\.promptID).filter { !existing.contains($0) })
+        for id in missingPromptIDs { closeSessions(forPromptID: id) }
+        pruneQuickBallSlots()
+    }
+
+    // MARK: - 全局派生状态
+
+    var selectedPrompt: Prompt? { activeSession?.selectedPrompt }
+    var selectedRevision: Revision? { activeSession?.selectedRevision }
+
+    var baseRevision: Revision? { activeSession?.baseRevision }
+    var baseRevisionLocked: Bool { activeSession?.baseRevisionLocked ?? false }
+
+    func isBranchTip(_ revision: Revision) -> Bool {
+        activeSession?.isBranchTip(revision) ?? false
+    }
+
+    func canEditRevision(_ revision: Revision) -> Bool {
+        activeSession?.canEditRevision(revision) ?? false
+    }
+
+    var isEditingDraft: Bool { activeSession?.isEditingDraft ?? true }
+    var baseRevisionEditable: Bool { activeSession?.baseRevisionEditable ?? true }
+    var revisionParent: Revision? { activeSession?.revisionParent }
+    var draftDiffersFromBase: Bool { activeSession?.draftDiffersFromBase ?? false }
+    var hasChanges: Bool { activeSession?.hasChanges ?? false }
 
     var isFiltering: Bool { !search.isEmpty || !selectedTags.isEmpty }
 
@@ -208,7 +358,6 @@ final class LibraryViewModel: ObservableObject {
         store.folders.filter { $0.parentID == folderID }
     }
 
-    /// 文件夹下按当前搜索与标签筛选过的提示词。
     func prompts(in folderID: Int?) -> [Prompt] {
         store.prompts
             .filter { $0.folderID == folderID && matchesFilter($0) }
@@ -251,93 +400,165 @@ final class LibraryViewModel: ObservableObject {
         selectedTags.removeAll()
     }
 
-    var removeVersionReason: String? {
-        guard let promptID else { return "请先选择提示词" }
-        return store.removeVersionEligibility(promptID: promptID, revisionID: selectedRevision?.id ?? selectedPrompt?.baseID)
+    var foldReason: String? { activeSession?.foldReason }
+    var foldableSelection: [Int] { activeSession?.foldableSelection ?? [] }
+    var commitButtonDisabled: Bool { activeSession?.commitButtonDisabled ?? true }
+    var mergeSourceRevision: Revision? { activeSession?.mergeSourceRevision }
+    var mergeTargetBranches: [PromptBranch] { activeSession?.mergeTargetBranches ?? [] }
+
+    func branchDisplayName(_ branch: PromptBranch) -> String {
+        activeSession?.branchDisplayName(branch) ?? branch.name
     }
 
-    var foldReason: String? {
-        guard let promptID else { return "请先选择提示词" }
-        return store.foldEligibility(promptID: promptID, ids: Array(selectedFoldIDs))
+    func branchName(for branchID: Int?) -> String {
+        activeSession?.branchName(for: branchID) ?? AppLocalization.string("分支")
     }
 
-    /// 框选里常常会带上起点、分叉点、末端或当前工作点。
-    /// 这里在不改动这些锚点的前提下，找出最长的一段可以折叠的连续版本。
-    var foldableSelection: [Int] {
-        guard let promptID, selectedFoldIDs.count >= 2 else { return [] }
-        let selected = selectedFoldIDs.compactMap { id in store.revisions.first { $0.id == id } }
-        let branches = store.branches.sorted { a, b in
-            if a.originID == nil { return true }
-            if b.originID == nil { return false }
-            return a.id < b.id
-        }
-        for branch in branches {
-            let nodes = selected.filter { $0.branchID == branch.id }.sorted { $0.number < $1.number }
-            guard nodes.count >= 2 else { continue }
-            var runs: [[Revision]] = []
-            var run: [Revision] = []
-            for node in nodes {
-                if let last = run.last, node.parentID != last.id {
-                    if run.count >= 2 { runs.append(run) }
-                    run = []
-                }
-                run.append(node)
-            }
-            if run.count >= 2 { runs.append(run) }
-            for run in runs {
-                for length in stride(from: run.count, through: 2, by: -1) {
-                    for start in 0...(run.count - length) {
-                        let ids = run[start..<(start + length)].map(\.id)
-                        if store.foldEligibility(promptID: promptID, ids: ids) == nil {
-                            return ids
-                        }
-                    }
-                }
-            }
-        }
-        return []
+    func versionLabel(_ revision: Revision) -> String {
+        activeSession?.versionLabel(revision) ?? "v\(revision.number)"
     }
 
-    var commitButtonDisabled: Bool {
-        commitSummary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    func branchTipLabel(_ branch: PromptBranch) -> String {
+        activeSession?.branchTipLabel(branch) ?? AppLocalization.string("无版本")
     }
 
-    // MARK: - 选择与草稿
-
-    func selectPrompt(_ id: Int?) {
-        revisionID = nil
-        isComparingRevision = false
-        expandedGroups.removeAll()
-        selectedFoldIDs.removeAll()
-        commitThenRoute = false
-        perform { try store.loadRevisions(for: id) }
-        isLoadingPrompt = true
-        defer { isLoadingPrompt = false }
-        if let prompt = store.prompts.first(where: { $0.id == id }) {
-            title = prompt.title
-            draftBody = prompt.body
-            tags = prompt.tags
-            summary = prompt.summary
-            author = prompt.author
-            placeholderStyles = prompt.placeholderStyles
-        } else {
-            title = ""
-            draftBody = ""
-            tags = ""
-            summary = ""
-            author = ""
-            placeholderStyles = []
-        }
+    func canMerge(_ revision: Revision) -> Bool {
+        activeSession?.canMerge(revision) ?? false
     }
 
-    func choosePrompt(_ id: Int) {
-        saveMetadataNow()
-        if hasChanges && !saveDraft() { return }
-        promptID = id
-        let folder = store.prompts.first(where: { $0.id == id })?.folderID
-        folderID = folder
-        revealFolder(folder)
+    // MARK: - 活跃窗格的代理属性
+
+    var title: String {
+        get { activeSession?.title ?? "" }
+        set { activeSession?.title = newValue }
     }
+    var draftBody: String {
+        get { activeSession?.draftBody ?? "" }
+        set { activeSession?.draftBody = newValue }
+    }
+    var tags: String {
+        get { activeSession?.tags ?? "" }
+        set { activeSession?.tags = newValue }
+    }
+    var summary: String {
+        get { activeSession?.summary ?? "" }
+        set { activeSession?.summary = newValue }
+    }
+    var author: String {
+        get { activeSession?.author ?? "" }
+        set { activeSession?.author = newValue }
+    }
+    var placeholderStyles: [PlaceholderStyle] {
+        get { activeSession?.placeholderStyles ?? [] }
+        set { activeSession?.placeholderStyles = newValue }
+    }
+    var revisionID: Int? {
+        get { activeSession?.revisionID }
+        set { activeSession?.revisionID = newValue }
+    }
+    var isComparingRevision: Bool {
+        get { activeSession?.isComparingRevision ?? false }
+        set { activeSession?.isComparingRevision = newValue }
+    }
+    var selectedFoldIDs: Set<Int> {
+        get { activeSession?.selectedFoldIDs ?? [] }
+        set { activeSession?.selectedFoldIDs = newValue }
+    }
+    var expandedGroups: Set<Int> {
+        get { activeSession?.expandedGroups ?? [] }
+        set { activeSession?.expandedGroups = newValue }
+    }
+    var mergeHighlightID: Int? {
+        get { activeSession?.mergeHighlightID }
+        set { activeSession?.mergeHighlightID = newValue }
+    }
+    var tagsEditorVisible: Bool {
+        get { activeSession?.tagsEditorVisible ?? false }
+        set { activeSession?.tagsEditorVisible = newValue }
+    }
+    var summaryEditorVisible: Bool {
+        get { activeSession?.summaryEditorVisible ?? false }
+        set { activeSession?.summaryEditorVisible = newValue }
+    }
+    var authorEditorVisible: Bool {
+        get { activeSession?.authorEditorVisible ?? false }
+        set { activeSession?.authorEditorVisible = newValue }
+    }
+    var showTagInput: Bool {
+        get { activeSession?.showTagInput ?? false }
+        set { activeSession?.showTagInput = newValue }
+    }
+    var newTag: String {
+        get { activeSession?.newTag ?? "" }
+        set { activeSession?.newTag = newValue }
+    }
+    var showPlaceholderPopover: Bool {
+        get { activeSession?.showPlaceholderPopover ?? false }
+        set { activeSession?.showPlaceholderPopover = newValue }
+    }
+    var sheet: LibrarySheet? {
+        get { activeSession?.sheet }
+        set { activeSession?.sheet = newValue }
+    }
+    var branchName: String {
+        get { activeSession?.branchName ?? "" }
+        set { activeSession?.branchName = newValue }
+    }
+    var branchTargetID: Int? {
+        get { activeSession?.branchTargetID }
+        set { activeSession?.branchTargetID = newValue }
+    }
+    var revisionName: String {
+        get { activeSession?.revisionName ?? "" }
+        set { activeSession?.revisionName = newValue }
+    }
+    var renameRevisionID: Int? {
+        get { activeSession?.renameRevisionID }
+        set { activeSession?.renameRevisionID = newValue }
+    }
+    var mergeSourceID: Int? {
+        get { activeSession?.mergeSourceID }
+        set { activeSession?.mergeSourceID = newValue }
+    }
+    var mergeTargetBranchID: Int? {
+        get { activeSession?.mergeTargetBranchID }
+        set { activeSession?.mergeTargetBranchID = newValue }
+    }
+    var pendingRoute: PendingRoute? {
+        get { activeSession?.pendingRoute }
+        set { activeSession?.pendingRoute = newValue }
+    }
+    var showRouteChoice: Bool {
+        get { activeSession?.showRouteChoice ?? false }
+        set { activeSession?.showRouteChoice = newValue }
+    }
+    var commitThenRoute: Bool {
+        get { activeSession?.commitThenRoute ?? false }
+        set { activeSession?.commitThenRoute = newValue }
+    }
+    var versionName: String {
+        get { activeSession?.versionName ?? "" }
+        set { activeSession?.versionName = newValue }
+    }
+    var commitSummary: String {
+        get { activeSession?.commitSummary ?? "" }
+        set { activeSession?.commitSummary = newValue }
+    }
+    var commitDetails: String {
+        get { activeSession?.commitDetails ?? "" }
+        set { activeSession?.commitDetails = newValue }
+    }
+    var confirmPurgeRevisionID: Int? {
+        get { activeSession?.confirmPurgeRevisionID }
+        set { activeSession?.confirmPurgeRevisionID = newValue }
+    }
+    var confirmDiscardPendingID: Int? {
+        get { activeSession?.confirmDiscardPendingID }
+        set { activeSession?.confirmDiscardPendingID = newValue }
+    }
+    var tagList: [String] { activeSession?.tagList ?? [] }
+
+    // MARK: - 提示词导航与操作（作用于当前活跃窗格）
 
     func revealFolder(_ id: Int?) {
         var current = id
@@ -347,24 +568,15 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
-    func chooseRevision(_ revision: Revision) {
-        if hasChanges && !saveDraft() { return }
-        selectedFoldIDs.removeAll()
-        revisionID = revision.id
-        if revision.parentID == nil || revisionParent == nil {
-            isComparingRevision = false
-        }
-    }
-
     func createPrompt() {
-        saveMetadataNow()
-        if hasChanges && !saveDraft() { return }
-        let target = folderID
+        // 目标文件夹可能已被别的窗格删掉，落到不存在的文件夹会造出看不见的提示词。
+        let target = folderID.flatMap { id in store.folders.contains { $0.id == id } ? id : nil }
         perform {
-            let id = try store.createDraftPrompt(folderID: target)
+            let id = try store.createDraftPrompt(folderID: target,
+                                                     defaultTitle: AppLocalization.string("未命名提示词"))
             search = ""
             if let target { expandedFolders.insert(target) }
-            promptID = id
+            choosePrompt(id)
         }
     }
 
@@ -374,158 +586,58 @@ final class LibraryViewModel: ObservableObject {
     }
 
     @discardableResult
-    func saveDraft() -> Bool {
-        guard let promptID else { return false }
-        if let prompt = selectedPrompt, prompt.summary != summary || prompt.author != author {
-            saveMetadataNow()
-        }
-        do {
-            try store.saveDraft(promptID: promptID, title: title, body: draftBody, tags: tags,
-                                styles: placeholderStyles)
-            return true
-        } catch {
-            errorMessage = error.localizedDescription
-            return false
-        }
-    }
+    func saveDraft() -> Bool { activeSession?.saveDraft() ?? false }
 
     @discardableResult
-    func commitVersion() -> Bool {
-        guard let promptID else { return false }
-        saveMetadataNow()
-        do {
-            _ = try store.commit(promptID: promptID, versionName: versionName,
-                                 summary: commitSummary, details: commitDetails)
-            versionName = ""
-            commitSummary = ""
-            commitDetails = ""
-            selectPrompt(promptID)
-            return true
-        } catch {
-            errorMessage = error.localizedDescription
-            return false
-        }
-    }
+    func commitVersion() -> Bool { activeSession?.commitVersion() ?? false }
 
     func autoSaveTick() {
-        if hasChanges { _ = saveDraft() }
+        for session in sessions { session.autoSaveTick() }
     }
 
     func flush() {
-        saveMetadataNow()
-        if hasChanges { _ = saveDraft() }
+        for session in sessions { session.flush() }
         saveWorkbenchNow()
     }
 
-    // MARK: - 版本导航
+    func requestRoute(_ route: PendingRoute) { activeSession?.requestRoute(route) }
+    func completeRoute() { activeSession?.completeRoute() }
+    func discardRouteChanges() { activeSession?.discardRouteChanges() }
+    func cancelRoute() { activeSession?.cancelRoute() }
+    func chooseRevision(_ revision: Revision) { activeSession?.chooseRevision(revision) }
+    func selectMainLineTip() { activeSession?.selectMainLineTip() }
 
-    func requestRoute(_ route: PendingRoute) {
-        if hasChanges && !saveDraft() { return }
-        pendingRoute = route
-        if draftDiffersFromBase { showRouteChoice = true }
-        else { completeRoute() }
+    func showNewBranch(from revisionID: Int) { activeSession?.showNewBranch(from: revisionID) }
+    func requestDiscardPending(_ node: Revision) { activeSession?.requestDiscardPending(node) }
+    func discardPending(_ id: Int) { activeSession?.discardPending(id) }
+    func showRenameRevision(_ revision: Revision) { activeSession?.showRenameRevision(revision) }
+    func showMerge(from revision: Revision) { activeSession?.showMerge(from: revision) }
+    func mergeIntoSelectedBranch() { activeSession?.mergeIntoSelectedBranch() }
+    func lock(_ node: Revision) { activeSession?.lock(node) }
+    func unlock(_ node: Revision) { activeSession?.unlock(node) }
+    func foldSelectedNodes() { activeSession?.foldSelectedNodes() }
+    func foldSelection(_ ids: [Int]) { activeSession?.foldSelection(ids) }
+    func unfold(_ group: FoldGroup) { activeSession?.unfold(group) }
+    func archive(_ node: Revision) { activeSession?.archive(node) }
+    func unarchive(_ node: Revision) { activeSession?.unarchive(node) }
+    func requestPurgeArchived(_ node: Revision) { activeSession?.requestPurgeArchived(node) }
+    func purgeArchivedRevision(_ id: Int) { activeSession?.purgeArchivedRevision(id) }
+    func toggleGroup(_ id: Int) { activeSession?.toggleGroup(id) }
+    func addTag(_ value: String) { activeSession?.addTag(value) }
+    func removeTag(_ tag: String) { activeSession?.removeTag(tag) }
+    func saveMetadataNow() { activeSession?.saveMetadataNow() }
+
+    func confirmSheet() { activeSession?.confirmSheet() }
+    func cancelSheet() { activeSession?.cancelSheet() }
+    func sheetConfirmDisabled(_ kind: LibrarySheet) -> Bool {
+        activeSession?.sheetConfirmDisabled(kind) ?? true
     }
 
-    func completeRoute() {
-        guard let route = pendingRoute, let promptID else { return }
-        saveMetadataNow()
-        perform {
-            switch route {
-            case .revision(let id): try store.checkout(promptID: promptID, revisionID: id)
-            case .branch(let id): try store.switchBranch(promptID: promptID, branchID: id)
-            case .newBranch(let id, let name): _ = try store.newBranch(promptID: promptID, from: id, name: name)
-            case .removeVersion(let id): try store.removeVersion(promptID: promptID, revisionID: id)
-            }
-            pendingRoute = nil
-            showRouteChoice = false
-            selectPrompt(promptID)
-        }
-    }
+    // MARK: - 文件夹弹窗
 
-    func discardRouteChanges() {
-        completeRoute()
-    }
-
-    func cancelRoute() {
-        pendingRoute = nil
-        showRouteChoice = false
-    }
-
-    func checkoutMainLine() {
-        guard let main = store.branches.first(where: { $0.originID == nil }) else { return }
-        requestRoute(.branch(main.id))
-    }
-
-    func showNewBranch(from revisionID: Int) {
-        branchTargetID = revisionID
-        branchName = ""
-        sheet = .newBranch
-    }
-
-    // MARK: - 版本树操作
-
-    func foldSelectedNodes() {
-        guard let promptID, foldReason == nil else { return }
-        perform {
-            try store.fold(promptID: promptID, ids: Array(selectedFoldIDs))
-            selectedFoldIDs.removeAll()
-        }
-    }
-
-    func foldSelection(_ ids: [Int]) {
-        guard let promptID, ids.count >= 2 else { return }
-        perform {
-            try store.fold(promptID: promptID, ids: ids)
-            selectedFoldIDs.removeAll()
-        }
-    }
-
-    func unfold(_ group: FoldGroup) {
-        perform {
-            try store.unfold(group.id, promptID: group.promptID)
-            expandedGroups.remove(group.id)
-            selectedFoldIDs.removeAll()
-        }
-    }
-
-    func archive(_ node: Revision) {
-        perform { try store.archive(node.id, promptID: node.promptID) }
-    }
-
-    func unarchive(_ node: Revision) {
-        perform { try store.unarchive(node.id, promptID: node.promptID) }
-    }
-
-    func requestPurgeArchived(_ node: Revision) {
-        confirmPurgeRevisionID = node.id
-    }
-
-    func purgeArchivedRevision(_ id: Int) {
-        guard let promptID else { return }
-        perform {
-            try store.purgeArchivedRevision(promptID: promptID, revisionID: id)
-            selectedFoldIDs.remove(id)
-            if revisionID == id { revisionID = nil }
-        }
-        confirmPurgeRevisionID = nil
-    }
-
-    func toggleGroup(_ id: Int) {
-        if expandedGroups.contains(id) { expandedGroups.remove(id) }
-        else { expandedGroups.insert(id) }
-    }
-
-    // MARK: - 弹窗
-
-    func confirmSheet() {
-        guard let kind = sheet else { return }
+    func confirmFolderSheet() {
+        guard let kind = folderSheet else { return }
         switch kind {
-        case .commit:
-            let routeAfterCommit = commitThenRoute
-            if saveDraft() && commitVersion() {
-                sheet = nil
-                if routeAfterCommit { completeRoute() }
-            }
         case .newFolder:
             let parent = folderID
             perform {
@@ -533,113 +645,368 @@ final class LibraryViewModel: ObservableObject {
                 if let parent { expandedFolders.insert(parent) }
                 expandedFolders.insert(newID)
                 folderID = newID
-                sheet = nil
+                folderSheet = nil
             }
         case .renameFolder:
             if let folderID {
-                perform { try store.renameFolder(folderID, name: folderName); sheet = nil }
+                perform { try store.renameFolder(folderID, name: folderName); folderSheet = nil }
             }
-        case .newBranch:
-            if let id = branchTargetID {
-                sheet = nil
-                requestRoute(.newBranch(id, branchName))
-            }
-        case .renameBranch:
-            if let id = renamedBranchID, let promptID {
-                perform { try store.renameBranch(id, name: branchName, promptID: promptID); sheet = nil }
-            }
+        default:
+            break
         }
     }
 
-    func cancelSheet() {
-        sheet = nil
-        if pendingRoute != nil || commitThenRoute {
-            pendingRoute = nil
-            commitThenRoute = false
-        }
+    func cancelFolderSheet() {
+        folderSheet = nil
     }
 
-    func sheetConfirmDisabled(_ kind: LibrarySheet) -> Bool {
+    func folderSheetConfirmDisabled(_ kind: LibrarySheet) -> Bool {
         switch kind {
-        case .commit: commitButtonDisabled
-        case .newFolder, .renameFolder: folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .newBranch, .renameBranch: branchName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .newFolder, .renameFolder:
+            return folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        default:
+            return true
         }
     }
 
-    // MARK: - 标签与元数据
+    // MARK: - 右侧功能区
 
-    var tagList: [String] { TagText.list(tags) }
-
-    func addTag(_ value: String) {
-        let tag = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: ",", with: "，")
-        guard !tag.isEmpty, !tagList.contains(tag) else { return }
-        tags = (tagList + [tag]).joined(separator: ", ")
-        _ = saveDraft()
+    var workbenchAvailable: Bool {
+        workbenchMode
+            || detachedFunctionPages.contains(.workbench)
+            || preferredWindowPages.contains(.workbench)
     }
 
-    func removeTag(_ tag: String) {
-        tags = tagList.filter { $0 != tag }.joined(separator: ", ")
-        _ = saveDraft()
+    /// 右侧功能区当前宽度。版本树和工作台各自记住自己的宽度。
+    var functionPanelWidth: CGFloat {
+        functionPage == .workbench ? workbenchPanelWidth : historyWidth
     }
 
-    func scheduleMetadataSave() {
-        guard let id = promptID, !isLoadingPrompt else { return }
-        let summary = self.summary
-        let author = self.author
-        metadataSaveTask?.cancel()
-        metadataSaveTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled else { return }
-            do {
-                try store.saveMetadata(promptID: id, summary: summary, author: author)
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+    /// 页面当前是否正显示在右侧功能区或独立窗口里。独立窗口打开时按钮也保持高亮。
+    func isFunctionPageActive(_ page: FunctionPanelPage) -> Bool {
+        functionPage == page || detachedFunctionPages.contains(page)
+    }
+
+    func isFunctionPageWindowed(_ page: FunctionPanelPage) -> Bool {
+        preferredWindowPages.contains(page)
+    }
+
+    /// 独立窗口被用户关闭后，恢复“第一次打开”的嵌入方式。
+    func forgetWindowPreference(_ page: FunctionPanelPage) {
+        preferredWindowPages.remove(page)
+    }
+
+    /// 页面按钮的统一入口：已显示就关闭/隐藏，未显示就按记住的方式打开。
+    /// 第一次打开默认嵌入右侧；拖出过一次之后，再点就在上次窗口位置打开。
+    func toggleFunctionPage(_ page: FunctionPanelPage) {
+        if detachedFunctionPages.contains(page) {
+            functionWindows.hide(page)
+            return
         }
+        if functionPage == page {
+            selectFunctionPage(nil)
+            return
+        }
+        if preferredWindowPages.contains(page) {
+            functionWindows.open(page)
+            return
+        }
+        selectFunctionPage(page)
     }
 
-    func saveMetadataNow() {
-        metadataSaveTask?.cancel()
-        metadataSaveTask = nil
-        guard let id = promptID else { return }
-        do { try store.saveMetadata(promptID: id, summary: summary, author: author) }
-        catch { errorMessage = error.localizedDescription }
+    /// 明确把页面嵌入右侧。用于自动选择、拖动到功能区以及“重新嵌入”。
+    /// 如果该页面有独立窗口，会顺带关闭它并清除窗口偏好。
+    func selectFunctionPage(_ page: FunctionPanelPage?) {
+        guard let page else {
+            closeEmbeddedFunctionPage()
+            return
+        }
+        embedFunctionPage(page)
+    }
+
+    func closeEmbeddedFunctionPage() {
+        if workbenchMode { saveWorkbenchNow() }
+        functionPage = nil
+    }
+
+    private func embedFunctionPage(_ page: FunctionPanelPage) {
+        if page != functionPage, workbenchMode {
+            saveWorkbenchNow()
+        }
+        preferredWindowPages.remove(page)
+        if detachedFunctionPages.contains(page) || functionWindows.hasWindow(page) {
+            functionWindows.close(page)
+        }
+        detachedFunctionPages.remove(page)
+        functionPage = page
+        functionPanelCollapsed = false
+    }
+
+    func collapseFunctionPanel() {
+        guard !functionPanelCollapsed else { return }
+        if workbenchAvailable { saveWorkbenchNow() }
+        functionPanelCollapsed = true
+    }
+
+    func expandFunctionPanel() {
+        functionPanelCollapsed = false
+    }
+
+    /// 把页面从右侧功能区移到独立窗口，并记住以后优先用窗口打开。
+    func detachFunctionPage(_ page: FunctionPanelPage) {
+        if detachedFunctionPages.contains(page) {
+            functionWindows.focus(page)
+            return
+        }
+        if page == .workbench { saveWorkbenchNow() }
+        preferredWindowPages.insert(page)
+        if functionPage == page {
+            functionPage = nil
+        }
+        functionWindows.open(page)
+    }
+
+    /// 从独立窗口回到右侧功能区，并恢复“第一次打开”的嵌入模式。
+    func reembedFunctionPage(_ page: FunctionPanelPage) {
+        preferredWindowPages.remove(page)
+        embedFunctionPage(page)
+    }
+
+    func setFunctionDropHighlight(_ active: Bool) {
+        guard functionDropHighlight != active else { return }
+        functionDropHighlight = active
+    }
+
+    /// 右侧功能区在屏幕上的范围，用来判断拖动松手的位置。
+    func functionPanelScreenRect(for window: NSWindow) -> CGRect? {
+        guard let content = window.contentView else { return nil }
+        let contentRect = window.convertToScreen(content.convert(content.bounds, to: nil))
+        let width = min(functionPanelCollapsed ? FunctionPanelMetrics.collapsedWidth : functionPanelWidth,
+                        contentRect.width)
+        return CGRect(x: contentRect.maxX - width,
+                      y: contentRect.minY,
+                      width: width,
+                      height: contentRect.height)
+    }
+
+    // MARK: - 独立窗口位置
+
+    func savedWindowFrame(for page: FunctionPanelPage) -> CGRect? {
+        guard let value = UserDefaults.standard.string(forKey: Self.windowFrameKeyPrefix + page.rawValue) else {
+            return nil
+        }
+        let rect = NSRectFromString(value)
+        guard rect.width > 80, rect.height > 80 else { return nil }
+        return rect
+    }
+
+    func saveWindowFrame(_ frame: CGRect, for page: FunctionPanelPage) {
+        UserDefaults.standard.set(NSStringFromRect(frame),
+                                  forKey: Self.windowFrameKeyPrefix + page.rawValue)
+    }
+
+    private func savePreferredWindowPages() {
+        UserDefaults.standard.set(preferredWindowPages.map(\.rawValue).sorted(),
+                                  forKey: Self.preferredWindowPagesKey)
+    }
+
+    private static func loadPreferredWindowPages() -> Set<FunctionPanelPage> {
+        let rawValues = UserDefaults.standard.stringArray(forKey: preferredWindowPagesKey) ?? []
+        return Set(rawValues.compactMap(FunctionPanelPage.init(rawValue:)))
     }
 
     // MARK: - 工作台
 
+    /// 右键“加入第一个空模块”：没有空模块时直接新建一张卡片，不再要求用户先手动加模块。
     func fillFirstEmptyModule(with prompt: Prompt) {
-        guard let empty = workbench.modules.first(where: { $0.body.isEmpty && $0.sourceID == nil }) else {
-            errorMessage = "请先在工作台新增空模块"
+        var next = workbench
+        if let empty = next.cards.first(where: { $0.body.isEmpty && $0.sourceID == nil }),
+           next.fill(empty.id, from: prompt) {
+            changeWorkbench(next)
+            selectedWorkbenchIDs = [empty.id]
             return
         }
+        _ = addWorkbenchCard(from: prompt)
+    }
+
+    @discardableResult
+    func addWorkbenchCard() -> UUID {
         var next = workbench
-        if next.fill(empty.id, from: prompt) {
-            changeWorkbench(next)
-            selectedWorkbenchID = empty.id
+        let id = next.add(defaultName: AppLocalization.string("空模块"))
+        changeWorkbench(next)
+        selectedWorkbenchIDs = [id]
+        return id
+    }
+
+    @discardableResult
+    func addWorkbenchCard(from prompt: Prompt, at index: Int? = nil) -> UUID {
+        var next = workbench
+        let id = next.add(from: prompt, at: index)
+        changeWorkbench(next)
+        selectedWorkbenchIDs = [id]
+        return id
+    }
+
+    func selectWorkbenchCard(_ id: UUID, extending: Bool) {
+        selectWorkbenchCards([id], extending: extending)
+    }
+
+    /// 编组选中时把整组卡片一起选中；Command 再点一次会整组取消。
+    func selectWorkbenchCards(_ ids: Set<UUID>, extending: Bool) {
+        guard !ids.isEmpty else { return }
+        if extending {
+            if ids.isSubset(of: selectedWorkbenchIDs) {
+                selectedWorkbenchIDs.subtract(ids)
+            } else {
+                selectedWorkbenchIDs.formUnion(ids)
+            }
+        } else {
+            selectedWorkbenchIDs = ids
         }
     }
 
+    func toggleWorkbenchEditing(_ id: UUID) {
+        if editingWorkbenchIDs.contains(id) {
+            editingWorkbenchIDs.remove(id)
+            return
+        }
+        var next = workbench
+        if let index = next.index(of: id), next.cards[index].collapsed {
+            next.cards[index].collapsed = false
+            workbench = next
+        }
+        editingWorkbenchIDs.insert(id)
+        selectedWorkbenchIDs = [id]
+    }
 
-    func setWorkbenchMode(_ value: Bool) {
-        if value, hasChanges, !saveDraft() { return }
-        if !value { saveWorkbenchNow() }
-        workbenchMode = value
+    func endWorkbenchEditing(_ id: UUID) {
+        editingWorkbenchIDs.remove(id)
+    }
+
+    func toggleWorkbenchCollapse(_ id: UUID) {
+        var next = workbench
+        next.toggleCollapse(id)
+        workbench = next
+    }
+
+    func collapseAllWorkbenchCards(_ collapsed: Bool) {
+        var next = workbench
+        next.setCollapsed(collapsed)
+        workbench = next
+        if collapsed { editingWorkbenchIDs.removeAll() }
+    }
+
+    func moveWorkbenchCard(_ id: UUID, relativeTo targetID: UUID, after: Bool,
+                           leavingGroup: Bool = false) {
+        var next = workbench
+        guard next.move(id, relativeTo: targetID, after: after, leavingGroup: leavingGroup) else { return }
+        changeWorkbench(next)
+    }
+
+    func moveWorkbenchGroup(_ groupID: UUID, relativeTo targetID: UUID, after: Bool) {
+        var next = workbench
+        guard next.moveGroup(groupID, relativeTo: targetID, after: after) else { return }
+        changeWorkbench(next)
+    }
+
+    func groupWorkbenchCard(_ id: UUID, with targetID: UUID, after: Bool) {
+        var next = workbench
+        guard next.group(id, with: targetID, after: after) else { return }
+        changeWorkbench(next)
+    }
+
+    func groupSelectedWorkbenchCards() {
+        guard selectedWorkbenchIDs.count >= 2 else { return }
+        var next = workbench
+        guard next.groupCards(Array(selectedWorkbenchIDs)) != nil else { return }
+        changeWorkbench(next)
+    }
+
+    func ungroupWorkbench(_ groupID: UUID) {
+        var next = workbench
+        next.ungroup(groupID)
+        changeWorkbench(next)
+    }
+
+    func ungroupWorkbenchCard(_ id: UUID) {
+        var next = workbench
+        next.ungroupCard(id)
+        changeWorkbench(next)
+    }
+
+    func deleteWorkbenchCard(_ id: UUID) {
+        var next = workbench
+        next.delete(id)
+        guard next != workbench else { return }
+        changeWorkbench(next)
+        pruneWorkbenchSelection()
+    }
+
+    func deleteWorkbenchGroup(_ groupID: UUID) {
+        var next = workbench
+        next.deleteGroup(groupID)
+        guard next != workbench else { return }
+        changeWorkbench(next)
+        pruneWorkbenchSelection()
+    }
+
+    @discardableResult
+    func duplicateWorkbenchCard(_ id: UUID) -> UUID? {
+        var next = workbench
+        guard let newID = next.duplicate(id, suffix: AppLocalization.string(" 副本")) else { return nil }
+        changeWorkbench(next)
+        selectedWorkbenchIDs = [newID]
+        return newID
+    }
+
+    func clearWorkbench() {
+        changeWorkbench(WorkbenchState())
+        selectedWorkbenchIDs.removeAll()
+        editingWorkbenchIDs.removeAll()
+    }
+    func openWorkbenchPreview() {
+        guard !workbench.combined().body.isEmpty else {
+            errorMessage = "工作台没有可预览的内容"
+            return
+        }
+        workbenchPreviewOpen = true
+        workbenchPreviewWindow.open(model: self)
+    }
+
+    @discardableResult
+    func saveWorkbenchPreviewAsPrompt(title: String, tags: String, folderID: Int?,
+                                      body: String, styles: [PlaceholderStyle]) -> Int? {
+        do {
+            let id = try store.savePromptDraft(title: title, body: body, tags: tags,
+                                               folderID: folderID, styles: styles)
+            choosePrompt(id)
+            return id
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
     }
 
     func changeWorkbench(_ next: WorkbenchState) {
         guard next != workbench else { return }
         workbenchUndo.append(workbench)
+        if workbenchUndo.count > 50 { workbenchUndo.removeFirst(workbenchUndo.count - 50) }
         workbench = next
+        pruneWorkbenchSelection()
         saveWorkbenchNow()
     }
 
     func undoWorkbench() {
         guard let previous = workbenchUndo.popLast() else { return }
         workbench = previous
+        pruneWorkbenchSelection()
         saveWorkbenchNow()
+    }
+
+    private func pruneWorkbenchSelection() {
+        let ids = Set(workbench.cards.map(\.id))
+        selectedWorkbenchIDs.formIntersection(ids)
+        editingWorkbenchIDs.formIntersection(ids)
     }
 
     func presentSaveWorkbench() {
@@ -674,6 +1041,78 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
+    // MARK: - 快捷球
+
+    func quickBallPrompt(at index: Int) -> Prompt? {
+        guard let id = quickBall.promptID(at: index) else { return nil }
+        return store.prompts.first { $0.id == id && $0.deletedAt == nil }
+    }
+
+    /// 栏位上是否有一个还能用的提示词（用于界面显示“未设置/已删除”）。
+    func quickBallSlotState(at index: Int) -> QuickBallSlotState {
+        guard let id = quickBall.promptID(at: index) else { return .empty }
+        guard let prompt = store.prompts.first(where: { $0.id == id && $0.deletedAt == nil }) else {
+            return .missing
+        }
+        return .assigned(prompt)
+    }
+
+    func setQuickBallSlot(_ index: Int, promptID: Int?) {
+        var next = quickBall
+        next.setPromptID(promptID, at: index)
+        guard next != quickBall else { return }
+        quickBall = next
+    }
+
+    func clearQuickBallSlot(_ index: Int) {
+        setQuickBallSlot(index, promptID: nil)
+    }
+
+    func setQuickBallEnabled(_ enabled: Bool) {
+        var next = quickBall
+        next.enabled = enabled
+        guard next != quickBall else { return }
+        quickBall = next
+        if !enabled { quickBallController.hide() }
+    }
+
+    func setQuickBallHotkey(_ hotkey: QuickBallHotkey) {
+        var next = quickBall
+        next.hotkey = hotkey
+        guard next != quickBall else { return }
+        quickBall = next
+    }
+
+    func resetQuickBallHotkey() {
+        setQuickBallHotkey(.default)
+    }
+
+    /// 点击快捷球栏位：复制提示词正文（正文为空时复制标题）。
+    @discardableResult
+    func copyQuickBallSlot(_ index: Int) -> Bool {
+        guard let prompt = quickBallPrompt(at: index) else { return false }
+        let text = prompt.body.isEmpty ? prompt.title : prompt.body
+        guard !text.isEmpty else { return false }
+        copy(text)
+        return true
+    }
+
+    func saveQuickBall() {
+        do { try store.saveQuickBall(quickBall) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    /// 提示词被永久删除后，把引用它的快捷栏位清空。
+    private func pruneQuickBallSlots() {
+        let existing = Set(store.prompts.map(\.id))
+        var next = quickBall
+        for (index, id) in next.slots.enumerated() {
+            guard let id, !existing.contains(id) else { continue }
+            next.setPromptID(nil, at: index)
+        }
+        if next != quickBall { quickBall = next }
+    }
+
     // MARK: - 工具
 
     private static func savedWidth(_ key: String, fallback: CGFloat) -> CGFloat {
@@ -682,8 +1121,7 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        Clipboard.copy(text)
     }
 
     func perform(_ action: () throws -> Void) {

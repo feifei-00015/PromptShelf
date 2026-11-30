@@ -5,10 +5,12 @@ func check(_ value: @autoclosure () -> Bool, _ message: String) { if !value() { 
 
 // MARK: - 纯规则：不触碰 SQLite，也不需要启动 SwiftUI
 
-func makeRevision(_ id: Int, _ number: Int, parent: Int?, branch: Int, archived: Bool = false) -> Revision {
+func makeRevision(_ id: Int, _ number: Int, parent: Int?, branch: Int, archived: Bool = false,
+                  locked: Bool = false, mergedFrom: Int? = nil, pending: Bool = false) -> Revision {
     Revision(id: id, promptID: 1, number: number, title: "t\(number)", body: "b\(number)", tags: "",
              createdAt: Date(timeIntervalSince1970: Double(number)), parentID: parent, branchID: branch,
-             versionName: "", note: "", summary: "", details: "", archived: archived, placeholderStyles: [])
+             versionName: "", note: "", summary: "", details: "", archived: archived, placeholderStyles: [],
+             locked: locked, mergedFromID: mergedFrom, pending: pending)
 }
 
 let mainBranch = PromptBranch(id: 1, promptID: 1, name: "main", tipID: 7, originID: nil)
@@ -35,7 +37,7 @@ check(VersionRules.foldEligibility(in: graph, ids: [3, 3]) == "不能重复选�
 
 check(VersionRules.archiveEligibility(in: graph, revisionID: 3) == nil, "middle node archivable")
 check(VersionRules.archiveEligibility(in: graph, revisionID: 1) == nil, "root can be gray")
-check(VersionRules.archiveEligibility(in: graph, revisionID: 2) == "分叉点不能设为灰色节点", "fork origin protected from archive")
+check(VersionRules.archiveEligibility(in: graph, revisionID: 2) == nil, "fork origin can become gray")
 check(VersionRules.archiveEligibility(in: graph, revisionID: 6) == nil, "branch child can be gray")
 check(VersionRules.archiveEligibility(in: graph, revisionID: 7) == nil, "tip can be gray")
 
@@ -215,31 +217,191 @@ check(reopened.branches.count == 12 && reopened.prompts.first?.body == "主线 7
 check(reopened.revisions.first(where: { $0.id == second })?.details.contains("调整结构") == true, "detailed note persists")
 
 var board = WorkbenchState()
-board.add(); board.add(); board.add()
-let moduleIDs = board.modules.map(\.id)
+let firstID = board.add()
+let secondID = board.add()
+let thirdID = board.add()
 let demo = store.prompts.first { $0.id == id }!
-check(board.fill(moduleIDs[0], from: demo), "fill empty module")
-check(!board.fill(moduleIDs[0], from: demo), "filled module cannot be overwritten")
-board.edit(moduleIDs[0], body: "你好【网址】", styles: [PlaceholderStyle(location: 2, length: 4, color: "#5DADE2")])
-board.edit(moduleIDs[1], body: "😀第二块", styles: [])
-board.edit(moduleIDs[2], body: "第三块", styles: [])
-check(board.move(moduleIDs[2], before: nil, groupWith: moduleIDs[0], after: false), "group before")
-check(board.entries.first?.grouped == true && board.modules.map(\.id) == [moduleIDs[2], moduleIDs[0], moduleIDs[1]], "group order")
-let firstGroup = board.entries[0].id
-check(board.move(moduleIDs[1], before: nil, groupWith: moduleIDs[0], after: true), "group after")
-check(board.entries.count == 1 && board.modules.map(\.id) == [moduleIDs[2], moduleIDs[0], moduleIDs[1]], "one level group")
-check(!board.move(moduleIDs[0], before: nil, groupWith: moduleIDs[0]), "self drop ignored")
-check(board.move(moduleIDs[2], before: nil), "drag member out")
-check(board.entries.count == 2 && board.modules.map(\.id) == [moduleIDs[0], moduleIDs[1], moduleIDs[2]], "member move")
-check(board.move(firstGroup, before: nil, groupWith: moduleIDs[2], after: true), "group flattening")
-check(board.entries.count == 1 && board.entries[0].modules.count == 3, "no nested groups")
-let combined = board.combined()
-check(combined.body == "第三块\n\n你好【网址】\n\n😀第二块", "combined content")
-check(combined.styles.first?.location == 7, "placeholder UTF16 offset")
+check(board.fill(firstID, from: demo), "fill empty module")
+check(!board.fill(firstID, from: demo), "filled module cannot be overwritten")
+board.edit(firstID, body: "你好【网址】", styles: [PlaceholderStyle(location: 2, length: 4, color: "#5DADE2")])
+board.edit(secondID, body: "😀第二块", styles: [])
+board.edit(thirdID, body: "第三块", styles: [])
+check(board.combined().body == "你好【网址】\n\n😀第二块\n\n第三块", "combined content")
+
+var importBoard = WorkbenchState()
+let importedID = importBoard.add(from: demo)
+check(importBoard.cards.count == 1 && importBoard.cards[0].id == importedID, "add prompt as card")
+check(importBoard.cards[0].sourceID == demo.id && importBoard.cards[0].body == demo.body,
+      "import copies prompt body")
+check(importBoard.duplicate(importedID) != nil && importBoard.cards.count == 2, "duplicate card")
+
+let groupID = board.groupCards([thirdID, firstID])
+check(groupID != nil, "group selected cards")
+check(board.cards.map(\.id) == [firstID, thirdID, secondID], "group order follows visual order")
+check(board.cards[0].groupID == groupID && board.cards[1].groupID == groupID, "group shares id")
+check(board.cards[2].groupID == nil, "unselected stays outside")
+check(board.move(firstID, relativeTo: thirdID, after: false), "reorder inside group")
+check(board.cards.map(\.id) == [firstID, thirdID, secondID], "inside group reorder")
+check(board.cards[0].groupID == board.cards[1].groupID, "reorder keeps group")
+board.ungroup(groupID!)
+check(board.cards.allSatisfy { $0.groupID == nil }, "ungroup dissolves")
+
+check(board.group(firstID, with: thirdID, after: true), "group two cards")
+check(board.cards[0].groupID != nil && board.cards[0].groupID == board.cards[1].groupID, "two card group")
+check(board.cards.map(\.id) == [thirdID, firstID, secondID], "group inserts after target")
+check(board.move(secondID, relativeTo: thirdID, after: true), "drop between grouped cards")
+check(board.cards.map(\.id) == [thirdID, secondID, firstID], "drop between joins group")
+check(board.cards.allSatisfy { $0.groupID != nil }, "dragged card joined group")
+
+let fourthID = board.add()
+check(board.move(secondID, relativeTo: fourthID, after: true), "drag out of group")
+check(board.cards.map(\.id) == [thirdID, firstID, fourthID, secondID], "drag out order")
+check(board.cards.last?.groupID == nil, "dragged card leaves group")
+check(board.cards[0].groupID == board.cards[1].groupID, "remaining group stays")
+
+board.toggleCollapse(firstID)
+check(board.cards.first(where: { $0.id == firstID })?.collapsed == true, "collapse card")
+board.setCollapsed(false)
+check(board.cards.allSatisfy { !$0.collapsed }, "expand all")
+board.deleteGroup(board.cards[0].groupID!)
+check(board.cards.map(\.id) == [fourthID, secondID], "delete group removes members")
+var groupBoard = WorkbenchState()
+let groupA = groupBoard.add()
+let groupB = groupBoard.add()
+let groupC = groupBoard.add()
+let groupD = groupBoard.add()
+let wholeGroup = groupBoard.groupCards([groupB, groupC])!
+check(groupBoard.moveGroup(wholeGroup, relativeTo: groupD, after: true), "move whole group")
+check(groupBoard.cards.map(\.id) == [groupA, groupD, groupB, groupC], "group moves as a unit")
+check(groupBoard.cards.filter { $0.groupID == wholeGroup }.count == 2, "group membership kept")
+
+let groupE = groupBoard.add()
+let groupF = groupBoard.add()
+_ = groupBoard.groupCards([groupE, groupF])
+check(groupBoard.moveGroup(wholeGroup, relativeTo: groupE, after: true), "move group past another group")
+check(groupBoard.cards.map(\.id) == [groupA, groupD, groupE, groupF, groupB, groupC],
+      "group inserts after target group boundary")
+
+
+var offsetBoard = WorkbenchState()
+let offsetA = offsetBoard.add()
+let offsetB = offsetBoard.add()
+offsetBoard.edit(offsetA, body: "😀", styles: [])
+offsetBoard.edit(offsetB, body: "【网址】", styles: [PlaceholderStyle(location: 0, length: 4, color: "#5DADE2")])
+check(offsetBoard.combined().styles.first?.location == 4, "placeholder UTF16 offset after emoji")
+
+struct LegacyEntry: Encodable {
+    var grouped: Bool
+    var modules: [WorkbenchModule]
+}
+struct LegacyBoard: Encodable {
+    var entries: [LegacyEntry]
+}
+let legacy = LegacyBoard(entries: [
+    LegacyEntry(grouped: true, modules: [WorkbenchModule(name: "旧一"), WorkbenchModule(name: "旧二")]),
+    LegacyEntry(grouped: false, modules: [WorkbenchModule(name: "旧三")])
+])
+let legacyData = try JSONEncoder().encode(legacy)
+let migratedBoard = try JSONDecoder().decode(WorkbenchState.self, from: legacyData)
+check(migratedBoard.cards.count == 3, "legacy entries migrate")
+check(migratedBoard.cards[0].groupID != nil && migratedBoard.cards[0].groupID == migratedBoard.cards[1].groupID,
+      "legacy group keeps id")
+check(migratedBoard.cards[2].groupID == nil, "legacy single stays outside")
+
+var previewBoard = WorkbenchState()
+let previewA = previewBoard.add()
+let previewB = previewBoard.add()
+previewBoard.edit(previewA, body: "开头【项目背景】。",
+                  styles: [PlaceholderStyle(location: 2, length: 6, color: "#5DADE2")])
+previewBoard.edit(previewB, body: "结尾【技术栈（c2）】。", styles: [])
+let preview = previewBoard.preview(palette: PlaceholderPalette.defaults)
+check(preview.text == "开头【项目背景】。\n\n结尾【技术栈】。", "preview joins with blank line and strips suffix")
+check(preview.segments.count == 2 && preview.segments[1].range.location == 11, "preview segment offsets")
+check(preview.placeholders.count == 2, "preview lists every placeholder")
+check(preview.placeholders[0].name == "项目背景" && preview.placeholders[0].color == "#5DADE2",
+      "preview keeps stored placeholder color")
+check(preview.placeholders[1].name == "技术栈" &&
+      preview.placeholders[1].color == PlaceholderPalette.defaults[1],
+      "preview resolves cN color and strips suffix")
+check(preview.placeholders[1].range == NSRange(location: 13, length: 5), "preview placeholder range")
+check(preview.styles.count == 2 && preview.styles[1].color == PlaceholderPalette.defaults[1],
+      "preview exposes styles for saving")
+
+var bareCSuffixBoard = WorkbenchState()
+let bareCard = bareCSuffixBoard.add()
+bareCSuffixBoard.edit(bareCard, body: "【真的吗（c）】", styles: [])
+let barePreview = bareCSuffixBoard.preview(palette: PlaceholderPalette.defaults)
+check(barePreview.text == "【真的吗】", "preview displays placeholder without bare c suffix")
+check(barePreview.placeholders.first?.name == "真的吗", "bare c placeholder name is the content")
+check(PlaceholderSyntax.plainText(barePreview.text) == "真的吗",
+      "final copy removes brackets from bare c placeholder")
+
+let editedPreview = previewBoard.preview(palette: PlaceholderPalette.defaults,
+                                         edits: ["项目背景": "SaaS 团队", "技术栈": "Swift"])
+check(editedPreview.text == "开头【SaaS 团队】。\n\n结尾【Swift】。", "preview applies edits inside brackets")
+check(editedPreview.placeholders[0].name == "项目背景" && editedPreview.placeholders[0].occurrence == 1,
+      "edits keep original placeholder identity")
+
+var leaveBoard = WorkbenchState()
+let leaveA = leaveBoard.add()
+let leaveB = leaveBoard.add()
+let leaveC = leaveBoard.add()
+let leaveD = leaveBoard.add()
+let leaveGroup = leaveBoard.groupCards([leaveA, leaveB])!
+check(leaveBoard.move(leaveA, relativeTo: leaveC, after: true, leavingGroup: true),
+      "drag card out of group")
+check(leaveBoard.cards.first(where: { $0.id == leaveA })?.groupID == nil,
+      "dragged card leaves group")
+check(leaveBoard.cards.first(where: { $0.id == leaveB })?.groupID == nil,
+      "last remaining member dissolves group")
+check(leaveBoard.groupIDs.isEmpty, "two-card group disappears after one leaves")
+
+var leaveThreeBoard = WorkbenchState()
+let threeA = leaveThreeBoard.add()
+let threeB = leaveThreeBoard.add()
+let threeC = leaveThreeBoard.add()
+let threeD = leaveThreeBoard.add()
+let threeGroup = leaveThreeBoard.groupCards([threeA, threeB, threeC])!
+check(leaveThreeBoard.move(threeA, relativeTo: threeD, after: true, leavingGroup: true),
+      "drag one card out of three-card group")
+check(leaveThreeBoard.cards.first(where: { $0.id == threeA })?.groupID == nil,
+      "moved card is standalone")
+check(leaveThreeBoard.cards.filter { $0.groupID == threeGroup }.count == 2,
+      "remaining two cards keep group")
+
 try store.saveWorkbench(board)
 let savedBoard = try LibraryStore(databaseURL: url).loadWorkbench()
 check(savedBoard == board, "workbench survives reopen")
+
+// MARK: - 快捷球设置
+
+var quickBall = try store.loadQuickBall()
+check(quickBall.enabled && quickBall.slots.count == QuickBallSettings.slotCount, "快捷球默认启用且 10 个空栏位")
+check(quickBall.hotkey == .default && quickBall.hotkey.displayString == "⌃⌥Q", "快捷球默认快捷键")
+check(QuickBallHotkey(keyCode: 12, key: "Q", modifiers: [.control]).displayString == "⌃Q",
+      "只按 Control 时显示 ⌃ 而不是 ⌘")
+check(QuickBallHotkey(keyCode: 12, key: "Q", modifiers: [.command, .shift]).displayString == "⇧⌘Q",
+      "修饰键按 ⌃⌥⇧⌘ 顺序显示")
+check(quickBall.assignedCount == 0, "默认没有设置栏位")
+quickBall.setPromptID(id, at: 2)
+quickBall.setPromptID(9999, at: 11)
+check(quickBall.promptID(at: 2) == id && quickBall.assignedCount == 1, "栏位保存提示词并忽略越界序号")
+quickBall.setPromptID(id, at: 9)
+check(quickBall.promptID(at: 9) == id, "第十个栏位也能设置")
+try store.saveQuickBall(quickBall)
+let reopenedBall = try LibraryStore(databaseURL: url).loadQuickBall()
+check(reopenedBall == quickBall, "快捷球设置落库并重开可用")
+let ballJSON = #"{"enabled":false,"slots":[4]}"#
+let partialBall = try JSONDecoder().decode(QuickBallSettings.self, from: Data(ballJSON.utf8))
+check(!partialBall.enabled && partialBall.slots.count == QuickBallSettings.slotCount
+        && partialBall.promptID(at: 0) == 4 && partialBall.promptID(at: 9) == nil,
+      "旧快捷球数据补齐栏位")
+
+let encodedBall = try JSONEncoder().encode(quickBall)
+let decodedBall = try JSONDecoder().decode(QuickBallSettings.self, from: encodedBall)
+check(decodedBall == quickBall, "快捷球设置 JSON 往返")
 let savedID = try store.saveWorkbenchAsPrompt(board, title: "组合", tags: "测试", folderID: nil)
+let combined = board.combined()
 check(store.prompts.first(where: { $0.id == savedID })?.body == combined.body &&
       store.prompts.first(where: { $0.id == savedID })?.placeholderStyles == combined.styles &&
       store.prompts.first(where: { $0.id == savedID })?.version == 0, "save as independent draft")
@@ -250,6 +412,20 @@ catch StoreError.sqlite { }
 try store.reload()
 check(store.prompts.count == promptCount, "save as rollback")
 try store.database.execute("DROP TRIGGER fail_workbench_branch")
+
+check(PlaceholderSyntax.plainText("访问【网页网址（c1）】和【主题】") == "访问网页网址和主题",
+      "final copy keeps content and removes wrappers")
+check(PlaceholderSyntax.plainText("普通（c1）文字") == "普通（c1）文字",
+      "final copy keeps parentheses outside placeholders")
+check(PlaceholderSyntax.plainText("【😀（c2）】") == "😀",
+      "final copy keeps emoji content")
+check(PlaceholderSyntax.tokens(in: "【真的吗（c）】").first?.suffixRange != nil,
+      "bare c suffix is recognized")
+check(PlaceholderSyntax.plainText("【真的吗（c）】") == "真的吗",
+      "final copy removes bare c wrapper and keeps content")
+check(PlaceholderSyntax.plainText("访问【网页网址（c1）】和【真的吗（c）】") == "访问网页网址和真的吗",
+      "final copy removes placeholder wrappers and keeps content")
+
 
 let tokenID = try store.createDraftPrompt(folderID: nil)
 let token = "访问【网页网址】"
@@ -355,8 +531,190 @@ try store.purgeArchivedRevision(promptID: purgePrompt, revisionID: purgeMiddle)
 check(!store.revisions.contains { $0.id == purgeMiddle }, "gray node permanently deleted")
 check(store.revisions.first(where: { $0.id == purgeTip })?.parentID == purgeRoot, "children reconnect past deleted gray node")
 
+// MARK: - 合并、上锁与节点版本名
+
+let mergePrompt = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: mergePrompt)
+try store.saveDraft(promptID: mergePrompt, title: "合并标题", body: "主线一", tags: "主线")
+let mergeRoot = try store.commit(promptID: mergePrompt, versionName: "", note: "主线起点")
+try store.saveDraft(promptID: mergePrompt, title: "合并标题", body: "主线二", tags: "主线")
+let mergeMainTip = try store.commit(promptID: mergePrompt, versionName: "", note: "主线末端")
+let mainBranchID = store.branches.first(where: { $0.originID == nil })!.id
+let sideBranchID = try store.newBranch(promptID: mergePrompt, from: mergeRoot, name: "支线")
+let mergeStyle = PlaceholderStyle(location: 0, length: 4, color: "#66BB88")
+try store.saveDraft(promptID: mergePrompt, title: "支线标题", body: "支线内容", tags: "支线",
+                    styles: [mergeStyle])
+let sideTip = try store.commit(promptID: mergePrompt, versionName: "支线版", summary: "支线备注",
+                               details: "支线详情")
+check(store.revisions.first(where: { $0.id == sideTip })?.branchID == sideBranchID, "支线提交落在支线")
+check(store.mergeEligibility(promptID: mergePrompt, sourceID: sideTip, targetBranchID: sideBranchID) != nil,
+      "不能合并到节点所在分支")
+let mergedID = try store.merge(promptID: mergePrompt, sourceID: sideTip, into: mainBranchID)
+let merged = store.revisions.first(where: { $0.id == mergedID })!
+check(merged.branchID == mainBranchID, "合并节点落在主线")
+check(merged.parentID == mergeMainTip, "合并节点接在主线末端")
+check(merged.mergedFromID == sideTip, "合并节点记录虚线来源")
+check(merged.body == "支线内容" && merged.title == "支线标题" && merged.tags == "支线", "合并复制支线内容")
+check(merged.summary == "支线备注" && merged.details == "支线详情" && merged.placeholderStyles == [mergeStyle],
+      "合并复制支线备注与样式")
+check(store.branches.first(where: { $0.id == mainBranchID })?.tipID == mergedID, "合并推进主线末端")
+check(store.branches.first(where: { $0.id == sideBranchID })?.tipID == sideTip, "合并保留支线末端")
+check(store.prompts.first(where: { $0.id == mergePrompt })?.baseID == mergedID &&
+      store.prompts.first(where: { $0.id == mergePrompt })?.branchID == mainBranchID,
+      "合并后工作起点切到主线新节点")
+try store.renameRevision(promptID: mergePrompt, revisionID: mergedID, name: "并入版")
+check(store.revisions.first(where: { $0.id == mergedID })?.versionName == "并入版", "节点版本名可修改")
+do { try store.renameRevision(promptID: mergePrompt, revisionID: mergeMainTip, name: "并入版"); fatalError("duplicate names must fail") }
+catch StoreError.invalidInput { }
+
+try store.lock(mergedID, promptID: mergePrompt)
+check(store.revisions.first(where: { $0.id == mergedID })?.locked == true, "节点可以上锁")
+check(VersionRules.lockEligibility(in: VersionGraph(
+    promptID: mergePrompt, baseID: mergedID,
+    revisions: store.revisions, branches: store.branches, foldGroups: store.foldGroups),
+    revisionID: mergedID) == "这个节点已经上锁", "重复上锁被拒绝")
+do { _ = try store.newBranch(promptID: mergePrompt, from: mergedID, name: "锁后分支"); fatalError("locked node must not branch") }
+catch StoreError.invalidInput { }
+do { try store.renameRevision(promptID: mergePrompt, revisionID: mergedID, name: "锁后改名"); fatalError("locked node must not rename") }
+catch StoreError.invalidInput { }
+do { try store.archive(mergedID, promptID: mergePrompt); fatalError("locked node must not archive") }
+catch StoreError.invalidInput { }
+do { try store.removeVersion(promptID: mergePrompt, revisionID: mergedID); fatalError("locked node must not be removed") }
+catch StoreError.invalidInput { }
+do { try store.checkout(promptID: mergePrompt, revisionID: mergedID); fatalError("locked node must not checkout") }
+catch StoreError.invalidInput { }
+do { try store.merge(promptID: mergePrompt, sourceID: mergedID, into: sideBranchID); fatalError("locked node must not merge") }
+catch StoreError.invalidInput { }
+try store.saveDraft(promptID: mergePrompt, title: "支线标题", body: "上锁后的修改", tags: "支线")
+do { _ = try store.commit(promptID: mergePrompt, versionName: "", note: "锁后提交"); fatalError("locked base must not commit") }
+catch StoreError.invalidInput { }
+try store.unlock(mergedID, promptID: mergePrompt)
+check(store.revisions.first(where: { $0.id == mergedID })?.locked == false, "节点可以解锁")
+
+do { try store.purgeArchivedRevision(promptID: mergePrompt, revisionID: sideTip); fatalError("purge requires gray node") }
+catch StoreError.invalidInput { }
+try store.archive(sideTip, promptID: mergePrompt)
+try store.purgeArchivedRevision(promptID: mergePrompt, revisionID: sideTip)
+check(store.revisions.first(where: { $0.id == mergedID })?.mergedFromID == nil,
+      "彻底删除合并来源后合并节点退回普通节点")
+try store.checkout(promptID: mergePrompt, revisionID: mergedID)
+try store.saveDraft(promptID: mergePrompt, title: "支线标题", body: "并回主线后", tags: "主线")
+let afterMerge = try store.commit(promptID: mergePrompt, versionName: "", note: "合并后继续")
+check(store.revisions.first(where: { $0.id == afterMerge })?.parentID == mergedID, "合并后提交留在主线")
+
+let receiverBranch = try store.newBranch(promptID: mergePrompt, from: mergeRoot, name: "接收分支")
+try store.saveDraft(promptID: mergePrompt, title: "支线标题", body: "接收分支内容", tags: "支线")
+let receiverTip = try store.commit(promptID: mergePrompt, versionName: "", note: "接收末端")
+let crossMerge = try store.merge(promptID: mergePrompt, sourceID: afterMerge, into: receiverBranch)
+let crossNode = store.revisions.first(where: { $0.id == crossMerge })
+check(crossNode?.branchID == receiverBranch && crossNode?.parentID == receiverTip,
+      "支线之间也能合并，新节点落在目标支线末端")
+check(crossNode?.mergedFromID == afterMerge, "支线合并同样记录虚线来源")
+check(crossNode?.body == "并回主线后", "支线合并复制来源内容")
+
+// MARK: - 分叉点也可以变灰并彻底删除
+
+let forkPrompt = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: forkPrompt)
+try store.saveDraft(promptID: forkPrompt, title: "分叉", body: "根", tags: "")
+let forkRoot = try store.commit(promptID: forkPrompt, versionName: "根", note: "")
+try store.saveDraft(promptID: forkPrompt, title: "分叉", body: "中间", tags: "")
+let forkMiddle = try store.commit(promptID: forkPrompt, versionName: "中间", note: "")
+try store.saveDraft(promptID: forkPrompt, title: "分叉", body: "主末", tags: "")
+let forkTip = try store.commit(promptID: forkPrompt, versionName: "主末", note: "")
+let forkBranchA = try store.newBranch(promptID: forkPrompt, from: forkMiddle, name: "分叉A")
+try store.saveDraft(promptID: forkPrompt, title: "分叉", body: "A 内容", tags: "")
+let forkTipA = try store.commit(promptID: forkPrompt, versionName: "A", note: "")
+let forkBranchB = try store.newBranch(promptID: forkPrompt, from: forkMiddle, name: "分叉B")
+try store.saveDraft(promptID: forkPrompt, title: "分叉", body: "B 内容", tags: "")
+let forkTipB = try store.commit(promptID: forkPrompt, versionName: "B", note: "")
+
+let forkGraph = VersionGraph(promptID: forkPrompt,
+                             baseID: store.prompts.first(where: { $0.id == forkPrompt })?.baseID,
+                             revisions: store.revisions, branches: store.branches, foldGroups: store.foldGroups)
+check(VersionRules.archiveEligibility(in: forkGraph, revisionID: forkMiddle) == nil, "分叉点可以变灰")
+try store.archive(forkMiddle, promptID: forkPrompt)
+check(store.revisions.first(where: { $0.id == forkMiddle })?.archived == true, "分叉点变灰")
+let branchCountBeforeForkPurge = store.branches.count
+try store.purgeArchivedRevision(promptID: forkPrompt, revisionID: forkMiddle)
+check(!store.revisions.contains { $0.id == forkMiddle }, "分叉点可以彻底删除")
+check(store.revisions.first(where: { $0.id == forkTip })?.parentID == forkRoot, "主分支子节点接回父节点")
+check(store.revisions.first(where: { $0.id == forkTipA })?.parentID == forkRoot, "支线 A 子节点接回父节点")
+check(store.revisions.first(where: { $0.id == forkTipB })?.parentID == forkRoot, "支线 B 子节点接回父节点")
+check(store.branches.first(where: { $0.id == forkBranchA })?.originID == forkRoot, "支线 A 起点改接父节点")
+check(store.branches.first(where: { $0.id == forkBranchB })?.originID == forkRoot, "支线 B 起点改接父节点")
+check(store.branches.count == branchCountBeforeForkPurge, "删除分叉点不删除分支")
+
+// MARK: - 新建分支的虚节点
+
+let pendingPrompt = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: pendingPrompt)
+try store.saveDraft(promptID: pendingPrompt, title: "虚节点", body: "根内容", tags: "暂存")
+let pendingRoot = try store.commit(promptID: pendingPrompt, versionName: "根版本", note: "根")
+try store.saveDraft(promptID: pendingPrompt, title: "虚节点", body: "主末内容", tags: "暂存")
+let pendingMainTip = try store.commit(promptID: pendingPrompt, versionName: "主末", note: "主末")
+let pendingMainID = store.branches.first(where: { $0.originID == nil })!.id
+let pendingBranchID = try store.newBranch(promptID: pendingPrompt, from: pendingRoot, name: "虚节点分支")
+let pendingID = store.prompts.first(where: { $0.id == pendingPrompt })!.baseID!
+let pendingNode = store.revisions.first(where: { $0.id == pendingID })!
+check(pendingNode.pending, "新建分支立即生成虚节点")
+check(pendingNode.parentID == pendingRoot && pendingNode.branchID == pendingBranchID, "虚节点接在来源节点下面")
+check(pendingNode.body == "根内容" && pendingNode.title == "虚节点", "虚节点先复制来源内容")
+check(store.branches.first(where: { $0.id == pendingBranchID })?.tipID == pendingID, "虚节点是分支末端")
+check(store.prompts.first(where: { $0.id == pendingPrompt })?.baseID == pendingID &&
+      store.prompts.first(where: { $0.id == pendingPrompt })?.branchID == pendingBranchID,
+      "新建分支后工作起点落在虚节点上")
+
+let pendingSave = try store.saveDraft(promptID: pendingPrompt, title: "虚节点", body: "虚节点修改", tags: "暂存")
+check(pendingSave == pendingID, "暂存返回虚节点 ID")
+check(store.revisions.first(where: { $0.id == pendingID })?.body == "虚节点修改" &&
+      store.revisions.first(where: { $0.id == pendingID })?.pending == true,
+      "暂存更新虚节点内容且仍保持虚化")
+
+let pendingGraph = VersionGraph(promptID: pendingPrompt, baseID: pendingID,
+                                revisions: store.revisions, branches: store.branches, foldGroups: store.foldGroups)
+check(VersionRules.newBranchEligibility(in: pendingGraph, revisionID: pendingID) != nil, "虚节点不能再次建分支")
+check(VersionRules.lockEligibility(in: pendingGraph, revisionID: pendingID) == "暂存节点不能上锁，请先提交",
+      "虚节点不能上锁")
+check(VersionRules.archiveEligibility(in: pendingGraph, revisionID: pendingID) != nil, "虚节点不能变灰")
+check(VersionRules.removeEligibility(in: pendingGraph, revisionID: pendingID) != nil, "虚节点不能移除")
+check(VersionRules.mergeEligibility(in: pendingGraph, sourceID: pendingID, targetBranchID: pendingMainID) != nil,
+      "虚节点不能作为合并来源")
+check(VersionRules.mergeEligibility(in: pendingGraph, sourceID: pendingMainTip, targetBranchID: pendingBranchID) != nil,
+      "目标末端是虚节点时不能合并")
+do { try store.lock(pendingID, promptID: pendingPrompt); fatalError("pending must not lock") }
+catch StoreError.invalidInput { }
+
+let solidifiedID = try store.commit(promptID: pendingPrompt, versionName: "虚节点提交", summary: "转正",
+                                    details: "提交后变实")
+check(solidifiedID == pendingID, "提交虚节点沿用同一个节点 ID")
+let solidified = store.revisions.first(where: { $0.id == pendingID })!
+check(!solidified.pending, "提交后虚节点变实")
+check(solidified.versionName == "虚节点提交" && solidified.summary == "转正" && solidified.details == "提交后变实",
+      "提交写入版本名与备注")
+check(store.branches.first(where: { $0.id == pendingBranchID })?.tipID == pendingID, "提交后仍指向该分支末端")
+try store.saveDraft(promptID: pendingPrompt, title: "虚节点", body: "转正后继续", tags: "暂存")
+let afterSolid = try store.commit(promptID: pendingPrompt, versionName: "继续", note: "继续")
+check(store.revisions.first(where: { $0.id == afterSolid })?.parentID == pendingID &&
+      store.revisions.first(where: { $0.id == afterSolid })?.pending == false,
+      "变实后继续提交普通节点")
+
+let branchesBeforeDiscard = store.branches.count
+_ = try store.newBranch(promptID: pendingPrompt, from: pendingID, name: "待放弃分支")
+let discardPendingID = store.prompts.first(where: { $0.id == pendingPrompt })!.baseID!
+check(store.revisions.first(where: { $0.id == discardPendingID })?.pending == true, "再建分支生成新虚节点")
+try store.discardPending(promptID: pendingPrompt, revisionID: discardPendingID)
+check(!store.revisions.contains { $0.id == discardPendingID }, "放弃暂存删除虚节点")
+check(store.branches.count == branchesBeforeDiscard, "放弃暂存删除只含虚节点的空分支")
+check(store.prompts.first(where: { $0.id == pendingPrompt })?.baseID == afterSolid,
+      "放弃暂存回到来源分支当前末节点")
+
+let mergeSchema = try store.database.query("PRAGMA table_info(revisions)") { $0.text(1) }
+check(mergeSchema.contains("locked") && mergeSchema.contains("merged_from_id") && mergeSchema.contains("pending"),
+      "合并、锁定与虚节点字段已迁移")
+
 let schemaVersion = try store.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(schemaVersion == 7, "schema reaches v7")
+check(schemaVersion == 11, "schema reaches v11")
 
 // MARK: - 旧库迁移
 
@@ -379,5 +737,274 @@ check(migrated.prompts.first?.body == "新内容" && migrated.branches.first?.na
 let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
 check(files.contains { $0.hasPrefix("prompts.pre-v2-") }, "migration backup")
 let migratedVersion = try migrated.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(migratedVersion == 7, "old fixture migrates to v7")
+check(migratedVersion == 11, "old fixture migrates to v11")
+
+// MARK: - 数据库快照（更换存储位置）
+
+let snapshotDir = dir.appendingPathComponent("snapshot", isDirectory: true)
+try? FileManager.default.removeItem(at: snapshotDir)
+try FileManager.default.createDirectory(at: snapshotDir, withIntermediateDirectories: true)
+let snapshotURL = snapshotDir.appendingPathComponent("prompts.sqlite")
+try migrated.snapshotDatabase(to: snapshotURL)
+let snapshotStore = try LibraryStore(databaseURL: snapshotURL)
+check(snapshotStore.prompts.count == migrated.prompts.count, "snapshot keeps prompts")
+let snapshotVersion = try snapshotStore.database.query("PRAGMA user_version") { $0.int(0) }.first
+check(snapshotVersion == 11, "snapshot keeps schema version")
+
+// MARK: - 导出可读提示词文件
+
+let exportRoot = dir.appendingPathComponent("export", isDirectory: true)
+try? FileManager.default.removeItem(at: exportRoot)
+let exportFolder = Folder(id: 1, parentID: nil, name: "Work", deletedAt: nil, trashRootID: nil)
+let nestedFolder = Folder(id: 2, parentID: 1, name: "Nested", deletedAt: nil, trashRootID: nil)
+let exportPrompt = Prompt(id: 7, folderID: 1, title: "A/B", body: "正文第一行\n第二行", tags: "a, b",
+                          version: 3, updatedAt: Date(timeIntervalSince1970: 100), branchID: 1, baseID: 1,
+                          deletedAt: nil, placeholderStyles: [], trashFolderID: nil,
+                          summary: "摘要", author: "作者")
+let exportResult = try PromptExporter.export(folders: [exportFolder, nestedFolder],
+                                             prompts: [exportPrompt], to: exportRoot)
+check(exportResult.promptCount == 1 && exportResult.folderCount == 2, "export summary")
+let exportedFile = exportRoot.appendingPathComponent("Work/A-B.md")
+check(FileManager.default.fileExists(atPath: exportedFile.path), "export creates nested markdown")
+let exportedText = try String(contentsOf: exportedFile, encoding: .utf8)
+check(exportedText.contains("title: \"A/B\""), "export front matter title")
+check(exportedText.contains("tags: [\"a\", \"b\"]"), "export tags array")
+check(exportedText.contains("正文第一行\n第二行"), "export body")
+check(FileManager.default.fileExists(atPath: exportRoot.appendingPathComponent("Work/Nested").path),
+      "export creates empty folders")
+
+// MARK: - 本轮修复的回归测试
+
+// 垃圾桶批次：先删子文件夹，再删父文件夹，子项必须仍能单独恢复。
+let trashDir = FileManager.default.temporaryDirectory.appendingPathComponent("PSTrash-\(UUID())")
+defer { try? FileManager.default.removeItem(at: trashDir) }
+let trashStore = try LibraryStore(databaseURL: trashDir.appendingPathComponent("p.sqlite"))
+let parent = try trashStore.addFolder(name: "父", parentID: nil)
+let child = try trashStore.addFolder(name: "子", parentID: parent)
+let inside = try trashStore.createDraftPrompt(folderID: child, defaultTitle: "子里的提示词")
+try trashStore.saveDraft(promptID: inside, title: "子里的提示词", body: "x", tags: "")
+try trashStore.trashFolder(child)
+try trashStore.trashFolder(parent)
+check(trashStore.trashedFolders.first { $0.id == child }?.trashRootID == child,
+      "再次删除父文件夹不会改写子文件夹的批次")
+do {
+    try trashStore.restoreFolder(child)
+    check(!trashStore.trashedFolders.contains { $0.id == child }, "子文件夹仍可单独恢复")
+} catch {
+    check(false, "子文件夹仍可单独恢复（\(error.localizedDescription)）")
+}
+
+// 首个版本不允许变灰 / 彻底删除：否则 base 变 NULL，再提交会多出一个根。
+let rootDir = FileManager.default.temporaryDirectory.appendingPathComponent("PSRoot-\(UUID())")
+defer { try? FileManager.default.removeItem(at: rootDir) }
+let rootStore = try LibraryStore(databaseURL: rootDir.appendingPathComponent("p.sqlite"))
+let rootPrompt = try rootStore.createDraftPrompt(folderID: nil, defaultTitle: "只有一版")
+try rootStore.saveDraft(promptID: rootPrompt, title: "只有一版", body: "第一版", tags: "")
+let firstVersion = try rootStore.commit(promptID: rootPrompt, versionName: "v1", note: "初稿")
+do {
+    try rootStore.archive(firstVersion, promptID: rootPrompt)
+    check(false, "首个版本不能变为灰色节点")
+} catch StoreError.invalidInput {
+    check(true, "首个版本不能变为灰色节点")
+}
+try rootStore.saveDraft(promptID: rootPrompt, title: "只有一版", body: "第二版", tags: "")
+_ = try rootStore.commit(promptID: rootPrompt, versionName: "v2", note: "再提交")
+try rootStore.loadRevisions(for: rootPrompt)
+check(rootStore.revisions.filter { $0.parentID == nil }.count == 1, "提交后仍然只有一个根")
+
+// 从已有编组里抽卡再组队：不能留下单卡编组，也不能把没选中的成员踢出去。
+var splitGroupBoard = WorkbenchState()
+let spA = splitGroupBoard.add(defaultName: "A")
+let spC = splitGroupBoard.add(defaultName: "C")
+let spD = splitGroupBoard.add(defaultName: "D")
+let spE = splitGroupBoard.add(defaultName: "E")
+_ = splitGroupBoard.groupCards([spA, spC, spD])
+_ = splitGroupBoard.groupCards([spC, spE])
+check(!splitGroupBoard.cards.contains { card in
+    guard let groupID = card.groupID else { return false }
+    return splitGroupBoard.cards.filter { $0.groupID == groupID }.count < 2
+}, "不存在只剩一张卡片的编组")
+check(splitGroupBoard.cards.first { $0.id == spD }?.groupID != nil, "没被选中的成员留在原编组")
+
+// 表格单元格拆列必须被识别为改动。
+let tableResult = TextDiff.compare(old: "| 甲 | 乙 |", new: "| 甲乙 |")
+check(tableResult.rows.contains { $0.status != .same }, "表格拆列变化会被识别")
+
+// 导出：大小写不同的同名标题不能互相覆盖。
+let exportDir = FileManager.default.temporaryDirectory.appendingPathComponent("PSExport-\(UUID())")
+defer { try? FileManager.default.removeItem(at: exportDir) }
+func makePrompt(_ id: Int, _ title: String, _ body: String) -> Prompt {
+    Prompt(id: id, folderID: nil, title: title, body: body, tags: "", version: 1,
+           updatedAt: Date(), branchID: nil, baseID: nil, deletedAt: nil,
+           placeholderStyles: [], trashFolderID: nil, summary: "", author: "")
+}
+let caseExport = try PromptExporter.export(folders: [], prompts: [
+    makePrompt(1, "Test", "第一条"), makePrompt(2, "test", "第二条")
+], to: exportDir)
+let exportedFiles = try FileManager.default.contentsOfDirectory(atPath: exportDir.path)
+check(caseExport.promptCount == exportedFiles.count, "导出文件数与磁盘一致（大小写同名不覆盖）")
+
+// 多窗格 / 跨提示词保存：虚节点正文要跟着草稿走。
+let pendingDir = FileManager.default.temporaryDirectory.appendingPathComponent("PSPending-\(UUID())")
+defer { try? FileManager.default.removeItem(at: pendingDir) }
+let pendingStore = try LibraryStore(databaseURL: pendingDir.appendingPathComponent("p.sqlite"))
+let promptA = try pendingStore.createDraftPrompt(folderID: nil, defaultTitle: "A")
+try pendingStore.saveDraft(promptID: promptA, title: "A", body: "第一版", tags: "")
+_ = try pendingStore.commit(promptID: promptA, versionName: "v1", note: "初稿")
+_ = try pendingStore.newBranch(promptID: promptA, from: pendingStore.revisions.first!.id, name: "试验")
+let promptB = try pendingStore.createDraftPrompt(folderID: nil, defaultTitle: "B")
+try pendingStore.loadRevisions(for: promptB)
+try pendingStore.saveDraft(promptID: promptA, title: "A", body: "改过的内容", tags: "")
+try pendingStore.loadRevisions(for: promptA)
+check(pendingStore.revisions.first { $0.pending }?.body == "改过的内容", "跨提示词保存时虚节点同步更新")
+
+// 导出：大小写不同的同级文件夹必须分开，不能合并成一个目录。
+let caseFolderDir = FileManager.default.temporaryDirectory.appendingPathComponent("PSFolderCase-\(UUID())")
+defer { try? FileManager.default.removeItem(at: caseFolderDir) }
+let upperFolder = Folder(id: 1, parentID: nil, name: "Work", deletedAt: nil, trashRootID: nil)
+let lowerFolder = Folder(id: 2, parentID: nil, name: "work", deletedAt: nil, trashRootID: nil)
+let caseFolderResult = try PromptExporter.export(
+    folders: [upperFolder, lowerFolder],
+    prompts: [makePrompt(1, "甲", "内容甲"), makePrompt(2, "乙", "内容乙")].enumerated().map { index, prompt in
+        Prompt(id: prompt.id, folderID: index + 1, title: prompt.title, body: prompt.body, tags: "",
+               version: prompt.version, updatedAt: prompt.updatedAt, branchID: nil, baseID: nil,
+               deletedAt: nil, placeholderStyles: [], trashFolderID: nil, summary: "", author: "")
+    },
+    to: caseFolderDir)
+let caseFolderItems = try FileManager.default.contentsOfDirectory(atPath: caseFolderDir.path)
+    .filter { name in
+        (try? FileManager.default.attributesOfItem(atPath: caseFolderDir.path + "/" + name)[.type] as? FileAttributeType) == .typeDirectory
+    }
+check(caseFolderResult.folderCount == caseFolderItems.count,
+      "大小写不同的同级文件夹导出后是两个目录（声明 \(caseFolderResult.folderCount)，实际 \(caseFolderItems.count)）")
+
+// 覆盖已有目标库时的备份：内容要换掉，旧 WAL 不能残留，临时文件不能留下。
+let backupDir = FileManager.default.temporaryDirectory.appendingPathComponent("PSBackup-\(UUID())")
+defer { try? FileManager.default.removeItem(at: backupDir) }
+try? FileManager.default.createDirectory(at: backupDir, withIntermediateDirectories: true)
+let backupSource = try LibraryStore(databaseURL: backupDir.appendingPathComponent("src.sqlite"))
+let backupPrompt = try backupSource.createDraftPrompt(folderID: nil, defaultTitle: "备份验证")
+try backupSource.saveDraft(promptID: backupPrompt, title: "备份验证", body: "内容", tags: "")
+_ = try backupSource.commit(promptID: backupPrompt, versionName: "v1", note: "1")
+let backupTargetDir = backupDir.appendingPathComponent("existing", isDirectory: true)
+try FileManager.default.createDirectory(at: backupTargetDir, withIntermediateDirectories: true)
+let backupTarget = backupTargetDir.appendingPathComponent("prompts.sqlite")
+do {
+    let stale = try LibraryStore(databaseURL: backupTarget)
+    _ = try stale.createDraftPrompt(folderID: nil, defaultTitle: "旧目标")
+    try stale.loadRevisions(for: nil)
+}
+try backupSource.snapshotDatabase(to: backupTarget)
+// 打开目标库会再生成 WAL，所以必须在重新打开之前检查旧日志有没有残留。
+check(!FileManager.default.fileExists(atPath: backupTarget.path + "-wal"), "覆盖后旧 WAL 已清理")
+let backupLeftovers = try FileManager.default.contentsOfDirectory(atPath: backupTargetDir.path)
+check(!backupLeftovers.contains { $0.hasPrefix(".backup-") }, "备份临时文件已清理")
+let backupReopened = try LibraryStore(databaseURL: backupTarget)
+check(backupReopened.prompts.count == 1 && backupReopened.prompts.first?.title == "备份验证",
+      "备份覆盖已有目标库后内容是新的")
+
+// 旧库的版本号有空洞时，迁移后的 next_number 必须跳过空洞，否则提交必撞唯一约束。
+let holesDir = FileManager.default.temporaryDirectory.appendingPathComponent("PSHoles-\(UUID())")
+defer { try? FileManager.default.removeItem(at: holesDir) }
+try? FileManager.default.createDirectory(at: holesDir, withIntermediateDirectories: true)
+let holesURL = holesDir.appendingPathComponent("old.sqlite")
+var holesDB: OpaquePointer?
+check(sqlite3_open(holesURL.path, &holesDB) == SQLITE_OK, "创建带空洞的旧库")
+let holesSQL = """
+CREATE TABLE folders (id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT NOT NULL);
+CREATE TABLE prompts (id INTEGER PRIMARY KEY, folder_id INTEGER);
+CREATE TABLE revisions (id INTEGER PRIMARY KEY, prompt_id INTEGER NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, UNIQUE(prompt_id, number));
+INSERT INTO prompts(id) VALUES (1);
+INSERT INTO revisions(prompt_id,number,title,body,tags,created_at) VALUES (1,1,'旧','一','',1),(1,3,'旧','三','',2);
+"""
+check(sqlite3_exec(holesDB, holesSQL, nil, nil, nil) == SQLITE_OK, "写入带空洞的旧库")
+sqlite3_close(holesDB)
+let holesStore = try LibraryStore(databaseURL: holesURL)
+try holesStore.saveDraft(promptID: 1, title: "旧", body: "新的内容", tags: "")
+do {
+    _ = try holesStore.commit(promptID: 1, versionName: "v4", note: "继续")
+    check(true, "带空洞的旧库迁移后仍能提交")
+} catch {
+    check(false, "带空洞的旧库迁移后仍能提交（\(error.localizedDescription)）")
+}
+
+// 大文本对照要在线性时间内完成，不再冻结主线程。
+let longOld = (0..<600).map { "第\($0)条：把指标从 \($0 * 3) 提升到 \($0 * 3 + 5)，并说明原因。" }.joined(separator: "\n")
+let longNew = (0..<600).map { "第\($0)条：把指标从 \($0 * 3) 提升到 \($0 * 3 + 7)，并说明原因。" }.joined(separator: "\n")
+let longStart = Date()
+let longResult = TextDiff.compare(old: longOld, new: longNew)
+let longElapsed = Date().timeIntervalSince(longStart)
+check(longResult.complete, "长文本对照仍能覆盖全部行")
+check(longElapsed < 2.0, "600×600 行对照在 2 秒内完成（实际 \(String(format: "%.2f", longElapsed)) 秒）")
+
+// MARK: - 首次启动的示例数据
+
+let seedDir = FileManager.default.temporaryDirectory.appendingPathComponent("PromptShelfSeed-\(UUID())")
+defer { try? FileManager.default.removeItem(at: seedDir) }
+let seedURL = seedDir.appendingPathComponent("prompts.sqlite")
+let seeded = try LibraryStore(databaseURL: seedURL, seedExampleData: true)
+check(seeded.folders.contains { $0.name == "示例" }, "示例数据放进示例文件夹")
+check(seeded.prompts.count == 2, "示例数据有两条提示词")
+if let weekly = seeded.prompts.first(where: { $0.title == "周报生成" }) {
+    try seeded.loadRevisions(for: weekly.id)
+    check(seeded.revisions.count == 15, "周报示例有 15 个版本")
+    check(seeded.branches.count == 4, "周报示例有主线与三条支线")
+    check(seeded.branches.contains { $0.originID == nil && $0.name == "main" }, "主线存在")
+    check(seeded.foldGroups.count == 2, "周报示例有两个折叠组")
+    check(seeded.revisions.contains { $0.archived }, "周报示例有灰色节点")
+    check(seeded.revisions.contains { $0.mergedFromID != nil }, "周报示例有合并节点")
+    check(seeded.revisions.contains { $0.locked }, "周报示例有上锁节点")
+    check(weekly.baseID != nil, "周报示例有工作起点")
+    check(weekly.body == seeded.revisions.first(where: { $0.id == weekly.baseID })?.body,
+          "草稿与定稿节点内容一致")
+    check(PlaceholderSyntax.tokens(in: weekly.body).count >= 3, "周报正文包含占位符")
+    check(seeded.revisions.allSatisfy { $0.pending == false }, "示例没有残留虚节点")
+    // 折叠组内节点必须连续，否则版本树会画歪。
+    for group in seeded.foldGroups {
+        let members = seeded.revisions
+            .filter { $0.branchID == group.branchID && $0.id >= group.firstID && $0.id <= group.lastID }
+            .sorted { $0.number < $1.number }
+        check(members.count == group.count, "折叠组包含 \(group.count) 个连续版本")
+    }
+    // 版本树按「分支轨道 + 深度」定位，同一分支同一深度会重叠画在一起。
+    // 真实操作里新分支总有自己的轨道，只有示例数据可能造出这种图，这里守住。
+    var byParent: [Int: Revision] = [:]
+    for revision in seeded.revisions { byParent[revision.id] = revision }
+    func depthOf(_ revision: Revision) -> Int {
+        var depth = 0
+        var cursor = revision.parentID
+        while let id = cursor, let parent = byParent[id] {
+            depth += 1
+            cursor = parent.parentID
+        }
+        return depth
+    }
+    var occupied: [String: String] = [:]
+    for revision in seeded.revisions {
+        let key = "\(revision.branchID ?? 0)-\(depthOf(revision))"
+        if let other = occupied[key] {
+            check(false, "同一分支同一深度不能有两个节点：\(revision.versionName) 与 \(other) 会重叠")
+        }
+        occupied[key] = revision.versionName
+    }
+
+    // 每条分支的末端都必须是真实节点，且未归档。
+    for branch in seeded.branches {
+        if let tipID = branch.tipID, let tip = seeded.revisions.first(where: { $0.id == tipID }) {
+            check(!tip.archived, "分支末端不是灰色节点")
+        } else {
+            check(false, "分支必须有末端节点")
+        }
+    }
+}
+let seededBoard = try seeded.loadWorkbench()
+check(seededBoard.cards.count == 2, "工作台预置两条卡片")
+
+// 示例只写一次：删掉后重开不会回来。
+for prompt in seeded.prompts { try seeded.trashPrompt(prompt.id) }
+try seeded.purgeAllTrash()
+check(seeded.prompts.isEmpty, "示例提示词可以全部删除")
+let reopenedSeeded = try LibraryStore(databaseURL: seedURL, seedExampleData: true)
+check(reopenedSeeded.prompts.isEmpty, "删除示例后不再写回")
+
 print("Versioning tests passed")

@@ -6,7 +6,7 @@ struct FormSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(kind.title).font(.headline)
+            Text(LocalizedStringKey(kind.title)).font(.headline)
             switch kind {
             case .commit:
                 TextField("简要备注（显示在版本树中）", text: $model.commitSummary)
@@ -15,24 +15,181 @@ struct FormSheet: View {
                 TextEditor(text: $model.commitDetails)
                     .font(.body).frame(height: 150)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(.gray.opacity(0.3)))
-                TextField("版本名（可选，不显示在树上）", text: $model.versionName)
+                TextField("版本名（可选，显示在节点旁）", text: $model.versionName)
+                if model.selectedRevision?.pending == true {
+                    Label("提交后这个虚节点会变为正式节点", systemImage: "circle.dashed")
+                        .font(.caption)
+                        .foregroundStyle(.blue)
+                } else if model.selectedRevision != nil {
+                    Label("提交后会新增一个正式节点", systemImage: "plus.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             case .newFolder, .renameFolder:
                 TextField("文件夹名称", text: $model.folderName)
-            case .newBranch, .renameBranch:
+            case .newBranch:
                 TextField("分支名称", text: $model.branchName)
+                Text("创建后会立即生成一个虚化的暂存节点，可以直接暂存或提交；提交后节点变实。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .renameRevision:
+                TextField("节点版本名（留空时显示 v#）", text: $model.revisionName)
+            case .mergeRevision:
+                mergeFields
             }
             if kind == .newFolder && model.folderID != nil {
                 Text("将建在所选文件夹内").font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
-                Button("取消") { model.cancelSheet() }
-                Button(kind == .commit ? "确认提交" : "保存") { model.confirmSheet() }
+                Button("取消") { model.cancelFolderSheet() }
+                Button(confirmLabel) { model.confirmFolderSheet() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.sheetConfirmDisabled(kind))
+                    .disabled(model.folderSheetConfirmDisabled(kind))
             }
         }
         .padding(20).frame(width: 440)
+    }
+
+    private var confirmLabel: String {
+        switch kind {
+        case .commit: "确认提交"
+        case .mergeRevision: "合并"
+        default: "保存"
+        }
+    }
+
+    @ViewBuilder
+    private var mergeFields: some View {
+        if let source = model.mergeSourceRevision {
+            HStack(spacing: 6) {
+                Text("来源")
+                    .foregroundStyle(.secondary)
+                Text("\(model.branchName(for: source.branchID)) · \(model.versionLabel(source))")
+                    .fontWeight(.medium)
+            }
+            .font(.caption)
+        }
+        if model.mergeTargetBranches.isEmpty {
+            Text("没有可合并的目标分支")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            Picker("合并到", selection: $model.mergeTargetBranchID) {
+                ForEach(model.mergeTargetBranches) { branch in
+                    Text("\(model.branchDisplayName(branch)) · \(model.branchTipLabel(branch))")
+                        .tag(Optional(branch.id))
+                }
+            }
+            .pickerStyle(.menu)
+        }
+        Text("合并会在目标分支末端新建一个节点，复制来源节点的标题、正文、占位符与备注，并用虚线连接来源节点。新节点会按目标分支与来源分支各占一半颜色。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if model.draftDiffersFromBase {
+            Label("当前草稿有未提交修改，合并后工作起点会切到新节点，当前草稿会被替换。",
+                  systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct EditorFormSheet: View {
+    @ObservedObject var session: EditorSession
+    let kind: LibrarySheet
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(LocalizedStringKey(kind.title)).font(.headline)
+            switch kind {
+            case .commit:
+                TextField("简要备注（显示在版本树中）", text: $session.commitSummary)
+                Text("详细备注：按 1、2、3 等条目记录具体修改")
+                    .font(.caption).foregroundStyle(.secondary)
+                TextEditor(text: $session.commitDetails)
+                    .font(.body).frame(height: 150)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.gray.opacity(0.3)))
+                TextField("版本名（可选，显示在节点旁）", text: $session.versionName)
+                if session.selectedRevision?.pending == true {
+                    Label("提交后这个虚节点会变为正式节点", systemImage: "circle.dashed")
+                        .font(.caption)
+                        .foregroundStyle(.blue)
+                } else if session.selectedRevision != nil {
+                    Label("提交后会新增一个正式节点", systemImage: "plus.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            case .newBranch:
+                TextField("分支名称", text: $session.branchName)
+                Text("创建后会立即生成一个虚化的暂存节点，可以直接暂存或提交；提交后节点变实。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .renameRevision:
+                TextField("节点版本名（留空时显示 v#）", text: $session.revisionName)
+            case .mergeRevision:
+                mergeFields
+            default:
+                EmptyView()
+            }
+            HStack {
+                Spacer()
+                Button("取消") { session.cancelSheet() }
+                Button(confirmLabel) { session.confirmSheet() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(session.sheetConfirmDisabled(kind))
+            }
+        }
+        .padding(20).frame(width: 440)
+    }
+
+    private var confirmLabel: String {
+        switch kind {
+        case .commit: "确认提交"
+        case .mergeRevision: "合并"
+        default: "保存"
+        }
+    }
+
+    @ViewBuilder
+    private var mergeFields: some View {
+        if let source = session.mergeSourceRevision {
+            HStack(spacing: 6) {
+                Text("来源")
+                    .foregroundStyle(.secondary)
+                Text("\(session.branchName(for: source.branchID)) · \(session.versionLabel(source))")
+                    .fontWeight(.medium)
+            }
+            .font(.caption)
+        }
+        if session.mergeTargetBranches.isEmpty {
+            Text("没有可合并的目标分支")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            Picker("合并到", selection: $session.mergeTargetBranchID) {
+                ForEach(session.mergeTargetBranches) { branch in
+                    Text("\(session.branchDisplayName(branch)) · \(session.branchTipLabel(branch))")
+                        .tag(Optional(branch.id))
+                }
+            }
+            .pickerStyle(.menu)
+        }
+        Text("合并会在目标分支末端新建一个节点，复制来源节点的标题、正文、占位符与备注，并用虚线连接来源节点。新节点会按目标分支与来源分支各占一半颜色。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        if session.draftDiffersFromBase {
+            Label("当前草稿有未提交修改，合并后工作起点会切到新节点，当前草稿会被替换。",
+                  systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

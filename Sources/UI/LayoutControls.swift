@@ -11,28 +11,32 @@ struct ResizeHandle: View {
     @State private var cursorPushed = false
 
     var body: some View {
-        Rectangle()
-            .fill(hovering ? Color.accentColor.opacity(0.45) : Color.gray.opacity(0.22))
-            .frame(width: 5)
-            .contentShape(Rectangle())
-            .onHover { inside in
-                hovering = inside
-                if inside && !cursorPushed {
-                    NSCursor.resizeLeftRight.push()
-                    cursorPushed = true
-                } else if !inside && cursorPushed {
-                    NSCursor.pop()
-                    cursorPushed = false
-                }
+        ZStack(alignment: direction > 0 ? .trailing : .leading) {
+            Color.clear
+            Rectangle()
+                .fill(Color.black.opacity(hovering ? 1 : 0.75))
+                .frame(width: 1)
+        }
+        .frame(width: 6)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hovering = inside
+            if inside && !cursorPushed {
+                NSCursor.resizeLeftRight.push()
+                cursorPushed = true
+            } else if !inside && cursorPushed {
+                NSCursor.pop()
+                cursorPushed = false
             }
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    if startWidth == nil { startWidth = width }
-                    let base = startWidth ?? width
-                    width = min(range.upperBound, max(range.lowerBound, base + direction * value.translation.width))
-                }
-                .onEnded { _ in startWidth = nil })
-            .accessibilityLabel("调整区域宽度")
+        }
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if startWidth == nil { startWidth = width }
+                let base = startWidth ?? width
+                width = min(range.upperBound, max(range.lowerBound, base + direction * value.translation.width))
+            }
+            .onEnded { _ in startWidth = nil })
+        .accessibilityLabel("调整区域宽度")
     }
 }
 
@@ -45,28 +49,32 @@ struct VerticalResizeHandle: View {
     @State private var cursorPushed = false
 
     var body: some View {
-        Rectangle()
-            .fill(hovering ? Color.accentColor.opacity(0.45) : Color.gray.opacity(0.22))
-            .frame(height: 5)
-            .contentShape(Rectangle())
-            .onHover { inside in
-                hovering = inside
-                if inside && !cursorPushed {
-                    NSCursor.resizeUpDown.push()
-                    cursorPushed = true
-                } else if !inside && cursorPushed {
-                    NSCursor.pop()
-                    cursorPushed = false
-                }
+        ZStack(alignment: .bottom) {
+            Color.clear
+            Rectangle()
+                .fill(Color.black.opacity(hovering ? 1 : 0.75))
+                .frame(height: 1)
+        }
+        .frame(height: 6)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hovering = inside
+            if inside && !cursorPushed {
+                NSCursor.resizeUpDown.push()
+                cursorPushed = true
+            } else if !inside && cursorPushed {
+                NSCursor.pop()
+                cursorPushed = false
             }
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    if startHeight == nil { startHeight = height }
-                    let base = startHeight ?? height
-                    height = min(range.upperBound, max(range.lowerBound, base - value.translation.height))
-                }
-                .onEnded { _ in startHeight = nil })
-            .accessibilityLabel("调整标签面板高度")
+        }
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if startHeight == nil { startHeight = height }
+                let base = startHeight ?? height
+                height = min(range.upperBound, max(range.lowerBound, base - value.translation.height))
+            }
+            .onEnded { _ in startHeight = nil })
+        .accessibilityLabel("调整标签面板高度")
     }
 }
 
@@ -132,7 +140,7 @@ enum ExplorerLayout {
         return max(44, min(desired, min(maxTrashListHeight, maximum)))
     }
 
-    /// 底部区域占满时，提示词树实际还能拿到的高度。
+    /// 底部区域占满时，提示词树实际还能拿到的高度。测试用它校验垃圾桶不遮挡提示词。
     static func treeHeight(paneHeight: CGFloat, tagHeight: CGFloat, trashHeight: CGFloat) -> CGFloat {
         max(0, paneHeight - topChromeHeight - tagHeight - trashHeight - trashRowHeight
             - (tagHeight > 0 ? tagHandleHeight : 0) - 3)

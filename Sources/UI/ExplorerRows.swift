@@ -86,6 +86,8 @@ private struct ExplorerFolderRowChrome: View {
     @ObservedObject var model: LibraryViewModel
     let folder: Folder
     let depth: Int
+    @Environment(\.appAccent) private var accent
+    @Environment(\.appAccentContrast) private var accentContrast
     @State private var hovering = false
     @State private var dropTargeted = false
 
@@ -102,21 +104,21 @@ private struct ExplorerFolderRowChrome: View {
                 .opacity(hasChildren ? 1 : 0)
             Image(systemName: "folder")
                 .font(.caption)
-                .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                .foregroundStyle(isSelected ? accentContrast : accent)
             Text(folder.name).font(.callout).lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.leading, 6 + CGFloat(depth) * 14)
         .padding(.trailing, 6)
         .frame(height: 24)
-        .foregroundStyle(isSelected ? Color.white : Color.primary)
-        .background(isSelected ? Color.accentColor
+        .foregroundStyle(isSelected ? accentContrast : Color.primary)
+        .background(isSelected ? accent
                     : hovering ? Color.primary.opacity(0.06) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 5))
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 5)
-                    .stroke(Color.accentColor, lineWidth: 1.5)
+                    .stroke(accent, lineWidth: 1.5)
             }
         }
         .contentShape(Rectangle())
@@ -146,6 +148,8 @@ struct ExplorerPromptRow: View {
     let prompt: Prompt
     let depth: Int
     var trashed = false
+    @Environment(\.appAccent) private var accent
+    @Environment(\.appAccentContrast) private var accentContrast
     var restorable = true
     @State private var hovering = false
     @State private var dropTargeted = false
@@ -158,21 +162,21 @@ struct ExplorerPromptRow: View {
         HStack(spacing: 5) {
             Image(systemName: "doc.text")
                 .font(.system(size: 10))
-                .foregroundStyle(isSelected ? Color.white.opacity(0.85) : Color.secondary)
+                .foregroundStyle(isSelected ? accentContrast.opacity(0.85) : Color.secondary)
             Text(prompt.title).font(.callout).lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.leading, 6 + CGFloat(depth) * 14 + 15)
         .padding(.trailing, 6)
         .frame(height: 24)
-        .foregroundStyle(isSelected ? Color.white : Color.primary)
-        .background(isSelected ? Color.accentColor
+        .foregroundStyle(isSelected ? accentContrast : Color.primary)
+        .background(isSelected ? accent
                     : hovering ? Color.primary.opacity(0.06) : Color.clear,
                     in: RoundedRectangle(cornerRadius: 5))
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 5)
-                    .stroke(Color.accentColor, lineWidth: 1.5)
+                    .stroke(accent, lineWidth: 1.5)
             }
         }
         .contentShape(Rectangle())
@@ -203,7 +207,7 @@ struct ExplorerPromptRow: View {
                 Button("永久删除", role: .destructive) { model.confirmPurgePromptID = prompt.id }
             } else {
                 Button("复制提示词") { model.copy(prompt.body) }
-                if model.workbenchMode {
+                if model.workbenchAvailable {
                     Button("加入第一个空模块") { model.fillFirstEmptyModule(with: prompt) }
                 }
                 Divider()
@@ -284,6 +288,6 @@ struct TagChip: View {
             .overlay(TagBadgeShape().stroke(TagStyle.color(for: tag).opacity(selected ? 1 : 0.45), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
-        .help(selected ? "取消筛选：\(tag)" : "筛选标签：\(tag)")
+        .help(Text(selected ? "取消筛选：\(tag)" : "筛选标签：\(tag)"))
     }
 }

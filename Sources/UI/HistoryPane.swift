@@ -1,75 +1,104 @@
 import SwiftUI
 
 struct HistoryPane: View {
-    @ObservedObject var model: LibraryViewModel
+    @ObservedObject var session: EditorSession
+    @Environment(\.appAccent) private var accent
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.selectedFoldIDs.count >= 2 {
+            if session.selectedPrompt?.deletedAt == nil, session.selectedFoldIDs.count >= 2 {
                 selectionBar
             }
 
-            if model.selectedPrompt == nil || model.selectedPrompt?.deletedAt != nil {
-                Spacer()
-            } else if model.store.revisions.isEmpty {
-                Text("首次提交后显示版本树")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(12)
+            if let prompt = session.selectedPrompt {
+                if prompt.deletedAt != nil {
+                    ContentUnavailableView("提示词在垃圾桶中", systemImage: "trash",
+                                           description: Text("恢复提示词后可以继续查看版本树。"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if session.revisions.isEmpty {
+                    ContentUnavailableView("还没有版本", systemImage: "arrow.triangle.branch",
+                                           description: Text("首次提交后会在这里显示版本树。"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VersionGraphView(
+                        revisions: session.revisions,
+                        branches: session.branches,
+                        foldGroups: session.foldGroups,
+                        baseID: session.selectedPrompt?.baseID,
+                        selectedID: session.revisionID,
+                        mergeHighlightID: session.mergeHighlightID,
+                        expandedGroups: $session.expandedGroups,
+                        selectedFoldIDs: $session.selectedFoldIDs,
+                        onSelect: { session.chooseRevision($0) },
+                        onRenameRevision: { session.showRenameRevision($0) },
+                        onNewBranch: { session.showNewBranch(from: $0.id) },
+                        onMerge: { session.showMerge(from: $0) },
+                        onLock: { session.lock($0) },
+                        onUnlock: { session.unlock($0) },
+                        onArchive: { session.archive($0) },
+                        onUnarchive: { session.unarchive($0) },
+                        onPurgeArchived: { session.requestPurgeArchived($0) },
+                        onDiscardPending: { session.requestDiscardPending($0) },
+                        onFoldSelection: { session.foldSelectedNodes() },
+                        onUnfold: { session.unfold($0) }
+                    )
+                }
             } else {
-                VersionGraphView(
-                    revisions: model.store.revisions,
-                    branches: model.store.branches,
-                    foldGroups: model.store.foldGroups,
-                    baseID: model.selectedPrompt?.baseID,
-                    selectedID: model.revisionID,
-                    expandedGroups: $model.expandedGroups,
-                    selectedFoldIDs: $model.selectedFoldIDs,
-                    onSelect: { model.chooseRevision($0) },
-                    onCheckout: { model.requestRoute(.revision($0.id)) },
-                    onNewBranch: { model.showNewBranch(from: $0.id) },
-                    onSwitchBranch: { model.requestRoute(.branch($0.id)) },
-                    onRenameBranch: {
-                        model.renamedBranchID = $0.id
-                        model.branchName = ($0.originID == nil && $0.name == "main") ? "主线" : $0.name
-                        model.sheet = .renameBranch
-                    },
-                    onArchive: { model.archive($0) },
-                    onUnarchive: { model.unarchive($0) },
-                    onPurgeArchived: { model.requestPurgeArchived($0) },
-                    onUnfold: { model.unfold($0) }
-                )
+                ContentUnavailableView("提示词已不存在", systemImage: "doc.text",
+                                       description: Text("这个窗格对应的提示词已被删除。"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
+        .confirmationDialog("彻底删除这个灰色节点？", isPresented: Binding(
+            get: { session.confirmPurgeRevisionID != nil },
+            set: { if !$0 { session.confirmPurgeRevisionID = nil } })) {
+            Button("彻底删除", role: .destructive) {
+                if let id = session.confirmPurgeRevisionID { session.purgeArchivedRevision(id) }
+            }
+            Button("取消", role: .cancel) { session.confirmPurgeRevisionID = nil }
+        } message: {
+            Text("子版本和分支起点会接回父节点，删除后无法恢复。")
+        }
+        .confirmationDialog("放弃这个暂存节点？", isPresented: Binding(
+            get: { session.confirmDiscardPendingID != nil },
+            set: { if !$0 { session.confirmDiscardPendingID = nil } })) {
+            Button("放弃暂存", role: .destructive) {
+                if let id = session.confirmDiscardPendingID { session.discardPending(id) }
+            }
+            Button("取消", role: .cancel) { session.confirmDiscardPendingID = nil }
+        } message: {
+            Text("这个虚节点和它暂存的内容会被删除，只属于它的空分支也会一起移除。")
+        }
     }
 
     private var selectionBar: some View {
         HStack(spacing: 8) {
-            Text("已选 \(model.selectedFoldIDs.count) 个版本")
+            Text("已选 \(session.selectedFoldIDs.count) 个版本")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
-            if model.foldReason == nil {
-                Button("折叠这 \(model.selectedFoldIDs.count) 个") {
-                    model.foldSelectedNodes()
+            if session.foldReason == nil {
+                Button("折叠节点") {
+                    session.foldSelectedNodes()
                 }
                 .buttonStyle(.borderless)
-            } else if model.foldableSelection.count >= 2 {
-                Button("折叠中间 \(model.foldableSelection.count) 个") {
-                    model.foldSelection(model.foldableSelection)
+                .help("折叠已选的 \(session.selectedFoldIDs.count) 个连续节点")
+            } else if session.foldableSelection.count >= 2 {
+                Button("折叠中间 \(session.foldableSelection.count) 个节点") {
+                    session.foldSelection(session.foldableSelection)
                 }
                 .buttonStyle(.borderless)
                 .help("起点、分叉点、末端和当前版本要保留，只折叠中间连续的版本")
             } else {
-                Text(model.foldReason ?? "所选版本不能折叠")
+                Text(LocalizedStringKey(session.foldReason ?? "所选版本不能折叠"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                    .help(model.foldReason ?? "")
+                    .help(LocalizedStringKey(session.foldReason ?? ""))
             }
             Button {
-                model.selectedFoldIDs.removeAll()
+                session.selectedFoldIDs.removeAll()
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.secondary)
@@ -79,6 +108,6 @@ struct HistoryPane: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 34)
-        .background(Color.accentColor.opacity(0.06))
+        .background(accent.opacity(0.06))
     }
 }

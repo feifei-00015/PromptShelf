@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-/// 数据库结构与版本迁移。保持 schema v5 不变。
+/// 数据库结构与版本迁移。当前 schema 为 v11。
 extension Database {
     func migrate() throws {
         try createBaseTables()
@@ -39,7 +39,9 @@ extension Database {
     private func migrateVersioning() throws {
         let version = try query("PRAGMA user_version") { $0.int(0) }.first ?? 0
         if version == 0 {
-            try backupBeforeMigration(label: "v2")
+            // 全新安装时库是空的，备份一个空文件没有意义，还会在用户目录留下垃圾。
+            let existing = try query("SELECT COUNT(*) FROM prompts") { $0.int(0) }.first ?? 0
+            if existing > 0 { try backupBeforeMigration(label: "v2") }
             try transaction {
                 try execute("ALTER TABLE prompts ADD COLUMN draft_title TEXT NOT NULL DEFAULT '未命名提示词'")
                 try execute("ALTER TABLE prompts ADD COLUMN draft_body TEXT NOT NULL DEFAULT ''")
@@ -66,6 +68,10 @@ extension Database {
                         parent = id
                     }
                     try execute("UPDATE branches SET tip_id = ? WHERE id = ?", [parent.map(String.init), String(branchID)])
+                    // 版本号可能有空洞（旧数据里删过节点），必须按最大号 +1，
+                    // 用条数 +1 会在首个提交时撞 UNIQUE(prompt_id, number)。
+                    let maxNumber = try query("SELECT COALESCE(MAX(number), 0) FROM revisions WHERE prompt_id = ?",
+                                              [String(promptID)]) { $0.int(0) }.first ?? 0
                     try execute("""
                         UPDATE prompts SET branch_id = ?, base_revision_id = ?, next_number = ?,
                         draft_title = COALESCE((SELECT title FROM revisions WHERE id = ?), '未命名提示词'),
@@ -73,7 +79,7 @@ extension Database {
                         draft_tags = COALESCE((SELECT tags FROM revisions WHERE id = ?), ''),
                         draft_saved_at = COALESCE((SELECT created_at FROM revisions WHERE id = ?), 0)
                         WHERE id = ?
-                        """, [String(branchID), parent.map(String.init), String(old.count + 1),
+                        """, [String(branchID), parent.map(String.init), String(maxNumber + 1),
                                parent.map(String.init), parent.map(String.init), parent.map(String.init),
                                parent.map(String.init), String(promptID)])
                 }
@@ -122,22 +128,47 @@ extension Database {
                 try execute("PRAGMA user_version = 7")
             }
         }
+        if version < 8 {
+            if version == 7 { try backupBeforeMigration(label: "v8") }
+            try transaction {
+                try execute("ALTER TABLE revisions ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+                try execute("ALTER TABLE revisions ADD COLUMN merged_from_id INTEGER")
+                try execute("PRAGMA user_version = 8")
+            }
+        }
+        if version < 9 {
+            if version == 8 { try backupBeforeMigration(label: "v9") }
+            try transaction {
+                try execute("ALTER TABLE revisions ADD COLUMN pending INTEGER NOT NULL DEFAULT 0")
+                try execute("PRAGMA user_version = 9")
+            }
+        }
+        if version < 10 {
+            if version == 9 { try backupBeforeMigration(label: "v10") }
+            try transaction {
+                try execute("CREATE TABLE quick_ball (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)")
+                try execute("PRAGMA user_version = 10")
+            }
+        }
+        if version < 11 {
+            if version == 10 { try backupBeforeMigration(label: "v11") }
+            try transaction {
+                try execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                // 老库里已经有提示词，说明不是首次启动，标记一下，
+                // 避免用户以后把提示词删光又被写回示例数据。
+                let existing = try query("SELECT COUNT(*) FROM prompts") { $0.int(0) }.first ?? 0
+                if existing > 0 {
+                    try execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('seed', 'installed')")
+                }
+                try execute("PRAGMA user_version = 11")
+            }
+        }
     }
 
+    /// 升级前备份。写盘与原子替换统一交给 `Database.backup(to:)`，避免两份实现。
     private func backupBeforeMigration(label: String) throws {
         let backupURL = url.deletingLastPathComponent()
             .appendingPathComponent("prompts.pre-\(label)-\(Int(Date().timeIntervalSince1970)).sqlite")
-        var destination: OpaquePointer?
-        guard sqlite3_open(backupURL.path, &destination) == SQLITE_OK else {
-            sqlite3_close(destination)
-            throw StoreError.sqlite("无法创建升级前备份")
-        }
-        defer { sqlite3_close(destination) }
-        guard let backup = sqlite3_backup_init(destination, "main", handle, "main") else {
-            throw StoreError.sqlite("无法创建 SQLite 一致性备份")
-        }
-        let result = sqlite3_backup_step(backup, -1)
-        let finish = sqlite3_backup_finish(backup)
-        guard result == SQLITE_DONE && finish == SQLITE_OK else { throw StoreError.sqlite("数据库备份失败") }
+        try backup(to: backupURL)
     }
 }

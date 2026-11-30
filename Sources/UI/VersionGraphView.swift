@@ -1,13 +1,6 @@
 import AppKit
 import SwiftUI
 
-private func treeColor(_ hex: String) -> Color {
-    let value = Int(hex.dropFirst(), radix: 16) ?? 0xE8A23A
-    return Color(red: Double((value >> 16) & 255) / 255,
-                 green: Double((value >> 8) & 255) / 255,
-                 blue: Double(value & 255) / 255)
-}
-
 private struct NodePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -36,40 +29,41 @@ private struct LaneMetrics {
 
 
 /// 版本树只画节点，所有文字都放进悬停卡片。
-/// 一条提交占一行，分支决定节点的 x 轨道；不再有横向滚动，也不再在节点旁排备注。
+/// 分支决定节点的 x 轨道、层级（深度）决定 y；同层级的主线与支线共用一行，不再有横向滚动。
 struct VersionGraphView: View {
+    @Environment(\.appAccent) private var accent
     let revisions: [Revision]
     let branches: [PromptBranch]
     let foldGroups: [FoldGroup]
     let baseID: Int?
     let selectedID: Int?
+    let mergeHighlightID: Int?
     @Binding var expandedGroups: Set<Int>
     @Binding var selectedFoldIDs: Set<Int>
     let onSelect: (Revision) -> Void
-    let onCheckout: (Revision) -> Void
+    let onRenameRevision: (Revision) -> Void
     let onNewBranch: (Revision) -> Void
-    let onSwitchBranch: (PromptBranch) -> Void
-    let onRenameBranch: (PromptBranch) -> Void
+    let onMerge: (Revision) -> Void
+    let onLock: (Revision) -> Void
+    let onUnlock: (Revision) -> Void
     let onArchive: (Revision) -> Void
     let onUnarchive: (Revision) -> Void
     let onPurgeArchived: (Revision) -> Void
+    let onDiscardPending: (Revision) -> Void
+    let onFoldSelection: () -> Void
     let onUnfold: (FoldGroup) -> Void
     @StateObject private var hoverCard = HoverCardController()
     @State private var hoveredID: Int?
     @State private var hoverCandidateID: Int?
     @State private var hoverWorkItem: DispatchWorkItem?
+    @State private var mergePulse = false
 
     private let rowHeight: CGFloat = 40
     private let topInset: CGFloat = 24
     private let branchHeaderHeight: CGFloat = 28
     private let sideInset: CGFloat = 20
     private let nodeSize: CGFloat = 14
-    private let selectionColor = treeColor("#E8A23A")
-    private let laneColors: [Color] = [
-        treeColor("#5DADE2"), treeColor("#66BB88"), treeColor("#BF85D5"),
-        treeColor("#E8A23A"), treeColor("#E87686"), treeColor("#4DB6AC"),
-        treeColor("#9575CD"), treeColor("#FFB74D")
-    ]
+    private let selectionColor = Color(hex: "#E8A23A")
 
     private var orderedBranches: [PromptBranch] {
         branches.sorted { a, b in
@@ -80,19 +74,19 @@ struct VersionGraphView: View {
     }
 
     private func color(for branchID: Int?) -> Color {
-        guard let index = orderedBranches.firstIndex(where: { $0.id == branchID }) else { return .blue }
-        return laneColors[index % laneColors.count]
+        guard let branch = orderedBranches.first(where: { $0.id == branchID }) else { return .blue }
+        return BranchPalette.branchColor(forBranchID: branch.id, isMain: branch.originID == nil)
     }
 
     private func displayBranchName(_ branch: PromptBranch) -> String {
         if branch.originID == nil && (branch.name == "main" || branch.name.isEmpty) {
-            return "主线"
+            return AppLocalization.string("主线")
         }
         return branch.name
     }
 
     private func branchName(for branchID: Int?) -> String {
-        guard let branch = orderedBranches.first(where: { $0.id == branchID }) else { return "分支" }
+        guard let branch = orderedBranches.first(where: { $0.id == branchID }) else { return AppLocalization.string("分支") }
         return displayBranchName(branch)
     }
 
@@ -179,19 +173,13 @@ struct VersionGraphView: View {
             ForEach(Array(metrics.branches.enumerated()), id: \.element.id) { index, branch in
                 let laneX = metrics.startX + CGFloat(index) * metrics.gap
                 let width = max(28, metrics.gap - 8)
-                Button {
-                    onRenameBranch(branch)
-                } label: {
-                    Text(displayBranchName(branch))
-                        .font(.system(size: 10, weight: .medium, design: .rounded))
-                        .foregroundStyle(color(for: branch.id))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(width: width, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .help("点击重命名「\(branch.name)」")
-                .position(x: laneX - 8 + width / 2, y: branchHeaderHeight / 2)
+                Text(displayBranchName(branch))
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(color(for: branch.id))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(width: width, alignment: .leading)
+                    .position(x: laneX - 8 + width / 2, y: branchHeaderHeight / 2)
             }
         }
         .frame(height: branchHeaderHeight)
@@ -205,17 +193,27 @@ struct VersionGraphView: View {
             let contentHeight = (graphItems.map(\.y).max() ?? topInset) + topInset + 20
             VStack(spacing: 0) {
                 branchHeader(metrics: metrics)
-                ScrollView(.vertical, showsIndicators: false) {
-                    ZStack(alignment: .topLeading) {
-                        Canvas { context, _ in drawConnections(in: &context, items: graphItems) }
-                            .allowsHitTesting(false)
-                        ForEach(graphItems) { item in
-                            nodeView(item)
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        ZStack(alignment: .topLeading) {
+                            Canvas { context, _ in drawConnections(in: &context, items: graphItems) }
+                                .allowsHitTesting(false)
+                            ForEach(graphItems) { item in
+                                nodeView(item).id(item.id)
+                            }
+                        }
+                        .frame(width: geometry.size.width,
+                               height: max(contentHeight, geometry.size.height - branchHeaderHeight),
+                               alignment: .topLeading)
+                    }
+                    .onChange(of: selectedID) { _, id in
+                        guard let id else { return }
+                        DispatchQueue.main.async {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                proxy.scrollTo(id, anchor: .center)
+                            }
                         }
                     }
-                    .frame(width: geometry.size.width,
-                           height: max(contentHeight, geometry.size.height - branchHeaderHeight),
-                           alignment: .topLeading)
                 }
             }
         }
@@ -228,6 +226,19 @@ struct VersionGraphView: View {
             hoveredID = nil
             hoverCandidateID = nil
             hoverWorkItem?.cancel()
+        }
+        .task(id: mergeHighlightID) {
+            guard mergeHighlightID != nil else {
+                mergePulse = false
+                return
+            }
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.52)) {
+                mergePulse = true
+            }
+            try? await Task.sleep(for: .milliseconds(950))
+            withAnimation(.easeOut(duration: 0.5)) {
+                mergePulse = false
+            }
         }
     }
 
@@ -244,7 +255,8 @@ struct VersionGraphView: View {
         let visible = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
         for item in items {
             guard let parent = visibleParent(of: item.revision, in: visible) else { continue }
-            let dashed = item.revision.archived || parent.revision.archived
+            let ghost = item.revision.pending
+            let dashed = item.revision.archived || parent.revision.archived || ghost
             let branchColor = color(for: item.revision.branchID)
             var path = Path()
             if abs(item.x - parent.x) < 0.5 {
@@ -260,10 +272,36 @@ struct VersionGraphView: View {
                 path.addLine(to: CGPoint(x: item.x, y: item.y))
             }
             let isMain = branch(for: item.revision.branchID)?.originID == nil
+            let lineColor: Color
+            if item.revision.archived || parent.revision.archived {
+                lineColor = .gray.opacity(0.5)
+            } else {
+                lineColor = branchColor.opacity(ghost ? 0.4 : 0.55)
+            }
             context.stroke(
                 path,
-                with: .color(dashed ? .gray.opacity(0.5) : branchColor.opacity(dashed ? 0.5 : 0.55)),
+                with: .color(lineColor),
                 style: StrokeStyle(lineWidth: isMain ? 1.8 : 1.6, lineCap: .round, lineJoin: .miter, dash: dashed ? [3, 3] : [])
+            )
+        }
+
+        // 合并虚线：从被并入的支线节点连到目标分支上的新节点。
+        for item in items {
+            guard let sourceID = item.revision.mergedFromID,
+                  let source = visible[sourceID] else { continue }
+            let sourceColor = source.revision.archived ? Color.gray : color(for: source.revision.branchID)
+            let start = CGPoint(x: source.x, y: source.y + 6)
+            let end = CGPoint(x: item.x, y: item.y - 6)
+            let middleY = (start.y + end.y) / 2
+            var path = Path()
+            path.move(to: start)
+            path.addCurve(to: end,
+                          control1: CGPoint(x: start.x, y: middleY),
+                          control2: CGPoint(x: end.x, y: middleY))
+            context.stroke(
+                path,
+                with: .color(sourceColor.opacity(0.8)),
+                style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round, dash: [4, 3])
             )
         }
     }
@@ -274,10 +312,15 @@ struct VersionGraphView: View {
         let hovered = hoveredID == revision.id
         let isGroup = item.group != nil || item.inExpandedGroup
         let branchColor = color(for: revision.branchID)
+        let mergedSource = mergeSource(of: revision)
+        let mergedColor = mergedSource.map { $0.archived ? Color.gray : color(for: $0.branchID) } ?? branchColor
+        let isMerge = mergedSource != nil
+        let isPending = revision.pending
         let foldSelected = selectedFoldIDs.contains(revision.id)
         let diameter: CGFloat = selected ? 18 : (isGroup ? 16 : (revision.archived ? 11 : nodeSize))
         let nodeCenterX: CGFloat = 16
         let rowWidth: CGFloat = item.showsVersionLabel ? 60 : 32
+        let highlighted = revision.id == mergeHighlightID
 
         return Button {
             if commandKeyDown {
@@ -312,12 +355,29 @@ struct VersionGraphView: View {
                         .offset(x: 2)
                 } else if foldSelected {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.12))
+                        .fill(accent.opacity(0.12))
                         .frame(width: rowWidth - 4, height: 28)
                         .offset(x: 2)
                 }
 
-                if selected {
+                if highlighted && mergePulse {
+                    Circle()
+                        .stroke(mergedColor.opacity(0.55), lineWidth: 2)
+                        .frame(width: diameter + 12, height: diameter + 12)
+                        .offset(x: nodeCenterX - (diameter + 12) / 2)
+                        .blur(radius: 0.4)
+                }
+
+                if isPending {
+                    pendingNode(color: branchColor, diameter: diameter)
+                        .overlay {
+                            if selected {
+                                Circle().stroke(selectionColor, lineWidth: 2)
+                            }
+                        }
+                        .shadow(color: selected ? selectionColor.opacity(0.35) : .clear, radius: 4)
+                        .offset(x: nodeCenterX - diameter / 2)
+                } else if selected {
                     if isGroup {
                         RoundedRectangle(cornerRadius: 4, style: .continuous)
                             .fill(selectionColor)
@@ -330,13 +390,24 @@ struct VersionGraphView: View {
                             .frame(width: 18, height: 18)
                             .offset(x: nodeCenterX - 9)
                     } else {
-                        Circle().fill(selectionColor)
-                            .frame(width: diameter, height: diameter)
-                            .shadow(color: selectionColor.opacity(0.35), radius: 4)
-                            .offset(x: nodeCenterX - diameter / 2)
-                        Circle().fill(.white)
-                            .frame(width: 4, height: 4)
-                            .offset(x: nodeCenterX - 2)
+                        if isMerge {
+                            mergedNode(target: branchColor, source: mergedColor, diameter: diameter)
+                                .overlay(Circle().stroke(selectionColor, lineWidth: 2))
+                                .shadow(color: selectionColor.opacity(0.35), radius: 4)
+                                .offset(x: nodeCenterX - diameter / 2)
+                        } else {
+                            Circle().fill(selectionColor)
+                                .frame(width: diameter, height: diameter)
+                                .shadow(color: selectionColor.opacity(0.35), radius: 4)
+                                .offset(x: nodeCenterX - diameter / 2)
+                        }
+                        if revision.locked {
+                            lockIcon(diameter: diameter, centerX: nodeCenterX, color: .white)
+                        } else if !isMerge {
+                            Circle().fill(.white)
+                                .frame(width: 4, height: 4)
+                                .offset(x: nodeCenterX - 2)
+                        }
                     }
                 } else if revision.archived {
                     Circle().fill(Color.secondary.opacity(0.45))
@@ -353,26 +424,42 @@ struct VersionGraphView: View {
                         .frame(width: 16, height: 16)
                         .offset(x: nodeCenterX - 8)
                 } else {
-                    Circle().fill(branchColor)
-                        .frame(width: diameter, height: diameter)
-                        .offset(x: nodeCenterX - diameter / 2)
-
+                    if isMerge {
+                        mergedNode(target: branchColor, source: mergedColor, diameter: diameter)
+                            .offset(x: nodeCenterX - diameter / 2)
+                    } else {
+                        Circle().fill(branchColor)
+                            .frame(width: diameter, height: diameter)
+                            .offset(x: nodeCenterX - diameter / 2)
+                    }
+                    if revision.locked {
+                        lockIcon(diameter: diameter, centerX: nodeCenterX, color: .white)
+                    }
                 }
 
                 if item.showsVersionLabel {
-                    Text(versionDisplayName(revision))
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(selected ? selectionColor
-                                         : foldSelected ? Color.accentColor
-                                         : revision.archived ? Color.secondary : Color.primary.opacity(0.72))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(width: 34, alignment: .leading)
-                        .offset(x: 24)
+                    Group {
+                        if isPending {
+                            Text("暂存")
+                        } else {
+                            Text(verbatim: versionDisplayName(revision))
+                        }
+                    }
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(selected ? selectionColor
+                                     : foldSelected ? accent
+                                     : isPending ? branchColor.opacity(0.85)
+                                     : revision.archived ? Color.secondary : Color.primary.opacity(0.72))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(width: 34, alignment: .leading)
+                    .offset(x: 24)
                 }
             }
             .frame(width: rowWidth, height: rowHeight, alignment: .leading)
             .contentShape(Rectangle())
+            .scaleEffect(highlighted && mergePulse ? 1.16 : 1)
+            .animation(.spring(response: 0.38, dampingFraction: 0.52), value: mergePulse)
             .animation(.easeOut(duration: 0.12), value: hovered)
             .animation(.easeOut(duration: 0.15), value: selected)
         }
@@ -389,6 +476,43 @@ struct VersionGraphView: View {
         }
         .contextMenu { nodeMenu(item) }
         .position(x: item.x - nodeCenterX + rowWidth / 2, y: item.y)
+    }
+
+    private func pendingNode(color: Color, diameter: CGFloat) -> some View {
+        ZStack {
+            Circle().fill(color.opacity(0.14))
+            Circle().strokeBorder(color.opacity(0.8),
+                                  style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))
+            Image(systemName: "pencil")
+                .font(.system(size: max(6, diameter * 0.42), weight: .bold))
+                .foregroundStyle(color)
+        }
+        .frame(width: diameter, height: diameter)
+    }
+
+    private func mergedNode(target: Color, source: Color, diameter: CGFloat) -> some View {
+        Circle()
+            .fill(LinearGradient(stops: [
+                .init(color: target, location: 0),
+                .init(color: target, location: 0.5),
+                .init(color: source, location: 0.5),
+                .init(color: source, location: 1)
+            ], startPoint: .leading, endPoint: .trailing))
+            .frame(width: diameter, height: diameter)
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.4), lineWidth: 0.6))
+    }
+
+    private func lockIcon(diameter: CGFloat, centerX: CGFloat, color: Color) -> some View {
+        Image(systemName: "lock.fill")
+            .font(.system(size: max(6.5, diameter * 0.48), weight: .bold))
+            .foregroundStyle(color)
+            .frame(width: diameter, height: diameter)
+            .offset(x: centerX - diameter / 2)
+    }
+
+    private func mergeSource(of revision: Revision) -> Revision? {
+        guard let id = revision.mergedFromID else { return nil }
+        return revisions.first { $0.id == id }
     }
 
     private func versionDisplayName(_ revision: Revision) -> String {
@@ -415,10 +539,22 @@ struct VersionGraphView: View {
 
     private func accessibilityText(for item: GraphItem) -> String {
         let revision = item.revision
-        let summary = revision.summary.isEmpty ? "无备注" : revision.summary
+        let summary = revision.summary.isEmpty
+            ? AppLocalization.string("无备注") : revision.summary
         let time = revision.createdAt.formatted(date: .abbreviated, time: .shortened)
-        let group = item.group.map { "，折叠 \($0.count) 个版本" } ?? ""
-        return "v\(revision.number)，\(branchName(for: revision.branchID))，\(summary)，\(time)\(group)"
+        let group = item.group.map {
+            AppLocalization.format("，折叠 %lld 个版本", $0.count)
+        } ?? ""
+        let locked = revision.locked ? AppLocalization.string("，已上锁") : ""
+        let pending = revision.pending ? AppLocalization.string("，暂存节点") : ""
+        let merge = mergeSource(of: revision).map {
+            AppLocalization.format("，并入自%@的v%lld",
+                                   branchName(for: $0.branchID), $0.number)
+        } ?? ""
+        return AppLocalization.format(
+            "v%lld，%@，%@，%@%@%@%@%@",
+            revision.number, branchName(for: revision.branchID), summary,
+            time, group, locked, pending, merge)
     }
 
     @ViewBuilder
@@ -432,10 +568,16 @@ struct VersionGraphView: View {
 
     private func revisionCard(_ revision: Revision, showsVersionMeta: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(revision.summary.isEmpty ? "无备注" : revision.summary)
-                .font(.system(size: 15, weight: .semibold))
-                .lineLimit(4)
-                .textSelection(.enabled)
+            Group {
+                if revision.summary.isEmpty {
+                    Text("无备注")
+                } else {
+                    Text(verbatim: revision.summary)
+                }
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .lineLimit(4)
+            .textSelection(.enabled)
 
             if showsVersionMeta {
                 let numberLabel = "v\(revision.number)"
@@ -459,10 +601,34 @@ struct VersionGraphView: View {
                 if revision.archived {
                     Text("· 灰色")
                 }
+                if revision.locked {
+                    Text("· 已上锁")
+                        .foregroundStyle(.orange)
+                }
+                if revision.pending {
+                    Text("· 暂存")
+                        .foregroundStyle(.blue)
+                }
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
             .lineLimit(1)
+
+            if let source = mergeSource(of: revision) {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.triangle.merge")
+                    Text("并入自 \(branchName(for: source.branchID)) · \(versionDisplayName(source))")
+                }
+                .font(.caption2)
+                .foregroundStyle(color(for: source.branchID))
+                .lineLimit(2)
+            }
+
+            if revision.pending {
+                Label("虚节点 · 提交后才会变为正式节点", systemImage: "circle.dashed")
+                    .font(.caption2)
+                    .foregroundStyle(.blue)
+            }
 
             Divider()
 
@@ -497,10 +663,19 @@ struct VersionGraphView: View {
                 ForEach(members) { node in
                     VStack(alignment: .leading, spacing: 3) {
                         let memberName = node.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Text(memberName.isEmpty ? (node.summary.isEmpty ? "无备注" : node.summary)
-                             : (node.summary.isEmpty ? memberName : "\(memberName)  \(node.summary)"))
-                            .font(.caption)
-                            .fontWeight(.semibold)
+                        Group {
+                            if memberName.isEmpty && node.summary.isEmpty {
+                                Text("无备注")
+                            } else if memberName.isEmpty {
+                                Text(verbatim: node.summary)
+                            } else if node.summary.isEmpty {
+                                Text(verbatim: memberName)
+                            } else {
+                                Text(verbatim: "\(memberName)  \(node.summary)")
+                            }
+                        }
+                        .font(.caption)
+                        .fontWeight(.semibold)
                         if !node.details.isEmpty {
                             Text(node.details)
                                 .font(.caption2)
@@ -561,8 +736,15 @@ struct VersionGraphView: View {
     @ViewBuilder
     private func nodeMenu(_ item: GraphItem) -> some View {
         let node = item.revision
-        if let group = item.group {
-            Button(expandedGroups.contains(group.id) ? "收起版本组" : "展开版本组") {
+        if selectedFoldIDs.count >= 2, selectedFoldIDs.contains(node.id),
+           item.group == nil, !node.pending {
+            Button("折叠所选 \(selectedFoldIDs.count) 个节点") { onFoldSelection() }
+            Divider()
+        }
+        if node.pending {
+            Button("放弃暂存", role: .destructive) { onDiscardPending(node) }
+        } else if let group = item.group {
+            Button(expandedGroups.contains(group.id) ? LocalizedStringKey("收起版本组") : LocalizedStringKey("展开版本组")) {
                 if expandedGroups.contains(group.id) {
                     expandedGroups.remove(group.id)
                 } else {
@@ -570,31 +752,22 @@ struct VersionGraphView: View {
                 }
             }
             Button("解除折叠") { onUnfold(group) }
-            Button("预览此版本") { onSelect(groupMembers(group).first ?? node) }
         } else if node.archived {
-            Button("预览灰色节点") { onSelect(node) }
             Button("恢复灰色节点") { onUnarchive(node) }
             Divider()
             Button("彻底删除", role: .destructive) { onPurgeArchived(node) }
+        } else if node.locked {
+            Button("解锁节点") { onUnlock(node) }
         } else {
-            Button("预览") { onSelect(node) }
-            Button("回到此版本") { onCheckout(node) }
-            Button("从这里新建分支") { onNewBranch(node) }
+            Button("重命名节点版本") { onRenameRevision(node) }
+            Button("变为灰色节点") { onArchive(node) }
+                .help("移到灰色节点，之后可从灰色节点彻底删除")
             Divider()
-            Button("移至灰色节点") { onArchive(node) }
-                .disabled(isForkPoint(node))
-                .help(isForkPoint(node) ? "分叉点不能设为灰色节点" : "从活动版本链移到灰色节点，可恢复")
-        }
-        if let branch = branch(for: node.branchID) {
+            Button("新建分支") { onNewBranch(node) }
+            Button("合并分支") { onMerge(node) }
             Divider()
-            Button("切换到此分支") { onSwitchBranch(branch) }
-            Button("重命名分支") { onRenameBranch(branch) }
+            Button("节点上锁") { onLock(node) }
         }
-    }
-
-    private func isForkPoint(_ revision: Revision) -> Bool {
-        branches.contains { $0.originID == revision.id }
-            || revisions.contains { $0.parentID == revision.id && $0.branchID != revision.branchID }
     }
 
     private func number(of id: Int) -> Int {

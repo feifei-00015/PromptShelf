@@ -12,18 +12,29 @@ final class LibraryStore: ObservableObject {
 
     let repository: PromptRepository
 
-    init(databaseURL: URL? = nil) throws {
+    /// `seedExampleData` 只在应用自身首次启动时为 true：写入示例提示词。
+    /// 测试和 `PROMPTSHELF_DATABASE` 冒烟启动都传 false，保持库为空。
+    init(databaseURL: URL? = nil, seedExampleData: Bool = false) throws {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PromptShelf", isDirectory: true)
         let url = databaseURL ?? support.appendingPathComponent("prompts.sqlite")
         let database = try Database(url: url)
         try database.migrate()
         repository = PromptRepository(database: database)
+        if seedExampleData {
+            // 示例数据写失败不应该拦住启动：库保持原样，下次启动再试。
+            try? SeedData.installIfNeeded(in: repository)
+        }
         try reload()
     }
 
     /// 仅测试与调试使用：直接执行 SQL 或检查底层连接。
     var database: Database { repository.database }
+
+    /// 导出当前数据库的一致性副本，用于更换存储文件夹。
+    func snapshotDatabase(to destination: URL) throws {
+        try database.backup(to: destination)
+    }
 
     func reload() throws {
         folders = try repository.folders()
@@ -139,18 +150,36 @@ final class LibraryStore: ObservableObject {
     // MARK: - 提示词与草稿
 
     @discardableResult
-    func createDraftPrompt(folderID: Int?) throws -> Int {
-        let id = try repository.createPrompt(folderID: folderID)
+    func createDraftPrompt(folderID: Int?, defaultTitle: String = "未命名提示词") throws -> Int {
+        let id = try repository.createPrompt(folderID: folderID, defaultTitle: defaultTitle)
         try reload()
         return id
     }
 
+    /// 暂存草稿。若当前工作起点是虚节点，也同步更新这个虚节点的内容；
+    /// 返回虚节点 ID，界面据此把选中保持在虚节点上。
+    @discardableResult
     func saveDraft(promptID: Int, title: String, body: String, tags: String,
-                   styles: [PlaceholderStyle] = []) throws {
-        guard prompts.contains(where: { $0.id == promptID }) else { throw StoreError.invalidInput("提示词不存在") }
-        try repository.updateDraft(promptID: promptID, title: title, body: body,
-                                   tags: TagText.normalized(tags), styles: styles, savedAt: Date())
+                   styles: [PlaceholderStyle] = []) throws -> Int? {
+        guard let prompt = prompts.first(where: { $0.id == promptID }) else {
+            throw StoreError.invalidInput("提示词不存在")
+        }
+        let normalizedTags = TagText.normalized(tags)
+        // 直接用数据库查虚节点：多窗格时内存里的 revisions 可能属于别的提示词。
+        let pendingID = repository.pendingRevisionID(promptID: promptID, baseRevisionID: prompt.baseID)
+        try repository.transaction {
+            try repository.updateDraft(promptID: promptID, title: title, body: body,
+                                       tags: normalizedTags, styles: styles, savedAt: Date())
+            if let pendingID {
+                try repository.updateRevisionContent(revisionID: pendingID, title: title, body: body,
+                                                     tags: normalizedTags, styles: styles)
+            }
+        }
         try reload()
+        if pendingID != nil, revisions.first?.promptID == promptID {
+            try loadRevisions(for: promptID)
+        }
+        return pendingID
     }
 
     func saveMetadata(promptID: Int, summary: String, author: String) throws {
@@ -204,13 +233,36 @@ final class LibraryStore: ObservableObject {
         guard let prompt = prompts.first(where: { $0.id == promptID }) else {
             throw StoreError.invalidInput("提示词不存在")
         }
+        let base = revisions.first(where: { $0.id == prompt.baseID })
+        if let base, base.locked {
+            throw StoreError.invalidInput("当前工作起点已上锁，请先解锁或从节点新建分支")
+        }
         let title = prompt.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw StoreError.invalidInput("提交前请填写标题") }
         let name = versionName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty, try repository.revisionID(promptID: promptID, versionName: name) != nil {
             throw StoreError.invalidInput("版本名已存在")
         }
-        if let base = revisions.first(where: { $0.id == prompt.baseID }),
+
+        // 虚节点提交：直接固化这一行，版本号在创建虚节点时已经占用并推进。
+        if let base, base.pending {
+            // 虚节点是用户显式创建的分支节点，即使内容与来源相同也允许提交变实。
+            let newID = try repository.transaction {
+                try repository.solidifyPending(
+                    revisionID: base.id, title: title, body: prompt.body, tags: prompt.tags,
+                    versionName: name, summary: summary, details: details,
+                    styles: prompt.placeholderStyles, createdAt: Date())
+                if let branchID = base.branchID {
+                    try repository.updateBranchTip(branchID: branchID, tipID: base.id)
+                }
+                return base.id
+            }
+            try reload()
+            try loadRevisions(for: promptID)
+            return newID
+        }
+
+        if let base,
            base.title == title && base.body == prompt.body && base.tags == prompt.tags &&
            base.placeholderStyles == prompt.placeholderStyles {
             throw StoreError.invalidInput("内容与工作起点相同，无需提交")
@@ -244,12 +296,25 @@ final class LibraryStore: ObservableObject {
     func newBranch(promptID: Int, from revisionID: Int, name: String) throws -> Int {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { throw StoreError.invalidInput("分支名称不能为空") }
-        guard revisions.contains(where: { $0.id == revisionID && !$0.archived }) else {
-            throw StoreError.invalidInput("只能从正常版本创建分支")
+        if let reason = VersionRules.newBranchEligibility(in: graph(promptID: promptID), revisionID: revisionID) {
+            throw StoreError.invalidInput(reason)
+        }
+        guard let source = revisions.first(where: { $0.id == revisionID && $0.promptID == promptID }) else {
+            throw StoreError.invalidInput("版本不存在")
         }
         let branchID = try repository.transaction {
-            let branchID = try repository.insertBranch(promptID: promptID, name: clean, tipID: revisionID, originID: revisionID)
-            try repository.checkoutDraft(promptID: promptID, revisionID: revisionID, branchID: branchID, at: Date())
+            let branchID = try repository.insertBranch(promptID: promptID, name: clean,
+                                                       tipID: revisionID, originID: revisionID)
+            // 分支一建立就生成一个未提交的虚节点，内容先从来源节点复制。
+            let pendingID = try repository.insertRevision(
+                promptID: promptID, number: try repository.nextNumber(promptID: promptID),
+                title: source.title, body: source.body, tags: source.tags, createdAt: Date(),
+                parentID: source.id, branchID: branchID, versionName: "",
+                summary: source.summary, details: source.details,
+                styles: source.placeholderStyles, pending: true)
+            try repository.advanceNextNumber(promptID: promptID)
+            try repository.updateBranchTip(branchID: branchID, tipID: pendingID)
+            try repository.checkoutDraft(promptID: promptID, revisionID: pendingID, branchID: branchID, at: Date())
             return branchID
         }
         try reload()
@@ -257,30 +322,121 @@ final class LibraryStore: ObservableObject {
         return branchID
     }
 
-    func renameBranch(_ id: Int, name: String, promptID: Int) throws {
-        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { throw StoreError.invalidInput("分支名称不能为空") }
-        try repository.renameBranch(id: id, name: clean)
+    /// 放弃新建分支时生成的虚节点：删掉它和只属于它的空分支，回到来源节点。
+    @discardableResult
+    func discardPending(promptID: Int, revisionID: Int) throws -> Int {
+        guard let node = revisions.first(where: { $0.id == revisionID && $0.promptID == promptID && $0.pending }) else {
+            throw StoreError.invalidInput("暂存节点不存在")
+        }
+        guard branches.first(where: { $0.id == node.branchID })?.tipID == revisionID else {
+            throw StoreError.invalidInput("只能放弃分支末端的暂存节点")
+        }
+        guard !revisions.contains(where: { $0.parentID == revisionID }) else {
+            throw StoreError.invalidInput("暂存节点下面还有版本")
+        }
+        guard let parentID = node.parentID,
+              let parent = revisions.first(where: { $0.id == parentID }) else {
+            throw StoreError.invalidInput("找不到暂存节点的来源版本")
+        }
+        let branchID = node.branchID
+        let branchOnlyHasPending = !revisions.contains { $0.branchID == branchID && $0.id != revisionID }
+        // 放弃后回到来源分支当前的末节点，而不是把工作起点停在过去的来源节点上。
+        let returnID = branches.first(where: { $0.id == parent.branchID })?.tipID ?? parentID
+        let returnRevision = revisions.first(where: { $0.id == returnID }) ?? parent
+        try repository.transaction {
+            try repository.deleteRevision(id: revisionID)
+            if branchOnlyHasPending, let branchID {
+                try repository.deleteBranch(id: branchID)
+            } else if let branchID {
+                try repository.setBranchTip(branchID: branchID, tipID: parentID)
+            }
+            try repository.checkoutDraft(promptID: promptID, revisionID: returnRevision.id,
+                                         branchID: returnRevision.branchID, at: Date())
+        }
+        try reload()
         try loadRevisions(for: promptID)
+        return returnRevision.id
+    }
+
+    func renameRevision(promptID: Int, revisionID: Int, name: String) throws {
+        guard let node = revisions.first(where: { $0.id == revisionID && $0.promptID == promptID }) else {
+            throw StoreError.invalidInput("版本不存在")
+        }
+        guard !node.locked else { throw StoreError.invalidInput("已上锁的节点不能重命名") }
+        guard !node.archived else { throw StoreError.invalidInput("灰色节点不能重命名") }
+        guard !node.pending else { throw StoreError.invalidInput("暂存节点不能重命名，提交时再填写版本名") }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty, let existing = try repository.revisionID(promptID: promptID, versionName: clean),
+           existing != revisionID {
+            throw StoreError.invalidInput("版本名已存在")
+        }
+        try repository.renameRevision(revisionID: revisionID, versionName: clean)
+        try loadRevisions(for: promptID)
+    }
+
+    func lock(_ revisionID: Int, promptID: Int) throws {
+        if let reason = VersionRules.lockEligibility(in: graph(promptID: promptID), revisionID: revisionID) {
+            throw StoreError.invalidInput(reason)
+        }
+        try repository.setLocked(revisionID: revisionID, locked: true)
+        try loadRevisions(for: promptID)
+    }
+
+    func unlock(_ revisionID: Int, promptID: Int) throws {
+        guard revisions.contains(where: { $0.id == revisionID && $0.promptID == promptID && $0.locked }) else {
+            throw StoreError.invalidInput("节点未上锁")
+        }
+        try repository.setLocked(revisionID: revisionID, locked: false)
+        try loadRevisions(for: promptID)
+    }
+
+    func mergeEligibility(promptID: Int, sourceID: Int, targetBranchID: Int) -> String? {
+        VersionRules.mergeEligibility(in: graph(promptID: promptID),
+                                      sourceID: sourceID, targetBranchID: targetBranchID)
+    }
+
+    /// 把 sourceID 的内容复制成目标分支末端的新节点，并用 mergedFromID 记录虚线来源。
+    /// 合并后工作起点切到新节点，后续提交自然落在目标分支上。
+    @discardableResult
+    func merge(promptID: Int, sourceID: Int, into targetBranchID: Int) throws -> Int {
+        if let reason = mergeEligibility(promptID: promptID, sourceID: sourceID, targetBranchID: targetBranchID) {
+            throw StoreError.invalidInput(reason)
+        }
+        guard let source = revisions.first(where: { $0.id == sourceID && $0.promptID == promptID }),
+              let target = branches.first(where: { $0.id == targetBranchID && $0.promptID == promptID }),
+              let tipID = target.tipID else {
+            throw StoreError.invalidInput("无法合并所选版本")
+        }
+        let newID = try repository.transaction {
+            let revisionID = try repository.insertRevision(
+                promptID: promptID, number: try repository.nextNumber(promptID: promptID),
+                title: source.title, body: source.body, tags: source.tags, createdAt: Date(),
+                parentID: tipID, branchID: targetBranchID, versionName: "",
+                summary: source.summary, details: source.details, styles: source.placeholderStyles,
+                mergedFromID: source.id)
+            try repository.updateBranchTip(branchID: targetBranchID, tipID: revisionID)
+            try repository.updateHeadAfterCommit(promptID: promptID, revisionID: revisionID,
+                                                 branchID: targetBranchID)
+            try repository.checkoutDraft(promptID: promptID, revisionID: revisionID,
+                                         branchID: targetBranchID, at: Date())
+            return revisionID
+        }
+        try reload()
+        try loadRevisions(for: promptID)
+        return newID
     }
 
     func checkout(promptID: Int, revisionID: Int, branchID: Int? = nil) throws {
         guard let revision = revisions.first(where: { $0.id == revisionID && !$0.archived }) else {
             throw StoreError.invalidInput("版本不可用")
         }
+        guard !revision.locked else { throw StoreError.invalidInput("已上锁的节点不能作为工作起点") }
         try repository.transaction {
             try repository.checkoutDraft(promptID: promptID, revisionID: revisionID,
                                          branchID: branchID ?? revision.branchID, at: Date())
         }
         try reload()
         try loadRevisions(for: promptID)
-    }
-
-    func switchBranch(promptID: Int, branchID: Int) throws {
-        guard let branch = branches.first(where: { $0.id == branchID }), let tip = branch.tipID else {
-            throw StoreError.invalidInput("分支没有可用版本")
-        }
-        try checkout(promptID: promptID, revisionID: tip, branchID: branchID)
     }
 
     // MARK: - 折叠与灰色节点
@@ -312,7 +468,10 @@ final class LibraryStore: ObservableObject {
         guard let node = revisions.first(where: { $0.id == revisionID && $0.promptID == promptID }) else {
             throw StoreError.invalidInput("版本不存在")
         }
-        let ancestor = nearestActiveAncestor(of: node)
+        // 首个版本没有父节点：变灰会把 base / tip 写成 NULL，之后再提交就会多出一个根。
+        guard let ancestor = nearestActiveAncestor(of: node) else {
+            throw StoreError.invalidInput("首个版本不能变为灰色节点")
+        }
         let isTip = branches.first(where: { $0.id == node.branchID })?.tipID == revisionID
         let isBase = prompts.first(where: { $0.id == promptID })?.baseID == revisionID
         let removedGroups = groups(containing: node)
@@ -357,11 +516,10 @@ final class LibraryStore: ObservableObject {
         guard let node = revisions.first(where: { $0.id == revisionID && $0.promptID == promptID && $0.archived }) else {
             throw StoreError.invalidInput("灰色节点不存在")
         }
-        guard !branches.contains(where: { $0.originID == revisionID }) &&
-              !revisions.contains(where: { $0.parentID == revisionID && $0.branchID != node.branchID }) else {
-            throw StoreError.invalidInput("分叉点不能彻底删除")
+        guard !node.locked else { throw StoreError.invalidInput("已上锁的节点不能彻底删除") }
+        guard let ancestor = nearestActiveAncestor(of: node) else {
+            throw StoreError.invalidInput("首个版本不能彻底删除")
         }
-        let ancestor = nearestActiveAncestor(of: node)
         let isTip = branches.first(where: { $0.id == node.branchID })?.tipID == revisionID
         let isBase = prompts.first(where: { $0.id == promptID })?.baseID == revisionID
         let removedGroups = groups(containing: node)
@@ -375,6 +533,7 @@ final class LibraryStore: ObservableObject {
             if isBase {
                 try repository.setBaseRevision(promptID: promptID, revisionID: ancestor)
             }
+            try repository.clearMergeReferences(to: revisionID)
             try repository.deleteRevisionAndReparent(promptID: promptID,
                                                      revisionID: revisionID,
                                                      parentID: node.parentID)
@@ -439,14 +598,34 @@ final class LibraryStore: ObservableObject {
         try repository.saveWorkbenchJSON(String(decoding: data, as: UTF8.self))
     }
 
+    // MARK: - 快捷球
+
+    func loadQuickBall() throws -> QuickBallSettings {
+        guard let json = try repository.quickBallJSON() else { return QuickBallSettings() }
+        return try JSONDecoder().decode(QuickBallSettings.self, from: Data(json.utf8))
+    }
+
+    func saveQuickBall(_ value: QuickBallSettings) throws {
+        let data = try JSONEncoder().encode(value)
+        try repository.saveQuickBallJSON(String(decoding: data, as: UTF8.self))
+    }
+
     @discardableResult
     func saveWorkbenchAsPrompt(_ value: WorkbenchState, title: String, tags: String, folderID: Int?) throws -> Int {
+        let combined = value.combined()
+        return try savePromptDraft(title: title, body: combined.body, tags: tags,
+                                   folderID: folderID, styles: combined.styles)
+    }
+
+    /// 用一段现成正文（导出预览的成品）新建草稿提示词。
+    @discardableResult
+    func savePromptDraft(title: String, body: String, tags: String, folderID: Int?,
+                         styles: [PlaceholderStyle]) throws -> Int {
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { throw StoreError.invalidInput("请填写标题") }
-        let combined = value.combined()
-        guard !combined.body.isEmpty else { throw StoreError.invalidInput("工作台没有可保存的内容") }
-        let id = try repository.createDraftPrompt(title: clean, body: combined.body, tags: tags,
-                                                  folderID: folderID, styles: combined.styles, savedAt: Date())
+        guard !body.isEmpty else { throw StoreError.invalidInput("没有可保存的内容") }
+        let id = try repository.createDraftPrompt(title: clean, body: body, tags: tags,
+                                                  folderID: folderID, styles: styles, savedAt: Date())
         try reload()
         return id
     }

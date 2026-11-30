@@ -55,6 +55,52 @@ final class Database {
         }
     }
 
+    /// 用 SQLite 在线备份接口生成一致性快照。数据库仍可继续读写，
+    /// 不需要先关闭连接，也不会漏掉 WAL 里尚未合并的数据。
+    ///
+    /// 先写同目录的临时文件，成功后再原子替换目标：目标位置可能已经有一个
+    /// 完整的库（把存储位置换到已有文件夹时），备份失败不能把它删掉。
+    func backup(to destination: URL) throws {
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        let temporary = destination.deletingLastPathComponent()
+            .appendingPathComponent(".backup-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+
+        var destinationHandle: OpaquePointer?
+        guard sqlite3_open_v2(temporary.path, &destinationHandle,
+                              SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
+                              nil) == SQLITE_OK, let destinationHandle else {
+            throw StoreError.sqlite("无法创建数据库副本：\(destination.path)")
+        }
+        var failure: String?
+        if let backup = sqlite3_backup_init(destinationHandle, "main", handle, "main") {
+            let step = sqlite3_backup_step(backup, -1)
+            let finish = sqlite3_backup_finish(backup)
+            if step != SQLITE_DONE || finish != SQLITE_OK {
+                failure = String(cString: sqlite3_errmsg(destinationHandle))
+            }
+        } else {
+            failure = String(cString: sqlite3_errmsg(destinationHandle))
+        }
+        sqlite3_close(destinationHandle)
+        if let failure { throw StoreError.sqlite("数据库备份失败：\(failure)") }
+
+        if FileManager.default.fileExists(atPath: destination.path) {
+            _ = try FileManager.default.replaceItemAt(destination,
+                                                      withItemAt: temporary,
+                                                      backupItemName: nil,
+                                                      options: [])
+        } else {
+            try FileManager.default.moveItem(at: temporary, to: destination)
+        }
+        // 目标位置若留着上一份库的 WAL / SHM，SQLite 会用旧日志套在新文件上，
+        // 读出旧内容甚至损坏。覆盖成功后必须清掉这两个旁文件。
+        for suffix in ["-wal", "-shm"] {
+            try? FileManager.default.removeItem(atPath: destination.path + suffix)
+        }
+    }
+
     func transaction<T>(_ body: () throws -> T) throws -> T {
         try execute("BEGIN IMMEDIATE")
         do {

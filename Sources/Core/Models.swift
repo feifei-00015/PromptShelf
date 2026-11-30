@@ -64,6 +64,12 @@ struct Revision: Identifiable, Hashable {
     let details: String
     let archived: Bool
     let placeholderStyles: [PlaceholderStyle]
+    /// 上锁的版本是只读的：不能改名、分支、合并、归档或作为工作起点。
+    let locked: Bool
+    /// 非空表示这个节点是合并结果，值是被并入的支线节点 ID；虚线从这里指向本节点。
+    let mergedFromID: Int?
+    /// 新建分支后立即生成的未提交节点。虚节点不进入正式历史，提交后才变实。
+    let pending: Bool
 }
 
 struct PromptBranch: Identifiable, Hashable {

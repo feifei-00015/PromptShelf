@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlaceholderSettingsView: View {
     @ObservedObject var model: LibraryViewModel
+    @Environment(\.dismiss) private var dismiss
 
     private let columns = Array(repeating: GridItem(.fixed(22), spacing: 5), count: 10)
 
@@ -59,7 +60,7 @@ struct PlaceholderSettingsView: View {
 
             HStack {
                 Spacer()
-                Button("关闭") { model.showPlaceholderPopover = false }
+                Button("关闭") { dismiss() }
             }
         }
         .padding(16)

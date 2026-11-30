@@ -47,6 +47,14 @@ struct ExplorerPane: View {
                     model.tagsVisible.toggle()
                 }
                 Spacer()
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                        .frame(width: 26, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ExplorerIconButtonStyle())
+                .help("设置")
+                .accessibilityLabel("设置")
             }
         }
         .padding(.horizontal, 8)
@@ -61,7 +69,7 @@ struct ExplorerPane: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(ExplorerIconButtonStyle(active: active))
-        .help(help)
+        .help(LocalizedStringKey(help))
     }
 
     private var searchField: some View {

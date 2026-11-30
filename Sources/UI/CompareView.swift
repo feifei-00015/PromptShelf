@@ -4,13 +4,15 @@ import SwiftUI
 struct CompareView: View {
     let old: Revision
     let new: Revision
+    let title: String
     let onClose: () -> Void
 
     private let result: CompareResult
 
-    init(old: Revision, new: Revision, onClose: @escaping () -> Void) {
+    init(old: Revision, new: Revision, title: String = "", onClose: @escaping () -> Void) {
         self.old = old
         self.new = new
+        self.title = title
         self.onClose = onClose
         self.result = TextDiff.compare(old: old.body, new: new.body)
     }
@@ -51,11 +53,17 @@ struct CompareView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
+                if !title.isEmpty {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
                 Text("对照").font(.headline)
                 Text("#\(old.number) → #\(new.number)")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Text("\(result.rows.count) 个对照行 · A \(result.oldLineCount)/\(result.oldLineCount) · B \(result.newLineCount)/\(result.newLineCount)")
+                Text("\(result.rows.count) 个对照行 · A 共 \(result.oldLineCount) 行 · B 共 \(result.newLineCount) 行")
                     .font(.caption2)
                     .foregroundStyle(result.complete ? Color.green : Color.red)
                 Spacer()
@@ -139,7 +147,7 @@ private struct CompareRowView: View {
                 .foregroundStyle(statusColor)
                 .frame(width: 24, height: 24)
                 .background(statusColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
-            Text(row.status.label)
+            Text(LocalizedStringKey(row.status.label))
                 .font(.system(size: 9))
                 .foregroundStyle(.secondary)
             Text(ids(row.old))

@@ -1,2 +1,13 @@
 build/
 .DS_Store
+local-notes/
+*.app/
+*.dmg
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+.env
+.env.*

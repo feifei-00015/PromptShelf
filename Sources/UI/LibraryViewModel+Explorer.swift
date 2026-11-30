@@ -4,25 +4,24 @@ extension LibraryViewModel {
     // MARK: - 垃圾桶与文件夹
 
     func trashPrompt(_ id: Int) {
-        if promptID == id { saveMetadataNow() }
-        if promptID == id && hasChanges && !saveDraft() { return }
+        if let session = sessions.first(where: { $0.promptID == id }) {
+            session.saveMetadataNow()
+            if session.hasChanges && !session.saveDraft() { return }
+        }
         perform {
             try store.trashPrompt(id)
-            if promptID == id { promptID = nil }
+            closeSessions(forPromptID: id)
         }
     }
 
     func restorePrompt(_ id: Int) {
-        perform {
-            try store.restorePrompt(id)
-            if promptID == id { promptID = nil }
-        }
+        perform { try store.restorePrompt(id) }
     }
 
     func purgePrompt(_ id: Int) {
         perform {
             try store.deletePrompt(id)
-            if promptID == id { promptID = nil }
+            closeSessions(forPromptID: id)
             confirmPurgePromptID = nil
         }
     }
@@ -41,13 +40,13 @@ extension LibraryViewModel {
     @discardableResult
     func dropExplorerPayload(_ payloads: [String], into folderID: Int?) -> Bool {
         guard let payload = payloads.first else { return false }
-        if payload.hasPrefix("prompt:"), let id = Int(payload.dropFirst(7)) {
+        if let id = DragPayload.promptID(from: payload) {
             guard store.prompts.contains(where: { $0.id == id }) else { return false }
             guard store.prompts.first(where: { $0.id == id })?.folderID != folderID else { return false }
             movePrompt(id, to: folderID)
             return true
         }
-        if payload.hasPrefix("folder:"), let id = Int(payload.dropFirst(7)) {
+        if let id = DragPayload.folderID(from: payload) {
             guard id != folderID, store.folders.contains(where: { $0.id == id }) else { return false }
             if let folderID, isFolder(folderID, inside: id) {
                 errorMessage = "不能把文件夹移动到自己的子文件夹"
@@ -71,12 +70,13 @@ extension LibraryViewModel {
     func deleteSelectedFolder() {
         guard let folderID else { return }
         saveMetadataNow()
-        let selectedWasInside = selectedPrompt?.folderID.map { isFolder($0, inside: folderID) } ?? false
         do {
             try store.trashFolder(folderID)
             expandedFolders.remove(folderID)
             self.folderID = nil
-            if selectedWasInside { promptID = nil }
+            let trashed = Set(store.prompts.filter { $0.deletedAt != nil }.map(\.id))
+            let trashedPromptIDs = Set(sessions.map(\.promptID).filter { trashed.contains($0) })
+            for id in trashedPromptIDs { closeSessions(forPromptID: id) }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -114,14 +114,13 @@ extension LibraryViewModel {
 
     func purgeTrashedFolder(_ folder: Folder) {
         perform { try store.purgeFolder(folder.id) }
-        if let id = promptID, !store.prompts.contains(where: { $0.id == id }) { promptID = nil }
+        reconcileSessions()
         confirmPurgeFolderID = nil
     }
 
     func purgeAllTrash() {
-        let selectedWasTrashed = selectedPrompt?.deletedAt != nil
         perform { try store.purgeAllTrash() }
-        if selectedWasTrashed { promptID = nil }
+        reconcileSessions()
         trashExpanded = false
         confirmPurgeAllTrash = false
     }
@@ -140,13 +139,13 @@ extension LibraryViewModel {
 
     func beginNewFolder() {
         folderName = ""
-        sheet = .newFolder
+        folderSheet = .newFolder
     }
 
     func beginRenameFolder(_ id: Int) {
         folderID = id
         folderName = store.folders.first { $0.id == id }?.name ?? ""
-        sheet = .renameFolder
+        folderSheet = .renameFolder
     }
 
     func requestDeleteFolder(_ id: Int) {

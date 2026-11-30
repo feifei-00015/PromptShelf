@@ -33,13 +33,9 @@ final class TokenTextView: NSTextView {
     }
 
     func resolvedColor(for token: PlaceholderToken) -> String {
-        if let index = token.colorIndex, index >= 1, index <= palette.count {
-            return palette[index - 1]
-        }
-        if let stored = textStorage?.attribute(.placeholderColor, at: token.range.location, effectiveRange: nil) as? String {
-            return stored
-        }
-        return palette.first ?? PlaceholderPalette.defaults[0]
+        let stored = textStorage?.attribute(.placeholderColor, at: token.range.location,
+                                            effectiveRange: nil) as? String
+        return PlaceholderColor.resolve(index: token.colorIndex, stored: stored, palette: palette)
     }
 
     /// 应用颜色；隐藏没有聚焦的占位符里的 `（cN）`，让用户只看到 `【名称】`。
@@ -97,6 +93,13 @@ final class TokenTextView: NSTextView {
         }
     }
 
+    /// 从编辑器里用 ⌘C 复制时也去掉占位符标记，只保留内容。
+    override func copy(_ sender: Any?) {
+        let range = selectedRange()
+        let selected = range.length > 0 ? (string as NSString).substring(with: range) : string
+        Clipboard.copy(selected)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         if let layoutManager, let textContainer, let storage = textStorage {
             for token in PlaceholderSyntax.tokens(in: string) {
@@ -104,7 +107,7 @@ final class TokenTextView: NSTextView {
                 let textRect = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
                 let hex = (storage.attribute(.placeholderColor, at: token.range.location, effectiveRange: nil) as? String)
                     ?? palette.first ?? PlaceholderPalette.defaults[0]
-                let color = Self.color(hex)
+                let color = NSColor(hex: hex, fallback: 0xE85D5D)
 
                 if token.isBlock {
                     let startsLine = token.range.location == 0
@@ -144,18 +147,14 @@ final class TokenTextView: NSTextView {
         super.draw(dirtyRect)
     }
 
-    private static func color(_ hex: String) -> NSColor {
-        let value = Int(hex.dropFirst(), radix: 16) ?? 0xE85D5D
-        return NSColor(red: CGFloat((value >> 16) & 255) / 255,
-                       green: CGFloat((value >> 8) & 255) / 255,
-                       blue: CGFloat(value & 255) / 255, alpha: 1)
-    }
 }
 
 struct PlaceholderEditor: NSViewRepresentable {
+    @Environment(\.appAccent) private var accent
     let identity: EditorIdentity
     var editable = true
     var palette: [String] = []
+    var onFocus: (() -> Void)? = nil
     @Binding var text: String
     @Binding var styles: [PlaceholderStyle]
 
@@ -166,6 +165,10 @@ struct PlaceholderEditor: NSViewRepresentable {
         var lastPalette: [String]?
 
         init(_ parent: PlaceholderEditor) { self.parent = parent }
+
+        func textDidBeginEditing(_ notification: Notification) {
+            parent.onFocus?()
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? TokenTextView else { return }
@@ -204,6 +207,7 @@ struct PlaceholderEditor: NSViewRepresentable {
         view.autoresizingMask = [.width]
         view.textContainer?.widthTracksTextView = true
         view.palette = palette
+        applyAccent(to: view)
         scroll.documentView = view
         return scroll
     }
@@ -213,12 +217,14 @@ struct PlaceholderEditor: NSViewRepresentable {
         context.coordinator.parent = self
         view.isEditable = editable
         view.palette = palette
+        applyAccent(to: view)
 
         var needsAppearance = false
         var forceAppearance = false
         if context.coordinator.loadedIdentity != identity ||
             (context.coordinator.lastBoundText != text && view.string != text) {
-            view.string = text
+            view.undoManager?.removeAllActions()
+view.string = text
             view.seedStyles(styles)
             context.coordinator.loadedIdentity = identity
             needsAppearance = true
@@ -230,5 +236,14 @@ struct PlaceholderEditor: NSViewRepresentable {
         }
         context.coordinator.lastBoundText = text
         if needsAppearance { view.applyAppearance(force: forceAppearance) }
+    }
+
+    /// 正文里的光标和选区也跟随全局高亮色。
+    private func applyAccent(to view: NSTextView) {
+        let tint = NSColor(accent)
+        view.insertionPointColor = tint
+        view.selectedTextAttributes = [
+            .backgroundColor: tint.withAlphaComponent(0.24)
+        ]
     }
 }

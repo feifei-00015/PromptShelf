@@ -3,6 +3,10 @@ import Combine
 import Foundation
 
 UserDefaults.standard.removeObject(forKey: "PromptShelf.placeholderPalette")
+UserDefaults.standard.removeObject(forKey: "PromptShelf.functionPanelCollapsed")
+UserDefaults.standard.removeObject(forKey: "PromptShelf.functionPreferredWindows")
+UserDefaults.standard.removeObject(forKey: "PromptShelf.historyWidth")
+UserDefaults.standard.removeObject(forKey: "PromptShelf.workbenchPanelWidth")
 
 func check(_ value: @autoclosure () -> Bool, _ message: String) {
     if !value() { fatalError("FAIL: " + message) }
@@ -26,11 +30,117 @@ try store.saveDraft(promptID: otherID, title: "代码审查", body: "审查这�
 _ = try store.commit(promptID: otherID, versionName: "", note: "初始")
 
 let model = LibraryViewModel(store: store)
+check(model.functionPage == nil, "启动时右侧显示工作区选择")
+check(!model.functionPanelCollapsed, "右侧功能区默认展开")
+check(model.historyWidth == FunctionPanelMetrics.defaultPanelWidth
+        && model.workbenchPanelWidth == FunctionPanelMetrics.defaultPanelWidth,
+      "版本树与工作台默认宽度一致")
+check(FunctionPanelMetrics.defaultPanelWidth == FunctionPanelMetrics.minWorkbenchWidth,
+      "功能区默认宽度等于工作台允许的最小宽度")
+check(FunctionPanelMetrics.defaultPanelWidth >= FunctionPanelMetrics.minHistoryWidth,
+      "默认宽度不小于版本树的最小宽度")
+
+model.selectFunctionPage(.workbench)
+check(model.functionPage == .workbench && model.workbenchMode, "选择工作台后右侧切到工作台")
+check(model.functionPanelWidth == model.workbenchPanelWidth, "工作台使用自己的面板宽度")
+model.collapseFunctionPanel()
+check(model.functionPanelCollapsed, "可以折叠右侧功能区")
+check(model.workbenchMode, "折叠不会关闭当前工作台页面")
+model.selectFunctionPage(.versionTree)
+check(!model.functionPanelCollapsed, "从折叠栏选择页面会展开功能区")
+check(model.functionPage == .versionTree && !model.workbenchMode, "切回版本树时关闭工作台模式")
+model.selectFunctionPage(nil)
+check(model.functionPage == nil && !model.workbenchMode, "可以回到工作区选择")
+
+// 快捷球设置页
+check(FunctionPanelPage.allCases.contains(.quickBall), "功能区提供快捷球页面")
+model.selectFunctionPage(.quickBall)
+check(model.functionPage == .quickBall && !model.workbenchMode, "快捷球设置页嵌在右侧功能区")
+check(model.functionPanelWidth == model.historyWidth, "快捷球页面与版本树共用面板宽度")
+check(model.quickBall.enabled && model.quickBall.assignedCount == 0, "快捷球默认启用且栏位为空")
+model.setQuickBallSlot(0, promptID: id)
+check(model.quickBall.promptID(at: 0) == id, "栏位可以指定提示词")
+check(model.quickBallPrompt(at: 0)?.id == id, "按栏位取回提示词")
+let quickBallBody = model.store.prompts.first(where: { $0.id == id })?.body ?? ""
+check(model.copyQuickBallSlot(0), "点击栏位会复制提示词")
+check(NSPasteboard.general.string(forType: .string) == PlaceholderSyntax.plainText(quickBallBody),
+      "复制的是去掉占位符标记的正文")
+model.clearQuickBallSlot(0)
+check(model.quickBall.promptID(at: 0) == nil, "可以清空栏位")
+model.setQuickBallHotkey(QuickBallHotkey(keyCode: 0, key: "A", modifiers: [.option, .command]))
+check(model.quickBall.hotkey.displayString == "⌥⌘A", "可以改快捷键并显示组合")
+model.resetQuickBallHotkey()
+check(model.quickBall.hotkey == .default, "可以恢复默认快捷键")
+model.setQuickBallEnabled(false)
+check(!model.quickBall.enabled, "可以关闭快捷球")
+model.setQuickBallEnabled(true)
+check(model.quickBall.enabled, "可以重新启用快捷球")
+
+// 扇形环布局：第一张在正上方，顺时针展开
+check(QuickBallRingLayout.angle(index: 0, count: 10) == 0, "第一张卡在正上方")
+check(QuickBallRingLayout.angle(index: 1, count: 10) == 36, "十张卡时每张相隔 36 度")
+check(QuickBallRingLayout.angle(index: 9, count: 10) == 324
+        && QuickBallRingLayout.anglePerCard(count: 10) * 10 == 360,
+      "十张卡正好围成闭合圆环")
+check(QuickBallRingLayout.angle(index: 5, count: 6) == 300
+        && QuickBallRingLayout.anglePerCard(count: 6) * 6 == 360,
+      "六张卡也围成整圈")
+let ringSide = QuickBallRingLayout.windowSize(count: 10)
+let ringSize = CGSize(width: ringSide, height: ringSide)
+let firstCard = QuickBallRingLayout.cardCenter(index: 0, count: 10, in: ringSize)
+check(abs(firstCard.x - ringSize.width / 2) < 0.5 && firstCard.y < ringSize.height / 2,
+      "第一张卡在圆心正上方")
+let fourthCard = QuickBallRingLayout.cardCenter(index: 4, count: 10, in: ringSize)
+check(fourthCard.x > ringSize.width / 2, "后面的卡片顺时针排到右侧")
+check(QuickBallRingLayout.hitTest(point: firstCard, count: 10, in: ringSize, selected: nil) == 0,
+      "点中卡片中心能命中")
+check(QuickBallRingLayout.hitTest(point: CGPoint(x: 4, y: 4), count: 10, in: ringSize, selected: nil) == nil,
+      "空白处不命中任何卡片")
+
+var ringSettings = QuickBallSettings()
+ringSettings.setPromptID(id, at: 3)
+ringSettings.setPromptID(99999, at: 4)
+let ringItems = QuickBallRingLayout.items(settings: ringSettings, prompts: model.store.prompts)
+check(ringItems.count == 1 && ringItems[0].slot == 3 && ringItems[0].displayNumber == 4,
+      "环上只显示已设置且仍然存在的提示词")
+check(ringItems[0].title == "论文润色", "环上卡片带标题")
+check(DragPayload.promptID(from: "prompt:12") == 12, "能从拖拽载荷里取出提示词 ID")
+check(DragPayload.promptID(from: "folder:3") == nil, "文件夹拖拽不当作提示词")
+check(DragPayload.folderID(from: "folder:3") == 3, "能从拖拽载荷里取出文件夹 ID")
+check(DragPayload.promptID(from: "prompt:") == nil, "空 ID 不当作提示词")
+model.selectFunctionPage(nil)
+check(model.functionPage == nil, "快捷球页面可以关闭")
+
+// 同一个按钮负责开关：未窗口化时点击嵌入，再点一次关闭
+model.toggleFunctionPage(.versionTree)
+check(model.functionPage == .versionTree && model.isFunctionPageActive(.versionTree),
+      "第一次点击页面按钮嵌入功能区")
+model.toggleFunctionPage(.versionTree)
+check(model.functionPage == nil && !model.isFunctionPageActive(.versionTree),
+      "再次点击同一个按钮关闭页面")
+model.toggleFunctionPage(.versionTree)
+check(model.functionPage == .versionTree, "关闭后再次点击仍嵌入功能区")
+
+// 记住窗口位置；显式嵌回右侧时会清除窗口偏好
+let windowFrame = CGRect(x: 120, y: 160, width: 430, height: 620)
+model.saveWindowFrame(windowFrame, for: .versionTree)
+check(model.savedWindowFrame(for: .versionTree) == windowFrame, "记住独立窗口位置")
+model.preferredWindowPages.insert(.versionTree)
+check(model.isFunctionPageWindowed(.versionTree), "记住窗口打开偏好")
+model.selectFunctionPage(.versionTree)
+check(!model.preferredWindowPages.contains(.versionTree), "嵌回功能区会清除窗口偏好")
+model.selectFunctionPage(nil)
+
+model.preferredWindowPages.insert(.workbench)
+model.forgetWindowPreference(.workbench)
+check(!model.isFunctionPageWindowed(.workbench), "关闭独立窗口后恢复第一次打开方式")
+
 var events = 0
 let cancel = model.objectWillChange.sink { _ in events += 1 }
 
 model.promptID = id
 check(model.title == "论文润色", "选择提示词后载入草稿")
+check(model.functionPage == .versionTree, "打开提示词自动嵌入版本树页面")
 check(store.revisions.count == 5, "载入五个版本")
 check(!model.hasChanges, "刚载入时无改动")
 
@@ -69,10 +179,33 @@ model.restorePrompt(otherID)
 check(model.visiblePrompts.contains(where: { $0.id == otherID }), "恢复提示词")
 
 events = 0
-var board = model.workbench
-board.add()
-model.changeWorkbench(board)
-check(model.workbenchUndo.count == 1, "工作台结构撤销入栈")
+model.clearWorkbench()
+let cardA = model.addWorkbenchCard()
+check(model.selectedWorkbenchIDs == [cardA], "新增卡片后选中")
+check(!model.editingWorkbenchIDs.contains(cardA), "新增空卡片默认只读")
+model.endWorkbenchEditing(cardA)
+let cardB = model.addWorkbenchCard()
+model.endWorkbenchEditing(cardB)
+model.selectWorkbenchCard(cardA, extending: false)
+model.selectWorkbenchCard(cardB, extending: true)
+check(model.selectedWorkbenchIDs == [cardA, cardB], "Command 多选卡片")
+let undoBefore = model.workbenchUndo.count
+model.groupSelectedWorkbenchCards()
+check(model.workbenchUndo.count == undoBefore + 1, "工作台结构撤销入栈")
+check(model.workbench.cards.allSatisfy { $0.groupID != nil }, "多选后可以编组")
+let groupID = model.workbench.cards[0].groupID!
+model.ungroupWorkbench(groupID)
+check(model.workbench.cards.allSatisfy { $0.groupID == nil }, "可以解散编组")
+model.toggleWorkbenchCollapse(cardA)
+check(model.workbench.cards.first(where: { $0.id == cardA })?.collapsed == true, "卡片可以收起")
+model.collapseAllWorkbenchCards(false)
+check(model.workbench.cards.allSatisfy { !$0.collapsed }, "可以全部展开")
+let cardC = model.addWorkbenchCard()
+model.endWorkbenchEditing(cardC)
+model.moveWorkbenchCard(cardC, relativeTo: cardA, after: false)
+check(model.workbench.cards.first?.id == cardC, "卡片可以换序到最前")
+model.deleteWorkbenchCard(cardC)
+check(!model.workbench.cards.contains { $0.id == cardC }, "卡片可以删除")
 model.saveWorkbenchNow()
 check((try? store.loadWorkbench()) == model.workbench, "工作台立即保存")
 check(events > 0, "工作台变化通知界面")
@@ -176,6 +309,243 @@ model.saveMetadataNow()
 check(store.prompts.first(where: { $0.id == id })?.summary == "这是一段简介", "简介已保存")
 check(store.prompts.first(where: { $0.id == id })?.author == "测试作者", "作者已保存")
 
+// MARK: - 回到主线、合并与上锁
+
+let navPrompt = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: navPrompt)
+try store.saveDraft(promptID: navPrompt, title: "导航", body: "主线一", tags: "")
+let navRoot = try store.commit(promptID: navPrompt, versionName: "", note: "根")
+try store.saveDraft(promptID: navPrompt, title: "导航", body: "主线二", tags: "")
+let navTip = try store.commit(promptID: navPrompt, versionName: "", note: "末端")
+let navMainID = store.branches.first(where: { $0.originID == nil })!.id
+_ = try store.newBranch(promptID: navPrompt, from: navRoot, name: "导航支线")
+try store.saveDraft(promptID: navPrompt, title: "导航", body: "支线内容", tags: "")
+let navSideTip = try store.commit(promptID: navPrompt, versionName: "", note: "支线末端")
+model.promptID = navPrompt
+check(model.revisionID == nil, "选择提示词后默认显示草稿")
+model.selectMainLineTip()
+check(model.revisionID == navTip, "回到主线选中主线最后一个节点")
+check(store.prompts.first(where: { $0.id == navPrompt })?.baseID == navTip,
+      "回到主线同时把工作起点切回主线末节点")
+check(store.prompts.first(where: { $0.id == navPrompt })?.branchID == navMainID,
+      "回到主线后当前分支也是主线")
+check(model.draftBody == "主线二", "回到主线后草稿是主线末节点内容")
+check(model.selectedRevision?.id == navTip, "主线末节点成为当前预览")
+
+let sideNode = store.revisions.first(where: { $0.id == navSideTip })!
+model.chooseRevision(sideNode)
+check(model.revisionID == navSideTip, "点击正常节点会选中并预览")
+check(store.prompts.first(where: { $0.id == navPrompt })?.baseID == navSideTip,
+      "点击正常节点等于回到此版本")
+check(model.draftBody == "支线内容", "点击节点后草稿切到该版本内容")
+model.showMerge(from: sideNode)
+check(model.sheet == .mergeRevision, "合并打开目标分支弹窗")
+check(model.mergeTargetBranchID == navMainID, "默认合并到主线")
+check(model.mergeTargetBranches.allSatisfy { $0.id != sideNode.branchID }, "不能合并到来源分支")
+model.mergeIntoSelectedBranch()
+let mergedNode = model.selectedRevision
+check(mergedNode?.mergedFromID == navSideTip, "合并后选中新节点并记录来源")
+check(mergedNode?.branchID == navMainID, "合并节点落在主线")
+check(store.branches.first(where: { $0.id == navMainID })?.tipID == mergedNode?.id, "主线末端推进")
+check(model.mergeHighlightID == mergedNode?.id, "合并节点获得动画高亮")
+check(model.draftBody == "支线内容" && !model.hasChanges, "合并后草稿切到新节点内容")
+check(store.prompts.first(where: { $0.id == navPrompt })?.baseID == mergedNode?.id,
+      "合并后工作起点切到新节点")
+check(model.canMerge(mergedNode!) == true, "合并节点仍可继续并入其他分支")
+
+model.showRenameRevision(mergedNode!)
+check(model.sheet == .renameRevision && model.revisionName.isEmpty, "打开节点版本重命名")
+model.revisionName = "并入主线"
+model.confirmSheet()
+check(store.revisions.first(where: { $0.id == mergedNode?.id })?.versionName == "并入主线", "节点版本名已保存")
+
+model.lock(mergedNode!)
+check(model.selectedRevision?.locked == true, "节点上锁")
+check(model.canMerge(mergedNode!) == false, "锁定节点不能合并")
+model.unlock(mergedNode!)
+check(model.selectedRevision?.locked == false, "节点解锁")
+
+// 锁定工作起点后只读：可以保存草稿，但提交被存储层拒绝。
+model.revisionID = nil
+model.lock(mergedNode!)
+check(model.baseRevisionLocked == true, "工作起点上锁后标记只读")
+model.draftBody = "锁后草稿"
+check(model.saveDraft(), "上锁后仍可保存草稿")
+check(model.commitVersion() == false, "上锁的工作起点不能提交")
+check(model.errorMessage != nil, "提交被拒绝时给出原因")
+model.errorMessage = nil
+model.unlock(mergedNode!)
+check(model.baseRevisionLocked == false, "解锁后工作起点恢复可写")
+
+// MARK: - 末节点直接编辑、过去节点只读、虚节点生成与变实
+
+let tipPrompt = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: tipPrompt)
+try store.saveDraft(promptID: tipPrompt, title: "末节点", body: "第一版", tags: "编辑")
+let tipRoot = try store.commit(promptID: tipPrompt, versionName: "v1", note: "根")
+try store.saveDraft(promptID: tipPrompt, title: "末节点", body: "第二版", tags: "编辑")
+let tipTip = try store.commit(promptID: tipPrompt, versionName: "v2", note: "末")
+let tipMainID = store.branches.first(where: { $0.originID == nil })!.id
+
+model.promptID = tipPrompt
+check(model.isEditingDraft, "选择提示词后草稿可编辑")
+let tipRootRevision = store.revisions.first(where: { $0.id == tipRoot })!
+model.chooseRevision(tipRootRevision)
+check(model.selectedRevision?.id == tipRoot, "点击过去节点只做预览")
+check(!model.isEditingDraft, "过去节点不是编辑态")
+check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == tipTip,
+      "预览过去节点不切换工作起点")
+
+let tipRevision = store.revisions.first(where: { $0.id == tipTip })!
+model.chooseRevision(tipRevision)
+check(model.isEditingDraft && model.selectedRevision?.id == tipTip, "分支末节点可以直接编辑")
+check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == tipTip, "末节点成为工作起点")
+
+model.chooseRevision(tipRootRevision)
+model.showNewBranch(from: tipRoot)
+model.branchName = "暂存分支"
+model.confirmSheet()
+let madePending = model.selectedRevision
+check(madePending?.pending == true, "新建分支后立即显示并选中虚节点")
+check(model.isEditingDraft, "虚节点处于编辑态")
+check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == madePending?.id,
+      "新建分支后工作起点在虚节点上")
+check(store.branches.first(where: { $0.id == madePending?.branchID })?.tipID == madePending?.id,
+      "虚节点是分支末端")
+
+model.draftBody = "虚节点暂存内容"
+check(model.saveDraft(), "虚节点可以暂存")
+check(model.revisionID == madePending?.id, "暂存后仍选中虚节点")
+check(store.revisions.first(where: { $0.id == madePending?.id })?.body == "虚节点暂存内容" &&
+      store.revisions.first(where: { $0.id == madePending?.id })?.pending == true,
+      "暂存写入虚节点且保持虚化")
+
+model.commitSummary = "虚转实"
+check(model.commitVersion(), "虚节点可以正式提交")
+check(model.selectedRevision?.id == madePending?.id, "提交后选中变实的节点")
+check(model.selectedRevision?.pending == false, "提交后节点变实")
+check(model.isEditingDraft, "变实后的末节点仍可继续编辑")
+check(store.branches.first(where: { $0.id == madePending?.branchID })?.tipID == madePending?.id,
+      "变实后分支末端不变")
+
+model.selectMainLineTip()
+check(model.selectedRevision?.id == tipTip, "回到主线选中主线末节点")
+check(model.isEditingDraft, "回到主线后可以直接编辑")
+check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == tipTip,
+      "回到主线也切回主线工作起点")
+
+model.chooseRevision(tipRootRevision)
+model.showNewBranch(from: tipRoot)
+model.branchName = "放弃分支"
+model.confirmSheet()
+let discardGhost = model.selectedRevision!
+check(discardGhost.pending, "再次新建分支生成虚节点")
+model.requestDiscardPending(discardGhost)
+model.discardPending(discardGhost.id)
+check(!store.revisions.contains { $0.id == discardGhost.id }, "放弃暂存删除虚节点")
+check(model.selectedRevision?.id == tipTip, "放弃暂存回到来源分支当前末节点")
+check(model.isEditingDraft, "放弃暂存后回到可编辑的末节点")
+check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == tipTip,
+      "放弃暂存后工作起点回到来源分支末节点")
+
+// MARK: - 多窗格编辑
+
+for session in model.sessions { model.closeSession(session) }
+check(model.sessions.isEmpty, "多窗格测试前清空已有窗格")
+let paneA = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: paneA)
+try store.saveDraft(promptID: paneA, title: "窗格 A", body: "A 正文", tags: "A")
+let paneB = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: paneB)
+try store.saveDraft(promptID: paneB, title: "窗格 B", body: "B 正文", tags: "B")
+
+model.promptID = paneA
+check(model.activeSession?.promptID == paneA, "打开第一个提示词窗格")
+model.promptID = paneB
+check(model.sessions.count == 2, "并排打开两个提示词窗格")
+check(model.activeSession?.promptID == paneB, "新打开的窗格成为活跃窗格")
+check(model.title == "窗格 B" && model.draftBody == "B 正文", "活跃窗格显示自己的内容")
+
+model.promptID = paneA
+check(model.sessions.count == 2, "重新打开已存在的提示词不会重复建窗格")
+check(model.activeSession?.promptID == paneA, "切回第一个窗格")
+model.title = "窗格 A 修改"
+model.draftBody = "A 修改后正文"
+check(model.saveDraft(), "只保存活跃窗格")
+check(store.prompts.first(where: { $0.id == paneA })?.title == "窗格 A 修改", "窗格 A 草稿已保存")
+check(store.prompts.first(where: { $0.id == paneB })?.title == "窗格 B", "窗格 B 不受影响")
+
+model.promptID = paneB
+check(model.title == "窗格 B" && model.draftBody == "B 正文", "切换窗格后内容仍独立")
+check(model.activeSession?.isEditingDraft == true, "窗格 B 仍是可编辑草稿")
+model.title = "窗格 B 修改"
+model.promptID = paneA
+check(model.title == "窗格 A 修改", "切回窗格 A 保留自己的修改")
+check(store.prompts.first(where: { $0.id == paneB })?.title == "窗格 B 修改", "切换时自动暂存离开的窗格")
+
+let firstPaneSession = model.sessions.first(where: { $0.promptID == paneA })!
+let secondPaneSession = model.sessions.first(where: { $0.promptID == paneB })!
+model.closeSession(firstPaneSession)
+check(model.sessions.count == 1, "关闭一个窗格")
+check(model.sessions.first?.promptID == paneB, "关闭后保留另一个窗格")
+check(secondPaneSession.promptID == paneB, "剩余窗格按钮状态独立存在")
+model.flush()
+check(store.prompts.first(where: { $0.id == paneB })?.title == "窗格 B 修改", "关闭页面时保存所有窗格草稿")
+
+// 正常点击单开；拖动才多开
+for session in model.sessions { model.closeSession(session) }
+model.promptID = paneA
+model.choosePrompt(paneB)
+check(model.sessions.count == 1, "正常点击不会新增窗格")
+check(model.activeSession?.promptID == paneB, "正常点击替换当前窗格内容")
+model.choosePrompt(paneA)
+check(model.sessions.count == 1 && model.activeSession?.promptID == paneA,
+      "再次点击继续在当前窗格替换")
+
+model.splitPrompt(paneB, at: 1)
+check(model.sessions.count == 2, "拖到分隔条会拆出新窗格")
+check(model.sessions.map(\.promptID) == [paneA, paneB], "新窗格落在拖动位置")
+check(model.activeSession?.promptID == paneB, "新拆出的窗格成为活跃窗格")
+let paneASession = model.sessions.first(where: { $0.promptID == paneA })!
+let paneBSession = model.sessions.first(where: { $0.promptID == paneB })!
+model.moveSession(paneASession.id, to: 2)
+check(model.sessions.map(\.promptID) == [paneB, paneA], "拖动窗格手柄可以调整左右顺序")
+model.moveSession(paneASession.id, to: 0)
+check(model.sessions.map(\.promptID) == [paneA, paneB], "窗格可以再拖回左侧")
+model.choosePrompt(paneB)
+check(model.sessions.count == 2, "点击已打开的提示词只切换活跃窗格")
+check(model.activeSession?.promptID == paneB, "已打开提示词不会重复开窗格")
+
+// 关闭最后一个窗格后回到工作区选择
+for session in model.sessions { model.closeSession(session) }
+check(model.sessions.isEmpty, "关闭全部提示词窗格")
+check(model.functionPage == nil, "没有打开的提示词时回到工作区选择")
+
+// 拖动落点规则：功能区嵌入、窗口内取消、窗口外独立
+let dropWindow = CGRect(x: 0, y: 0, width: 1200, height: 700)
+let dropPanel = CGRect(x: 900, y: 0, width: 300, height: 700)
+check(FunctionPanelDropRules.action(at: CGPoint(x: 1000, y: 200),
+                                    panelRect: dropPanel,
+                                    windowRect: dropWindow) == .embed,
+      "拖到功能区时嵌入")
+check(FunctionPanelDropRules.action(at: CGPoint(x: 200, y: 200),
+                                    panelRect: dropPanel,
+                                    windowRect: dropWindow) == .cancel,
+      "拖到窗口内其他位置时取消")
+check(FunctionPanelDropRules.action(at: CGPoint(x: 1300, y: 200),
+                                    panelRect: dropPanel,
+                                    windowRect: dropWindow) == .detach,
+      "拖到窗口外时独立打开")
+
+var branchHexes = Set<String>()
+for id in 2...80 {
+    let hex = BranchPalette.hex(forBranchID: id, isMain: false)
+    check(branchHexes.insert(hex).inserted, "分支颜色不重复：\(id)")
+    check(hex != BranchPalette.mainlineHex, "分支颜色不与主线重复：\(id)")
+}
+check(BranchPalette.hex(forBranchID: 1, isMain: true) == "#5DADE2", "主线颜色固定")
+check(branchHexes.count == 79, "分支颜色覆盖足够多且互不重复")
+
 check(model.placeholderPalette.count == 7, "占位符默认七色")
 model.selectPlaceholderColor(index: 1)
 check(model.placeholderActiveIndex == 1 && model.placeholderEditingIndex == 1, "选中颜色序号")
@@ -188,5 +558,55 @@ model.addPlaceholderColor()
 check(model.placeholderPalette.count == 20, "超过 20 色不再添加")
 model.selectPlaceholderColor(index: 2)
 check(model.placeholderActiveIndex == 2, "选中第二个颜色用于预览")
+
+// 外观设置：只测偏好保存和输入校验，不初始化 NSApplication。
+let settingsSuite = "PromptShelf.ViewState.Settings"
+UserDefaults.standard.removePersistentDomain(forName: settingsSuite)
+let settingsDefaults = UserDefaults(suiteName: settingsSuite)!
+let settings = AppSettings(defaults: settingsDefaults)
+settings.language = .korean
+check(settingsDefaults.string(forKey: "PromptShelf.language") == "ko", "语言偏好写入 UserDefaults")
+settings.accentHex = "#1A2B3C"
+check(settingsDefaults.string(forKey: "PromptShelf.accentHex") == "#1A2B3C", "高亮色写入 UserDefaults")
+check(settings.accentHex == "#1A2B3C", "高亮色回读")
+check(AppSettings.normalizedHex("e8a23a") == "#E8A23A", "高亮色补 # 并大写")
+check(AppSettings.normalizedHex("#GGGGGG") == nil, "非法高亮色被拒绝")
+
+let storageRoot = FileManager.default.temporaryDirectory
+    .appendingPathComponent("PromptShelf-Storage-\(UUID().uuidString)", isDirectory: true)
+try FileManager.default.createDirectory(at: storageRoot, withIntermediateDirectories: true)
+let storageDatabase = storageRoot.appendingPathComponent("prompts.sqlite")
+try model.store.snapshotDatabase(to: storageDatabase)
+settings.storageFolderPath = storageRoot.path
+check(settingsDefaults.string(forKey: "PromptShelf.storageFolder") == storageRoot.path,
+      "存储文件夹写入 UserDefaults")
+let resolvedStorage = try settings.resolvedDatabaseURL(override: nil)
+check(resolvedStorage.standardizedFileURL == storageDatabase.standardizedFileURL,
+      "自定义存储位置解析到 prompts.sqlite")
+let emptyStorage = storageRoot.appendingPathComponent("empty", isDirectory: true)
+try FileManager.default.createDirectory(at: emptyStorage, withIntermediateDirectories: true)
+settings.storageFolderPath = emptyStorage.path
+do {
+    _ = try settings.resolvedDatabaseURL(override: nil)
+    check(false, "缺少数据库的自定义存储位置应报错")
+} catch {}
+settings.storageFolderPath = nil
+let defaultStorage = try settings.resolvedDatabaseURL(override: nil)
+check(defaultStorage == AppSettings.defaultStorageDirectory.appendingPathComponent("prompts.sqlite"),
+      "清除自定义位置后回到默认目录")
+
+let migrationRoot = storageRoot.appendingPathComponent("migration", isDirectory: true)
+try FileManager.default.createDirectory(at: migrationRoot, withIntermediateDirectories: true)
+settings.storageFolderPath = migrationRoot.path
+settings.pendingStorageSourcePath = model.store.database.url.path
+try settings.performPendingStorageMigrationIfNeeded()
+let migratedStorage = migrationRoot.appendingPathComponent("prompts.sqlite")
+check(FileManager.default.fileExists(atPath: migratedStorage.path), "启动迁移生成目标数据库")
+let migratedCustom = try LibraryStore(databaseURL: migratedStorage)
+check(migratedCustom.prompts.count == model.store.prompts.count, "启动迁移保留提示词")
+check(settings.pendingStorageSourcePath == nil, "启动迁移完成后清除标记")
+settings.storageFolderPath = nil
+try? FileManager.default.removeItem(at: storageRoot)
+UserDefaults.standard.removePersistentDomain(forName: settingsSuite)
 
 print("View model tests passed")

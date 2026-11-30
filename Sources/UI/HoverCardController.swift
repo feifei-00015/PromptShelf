@@ -24,19 +24,19 @@ private struct HoverCardShell: View {
 /// 这样卡片出现时不会挡住节点点击，也不会让第一次点击变成“激活窗口”。
 final class HoverCardController: ObservableObject {
     private var panel: NSPanel?
-    private var hosting: NSHostingView<AnyView>?
     private var hideGeneration = 0
 
     func show(_ content: AnyView, near point: CGPoint) {
         hideGeneration += 1
-        let host = NSHostingView(rootView: AnyView(HoverCardShell(content: content)))
+        let host = NSHostingView(rootView: AnyView(AppEnvironment {
+            HoverCardShell(content: content)
+        }))
         host.layoutSubtreeIfNeeded()
         var size = host.fittingSize
         if size.width < 80 { size.width = 248 }
         if size.height < 40 { size.height = 120 }
 
         let panel = self.panel ?? makePanel()
-        self.hosting = host
         panel.contentView = host
         panel.setContentSize(size)
 
