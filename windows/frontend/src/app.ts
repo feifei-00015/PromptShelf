@@ -2,7 +2,7 @@ import { Events } from '@wailsio/runtime';
 import { api, errorMessage } from './api';
 import {
   applyPreferences, notify, onChange, promptByID, saveLayout, state, flushAll, flushPane, activePane,
-  paneHasChanges, saveDraft, copyPaneBody, createPromptNow,
+  paneHasChanges, paneMetadataChanged, saveDraft, copyPaneBody, createPromptNow,
 } from './state';
 import { t } from './i18n';
 import { h, icon, toast } from './ui';
@@ -91,6 +91,8 @@ export function mountApp(): void {
       if (bootstrap.hotkeyError) toast(t('快捷键不可用：%@', bootstrap.hotkeyError), 'error', 6000);
       subscribeEvents(render);
       render();
+      void autoSyncTick();
+      window.setInterval(() => { void autoSyncTick(); }, 5_000);
       // Reopen pages that were detached when the app last exited.
       if (!bootstrap.selfTest) {
         for (const page of bootstrap.preferences.preferredWindowPages) {
@@ -113,6 +115,47 @@ export function mountApp(): void {
   })();
 
   window.addEventListener('beforeunload', () => { void flushAll(); });
+}
+
+let syncRunning = false;
+
+async function autoSyncTick(): Promise<void> {
+  if (syncRunning || !state.ready) return;
+  syncRunning = true;
+  try {
+    const current = await api.syncStatus();
+    if (!current.active) return;
+    await api.syncScan();
+    if (state.panes.some((pane) => paneHasChanges(pane) || paneMetadataChanged(pane) || pane.saveState === 'saving')) return;
+    let applied = false;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const status = await api.syncStatus();
+      const item = status.incoming.find((entry) => entry.status === 'ready');
+      if (!item) break;
+      await api.syncApply(item.id, []);
+      applied = true;
+    }
+    if (applied) {
+      state.library = await api.getLibrary();
+      for (const pane of state.panes) {
+        const prompt = promptByID(pane.promptID);
+        if (!prompt) continue;
+        pane.title = prompt.title;
+        pane.body = prompt.body;
+        pane.tags = prompt.tags;
+        pane.summary = prompt.summary;
+        pane.author = prompt.author;
+        pane.styles = prompt.placeholderStyles;
+        pane.graph = await api.loadGraph(pane.promptID);
+      }
+      notify();
+    }
+    window.dispatchEvent(new Event('promptshelf:sync-updated'));
+  } catch (error) {
+    api.logClient(`auto sync: ${errorMessage(error)}`);
+  } finally {
+    syncRunning = false;
+  }
 }
 
 function focusPendingTitle(host: HTMLElement): void {

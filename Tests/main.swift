@@ -714,7 +714,7 @@ check(mergeSchema.contains("locked") && mergeSchema.contains("merged_from_id") &
       "合并、锁定与虚节点字段已迁移")
 
 let schemaVersion = try store.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(schemaVersion == 13, "schema reaches v13")
+check(schemaVersion == 14, "schema reaches v14")
 
 // MARK: - 旧库迁移
 
@@ -737,7 +737,7 @@ check(migrated.prompts.first?.body == "新内容" && migrated.branches.first?.na
 let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
 check(files.contains { $0.hasPrefix("prompts.pre-v2-") }, "migration backup")
 let migratedVersion = try migrated.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(migratedVersion == 13, "old fixture migrates to v13")
+check(migratedVersion == 14, "old fixture migrates to v14")
 
 // MARK: - 数据库快照（更换存储位置）
 
@@ -749,7 +749,7 @@ try migrated.snapshotDatabase(to: snapshotURL)
 let snapshotStore = try LibraryStore(databaseURL: snapshotURL)
 check(snapshotStore.prompts.count == migrated.prompts.count, "snapshot keeps prompts")
 let snapshotVersion = try snapshotStore.database.query("PRAGMA user_version") { $0.int(0) }.first
-check(snapshotVersion == 13, "snapshot keeps schema version")
+check(snapshotVersion == 14, "snapshot keeps schema version")
 
 // MARK: - 共享目录同步 v1
 
@@ -851,7 +851,9 @@ check(secondObjectCount == 6, "新提交只增加版本对象和树对象")
 _ = try v2B.saveDraft(promptID: graphPromptB, title: "版本对象", body: "来自 B", tags: "")
 _ = try v2B.commit(promptID: graphPromptB, versionName: "v4b", note: "")
 _ = try graphB.scanV2()
-for item in try graphB.incomingV2().filter({ $0.kind == "graph" && $0.status == "ready" }) { try graphB.apply(item.id) }
+let divergedGraph = try graphB.incomingV2().first { $0.kind == "graph" }!
+check(divergedGraph.status == "conflict", "不同版本节点并发提交也需确认")
+try graphB.apply(divergedGraph.id)
 try v2B.loadRevisions(for: graphPromptB)
 check(v2B.revisions.count == 5 && v2B.branches.count == 2, "并发提交保留两个版本和分叉")
 let conflictDir = dir.appendingPathComponent("sync-v2-conflict", isDirectory: true)
@@ -903,13 +905,48 @@ _ = try sequenceEngineB.scanV2()
 for item in try sequenceEngineB.incomingV2().filter({ $0.kind == "prompt" && $0.status == "ready" }) { try sequenceEngineB.apply(item.id) }
 let waitingSequence = try sequenceEngineB.incomingV2().filter { $0.kind == "graph" && $0.status == "waiting" }
 check(waitingSequence.count == 1, "后续树事件等待前置事件")
-for _ in 1...2 {
-    let ready = try sequenceEngineB.incomingV2().first { $0.kind == "graph" && $0.status == "ready" }
-    check(ready != nil, "版本树事件按依赖顺序可处理")
+for _ in 1...3 {
+    let ready = try sequenceEngineB.incomingV2().first { $0.status == "ready" }
+    check(ready != nil, "草稿和版本树事件按依赖顺序可处理")
     if let ready { try sequenceEngineB.apply(ready.id) }
 }
 try sequenceB.loadRevisions(for: sequenceB.prompts.first!.id)
 check(sequenceB.revisions.count == 2 && sequenceB.branches.count == 1, "连续事件导入后树完整")
+
+let cleanupDir = dir.appendingPathComponent("sync-v3-cleanup", isDirectory: true)
+try FileManager.default.createDirectory(at: cleanupDir, withIntermediateDirectories: true)
+let cleanupA = try LibraryStore(databaseURL: dir.appendingPathComponent("cleanup-a.sqlite"))
+let cleanupB = try LibraryStore(databaseURL: dir.appendingPathComponent("cleanup-b.sqlite"))
+let cleanupEngineA = SyncEngine(store: cleanupA), cleanupEngineB = SyncEngine(store: cleanupB)
+_ = try cleanupEngineA.configure(kind: "cloud", path: cleanupDir.path)
+_ = try cleanupEngineB.configure(kind: "cloud", path: cleanupDir.path)
+let cleanupPrompt = try cleanupA.createDraftPrompt(folderID: nil)
+_ = try cleanupEngineA.scanV2()
+_ = try cleanupEngineB.scanV2()
+for _ in 1...2 {
+    if let ready = try cleanupEngineB.incomingV2().first(where: { $0.status == "ready" }) { try cleanupEngineB.apply(ready.id) }
+}
+for number in 1...3 {
+    _ = try cleanupA.saveDraft(promptID: cleanupPrompt, title: "清理测试", body: "第 \(number) 次", tags: "")
+    _ = try cleanupEngineA.scanV2()
+}
+_ = try cleanupEngineB.scanV2()
+for _ in 1...3 {
+    if let ready = try cleanupEngineB.incomingV2().first(where: { $0.status == "ready" }) { try cleanupEngineB.apply(ready.id) }
+}
+for _ in 1...5 { _ = try cleanupEngineA.scanV2(); _ = try cleanupEngineB.scanV2() }
+let cleanupEvents = cleanupDir.appendingPathComponent("PromptShelfSync/v1/events")
+let remainingEvents = (FileManager.default.enumerator(at: cleanupEvents, includingPropertiesForKeys: nil)?.allObjects ?? [])
+    .compactMap { $0 as? URL }.filter { $0.pathExtension == "json" }
+check(remainingEvents.count == 1, "双端确认后只保留最新草稿事件")
+let cleanupC = try LibraryStore(databaseURL: dir.appendingPathComponent("cleanup-c.sqlite"))
+let cleanupEngineC = SyncEngine(store: cleanupC)
+_ = try cleanupEngineC.configure(kind: "cloud", path: cleanupDir.path)
+_ = try cleanupEngineC.scanV2()
+for _ in 1...2 {
+    if let ready = try cleanupEngineC.incomingV2().first(where: { $0.status == "ready" }) { try cleanupEngineC.apply(ready.id) }
+}
+check(cleanupC.prompts.first?.body == "第 3 次", "新设备可从清理后的检查点恢复")
 
 if let crossRoot = ProcessInfo.processInfo.environment["PROMPTSHELF_CROSS_SYNC_DIR"] {
     let root = URL(fileURLWithPath: crossRoot, isDirectory: true)

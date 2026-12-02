@@ -61,23 +61,27 @@ export function renderSyncSettings(): HTMLElement {
 
     root.replaceChildren(
       h('h2', {}, icon('wifi', 21), t('同步')),
-      h('p', { class: 'muted small' }, t('两台设备选择同一个共享目录。Tailscale 需要提供目录的设备在线；百度网盘、坚果云等需要本地双向同步文件夹。只读取已启用的通道；点击扫描并发布会把当前本地内容写到该目录。')),
+      h('p', { class: 'muted small' }, t('两台设备选择同一个共享目录。Tailscale 需要提供目录的设备在线；百度网盘、坚果云等需要本地双向同步文件夹。启用后会自动检查并发布本地改动；只读取已启用的通道。')),
       form,
       h('div', { class: 'sync-actions' },
         h('button', { disabled: !status?.active, onclick: () => void run(async () => {
           const result = await api.syncScan();
           message = `${t('已发布')} ${result.sent} ${t('项，收到')} ${result.received} ${t('项')}`;
-        }) }, t('扫描并发布')),
+        }) }, t('立即检查')),
         h('button', { onclick: () => void refresh() }, t('刷新列表'))),
       ...(message ? [h('p', { class: 'sync-message' }, message)] : []),
       h('h3', {}, t('待处理与异常')),
       ...(status?.incoming.length ? status.incoming.map((item) => renderIncoming(item, choices, run))
         : [h('p', { class: 'muted small' }, t('没有待处理的远端变更'))]),
-      h('p', { class: 'muted small' }, t('V2 使用内容哈希对象同步版本节点、分支和折叠组；请先应用提示词，再应用对应版本树。工作台和快捷球仍只保存在本机。')),
+      h('p', { class: 'muted small' }, t('沿同一修改链的变更会自动接收；双方都修改时需确认，包含不同字段或不同版本节点。工作台和快捷球仍只保存在本机。')),
     );
   };
 
   void refresh();
+  const timer = window.setInterval(() => {
+    if (!root.isConnected) { window.clearInterval(timer); return; }
+    void refresh();
+  }, 5_000);
   return root;
 }
 
@@ -86,10 +90,13 @@ function renderIncoming(item: SyncIncoming, choices: Map<string, Set<string>>,
   const card = h('div', { class: 'sync-card' },
     h('div', { class: 'sync-card-head' }, icon(item.status === 'error' ? 'trash' : 'download', 16),
       h('strong', {}, item.title),
-      h('span', { class: 'muted small' }, item.status === 'error' ? t('异常') : item.status === 'waiting' ? t('等待前置变更') : item.conflicts.length ? t('冲突') : t('待确认'))));
+      h('span', { class: 'muted small' }, item.status === 'error' ? t('异常') : item.status === 'waiting' ? t('等待前置变更') : item.status === 'conflict' ? t('冲突') : t('待确认'))));
   if (item.status === 'error' || item.status === 'waiting') {
     card.appendChild(h('p', { class: 'sync-error' }, item.reason));
     return card;
+  }
+  if (item.status === 'conflict' && item.reason) {
+    card.appendChild(h('p', { class: 'sync-error' }, item.reason));
   }
   if (item.conflicts.length) {
     const selected = choices.get(item.id) ?? new Set<string>();
@@ -107,6 +114,9 @@ function renderIncoming(item: SyncIncoming, choices: Map<string, Set<string>>,
         h('p', {}, `${t('远端')}：${preview(item.remote?.[field])}`), select));
     }
   } else {
+    if (item.status === 'conflict') {
+      card.appendChild(h('p', { class: 'muted small' }, `${t('本地')}：${preview(item.local?.body ?? item.local?.name ?? item.local?.title)}`));
+    }
     card.appendChild(h('p', { class: 'muted small' }, `${t('远端')}：${preview(item.remote?.body ?? item.remote?.name ?? item.remote?.title)}`));
   }
   card.appendChild(h('div', { class: 'sync-actions' },

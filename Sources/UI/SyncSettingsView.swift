@@ -17,7 +17,7 @@ struct SyncSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("同步").font(.title3.weight(.semibold))
-                Text("两台设备选择同一个共享目录。Tailscale 需要提供目录的设备在线；百度网盘、坚果云等需要本地双向同步文件夹。只读取已启用的通道；点击扫描并发布会把当前本地内容写到该目录。")
+                Text("两台设备选择同一个共享目录。Tailscale 需要提供目录的设备在线；百度网盘、坚果云等需要本地双向同步文件夹。启用后会自动检查并发布本地改动；只读取已启用的通道。")
                     .font(.caption).foregroundStyle(.secondary)
 
                 GroupBox("同步通道") {
@@ -57,7 +57,7 @@ struct SyncSettingsView: View {
                 }
 
                 HStack {
-                    Button("扫描并发布") {
+                    Button("立即检查") {
                         perform {
                             let result = try engine.scanV2()
                             message = "已发布 \(result.sent) 项，收到 \(result.received) 项"
@@ -69,6 +69,7 @@ struct SyncSettingsView: View {
                     Button("刷新列表") { perform { try refresh() } }
                 }
                 if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
+                if let syncMessage = model.syncMessage { Text(syncMessage).font(.caption).foregroundStyle(.red) }
 
                 Text("待处理与异常").font(.headline)
                 if items.isEmpty {
@@ -77,27 +78,33 @@ struct SyncSettingsView: View {
                 ForEach(items) { item in
                     incomingCard(item)
                 }
-                Text("V2 使用内容哈希对象同步版本节点、分支和折叠组；文件夹与草稿继续使用字段合并。请先应用提示词，再应用对应版本树。工作台和快捷球仍只保存在本机。正式变更文件暂不自动删除。")
+                Text("沿同一修改链的变更会自动接收；双方都修改时需确认，包含不同字段或不同版本节点。工作台和快捷球仍只保存在本机。")
                     .font(.caption2).foregroundStyle(.secondary)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { try? refresh() }
+        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
+            items = (try? engine.incomingV2()) ?? items
+        }
     }
 
     private func incomingCard(_ item: SyncIncoming) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Image(systemName: item.status == "error" ? "exclamationmark.triangle" : item.conflicts.isEmpty ? "arrow.down.circle" : "arrow.triangle.2.circlepath")
+                Image(systemName: item.status == "error" ? "exclamationmark.triangle" : item.status == "conflict" ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
                 Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(2)
                 Spacer()
-                Text(item.status == "error" ? "异常" : item.status == "waiting" ? "等待前置变更" : item.conflicts.isEmpty ? "待确认" : "冲突")
+                Text(item.status == "error" ? "异常" : item.status == "waiting" ? "等待前置变更" : item.status == "conflict" ? "冲突" : "待确认")
                     .font(.caption2).foregroundStyle(.secondary)
             }
             if item.status == "error" || item.status == "waiting" {
                 Text(item.reason).font(.caption).foregroundStyle(.red)
             } else {
+                if item.status == "conflict" && !item.reason.isEmpty {
+                    Text(item.reason).font(.caption).foregroundStyle(.orange)
+                }
                 ForEach(item.conflicts, id: \.self) { field in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.kind == "graph" ? "版本对象 \(field.prefix(8))" : field).font(.caption.weight(.medium))
@@ -115,6 +122,10 @@ struct SyncSettingsView: View {
                     }
                 }
                 if item.conflicts.isEmpty {
+                    if item.status == "conflict" {
+                        Text("本地：\(preview(item.local?["body"] ?? item.local?["name"] ?? item.local?["title"]))")
+                            .font(.caption2).lineLimit(4).textSelection(.enabled)
+                    }
                     Text("远端：\(preview(item.remote?["body"] ?? item.remote?["name"] ?? item.remote?["title"]))")
                         .font(.caption2).lineLimit(4).textSelection(.enabled)
                 }

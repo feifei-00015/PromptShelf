@@ -825,7 +825,7 @@ func TestPendingGhostNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 13 {
+	if version != 14 {
 		t.Fatalf("schema version = %d", version)
 	}
 	_ = mainTip
@@ -897,7 +897,7 @@ func TestOldDatabaseMigration(t *testing.T) {
 		t.Fatalf("migration backup missing: %v", fileNames(files))
 	}
 	version, _ := store.Database().QueryInt("PRAGMA user_version")
-	if version != 13 {
+	if version != 14 {
 		t.Fatalf("old fixture version = %d", version)
 	}
 }
@@ -956,7 +956,7 @@ func TestSnapshotAndReopen(t *testing.T) {
 		t.Fatalf("snapshot prompt count")
 	}
 	version, _ := snapshotStore.Database().QueryInt("PRAGMA user_version")
-	if version != 13 {
+	if version != 14 {
 		t.Fatalf("snapshot version = %d", version)
 	}
 
@@ -1322,7 +1322,7 @@ func TestSchemaVersionInspectionIsReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("schema version: %v", err)
 	}
-	if version != 13 {
+	if version != 14 {
 		t.Fatalf("version = %d", version)
 	}
 	// Inspecting must not change data or schema.
@@ -1335,7 +1335,7 @@ func TestSchemaVersionInspectionIsReadOnly(t *testing.T) {
 		t.Fatalf("inspection changed prompt count: %d", len(after.Prompts))
 	}
 	afterVersion, err := after.Database().QueryInt("PRAGMA user_version")
-	if err != nil || afterVersion != 13 {
+	if err != nil || afterVersion != 14 {
 		t.Fatalf("inspection changed user_version: %d %v", afterVersion, err)
 	}
 }

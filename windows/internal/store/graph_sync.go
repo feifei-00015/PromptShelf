@@ -25,13 +25,14 @@ type GraphTree struct {
 }
 
 type GraphEvent struct {
-	Version int    `json:"version"`
-	Channel string `json:"channel"`
-	Device  string `json:"device"`
-	ID      string `json:"id"`
-	Prompt  string `json:"prompt"`
-	Base    string `json:"base"`
-	Head    string `json:"head"`
+	Version    int               `json:"version"`
+	Channel    string            `json:"channel"`
+	Device     string            `json:"device"`
+	ID         string            `json:"id"`
+	Prompt     string            `json:"prompt"`
+	Base       string            `json:"base"`
+	Head       string            `json:"head"`
+	PromptBase map[string]string `json:"promptBase,omitempty"`
 }
 
 func graphRoot(c *SyncChannel) string { return filepath.Join(c.Path, "PromptShelfSync", "v2") }
@@ -281,7 +282,127 @@ func (s *Store) graphHead(channel, prompt string) (string, error) {
 	return head, err
 }
 func (s *Store) graphSetHead(channel, prompt, head string) error {
-	return s.db.Exec("INSERT OR REPLACE INTO sync_graph_heads(channel_id,prompt_id,head) VALUES (?,?,?)", channel, prompt, head)
+	local := head
+	if c, err := s.ActiveSyncChannel(); err != nil {
+		return err
+	} else if c != nil {
+		if id, ok, err := s.syncLocalID("prompt", prompt); err != nil {
+			return err
+		} else if ok {
+			tree, err := s.graphSnapshot(id, c)
+			if err != nil {
+				return err
+			}
+			value, err := graphPut(c, tree)
+			if err != nil {
+				return err
+			}
+			local = value
+		} else {
+			local = ""
+		}
+	}
+	return s.db.Exec("INSERT OR REPLACE INTO sync_graph_heads(channel_id,prompt_id,head,local_hash) VALUES (?,?,?,?)", channel, prompt, head, local)
+}
+
+func (s *Store) graphCurrentHash(c *SyncChannel, prompt string) (string, error) {
+	id, ok, err := s.syncLocalID("prompt", prompt)
+	if err != nil || !ok {
+		return "", err
+	}
+	if head, err := s.graphHead(c.ID, prompt); err != nil {
+		return "", err
+	} else if head == "" {
+		var material int
+		if err := s.db.QueryRow("SELECT (SELECT COUNT(*) FROM revisions WHERE prompt_id=?) + (SELECT COUNT(*) FROM fold_groups WHERE prompt_id=?) + (SELECT COUNT(*) FROM branches WHERE prompt_id=? AND (name!='main' OR tip_id IS NOT NULL OR origin_id IS NOT NULL))", id, id, id).Scan(&material); err != nil {
+			return "", err
+		}
+		if material == 0 {
+			return "", nil
+		}
+	}
+	tree, err := s.graphSnapshot(id, c)
+	if err != nil {
+		return "", err
+	}
+	return graphPut(c, tree)
+}
+
+func (s *Store) graphContextHead(c *SyncChannel, prompt string) (string, error) {
+	current, err := s.graphCurrentHash(c, prompt)
+	if err != nil {
+		return "", err
+	}
+	var head, local string
+	err = s.db.QueryRow("SELECT head,local_hash FROM sync_graph_heads WHERE channel_id=? AND prompt_id=?", c.ID, prompt).Scan(&head, &local)
+	if errors.Is(err, sql.ErrNoRows) {
+		return current, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if local == "" || local == current {
+		return head, nil
+	}
+	return current, nil
+}
+
+func (s *Store) graphContextCompatible(c *SyncChannel, prompt, expected string) (bool, error) {
+	cursor, err := s.graphContextHead(c, prompt)
+	if err != nil {
+		return false, err
+	}
+	if cursor == expected {
+		return true, nil
+	}
+	rows, err := s.db.Query("SELECT base,head FROM sync_graph_inbox WHERE channel_id=? AND prompt_id=? AND status='applied'", c.ID, prompt)
+	if err != nil {
+		return false, err
+	}
+	history := map[string]string{}
+	for rows.Next() {
+		var base, head string
+		if err := rows.Scan(&base, &head); err != nil {
+			rows.Close()
+			return false, err
+		}
+		history[head] = base
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return false, err
+	}
+	rows, err = s.db.Query("SELECT base_hash,head_hash FROM sync_history WHERE channel_id=? AND kind='graph' AND object_id=?", c.ID, prompt)
+	if err != nil {
+		return false, err
+	}
+	for rows.Next() {
+		var base, head string
+		if err := rows.Scan(&base, &head); err != nil {
+			rows.Close()
+			return false, err
+		}
+		history[head] = base
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return false, err
+	}
+	seen := map[string]bool{}
+	for !seen[cursor] {
+		seen[cursor] = true
+		previous, ok := history[cursor]
+		if !ok {
+			return false, nil
+		}
+		cursor = previous
+		if cursor == expected {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error) {
@@ -329,10 +450,14 @@ func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error)
 		if err == nil {
 			var tree GraphTree
 			err = graphGet(c, event.Head, &tree)
-			if err == nil { for _,hash := range tree.Revisions {
-				var node map[string]string
-				if err = graphGet(c,hash,&node); err != nil { break }
-			} }
+			if err == nil {
+				for _, hash := range tree.Revisions {
+					var node map[string]string
+					if err = graphGet(c, hash, &node); err != nil {
+						break
+					}
+				}
+			}
 		}
 		if err == nil && event.Base != "" {
 			var tree GraphTree
@@ -342,6 +467,12 @@ func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error)
 			_ = s.db.Exec("INSERT OR REPLACE INTO sync_graph_inbox(channel_id,event_id,prompt_id,base,head,status,reason) VALUES (?,?,'','','','error',?)", c.ID, "invalid:"+filepath.Base(path), err.Error())
 			return nil
 		}
+		var compacted int
+		if err := s.db.QueryRow("SELECT 1 FROM sync_history WHERE channel_id=? AND event_id=?", c.ID, event.ID).Scan(&compacted); err == nil {
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		var exists int
 		e := s.db.QueryRow("SELECT 1 FROM sync_graph_inbox WHERE channel_id = ? AND event_id = ?", c.ID, event.ID).Scan(&exists)
 		if e == nil {
@@ -350,7 +481,11 @@ func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error)
 		if !errors.Is(e, sql.ErrNoRows) {
 			return e
 		}
-		if err := s.db.Exec("INSERT INTO sync_graph_inbox(channel_id,event_id,prompt_id,base,head,status) VALUES (?,?,?,?,?,'ready')", c.ID, event.ID, event.Prompt, event.Base, event.Head); err != nil {
+		var promptBase any
+		if event.PromptBase != nil {
+			promptBase = syncJSON(event.PromptBase)
+		}
+		if err := s.db.Exec("INSERT INTO sync_graph_inbox(channel_id,event_id,prompt_id,base,head,status,prompt_base) VALUES (?,?,?,?,?,'ready',?)", c.ID, event.ID, event.Prompt, event.Base, event.Head, promptBase); err != nil {
 			return err
 		}
 		result.Received++
@@ -382,12 +517,6 @@ func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error)
 		if err != nil {
 			return result, err
 		}
-		var pending int
-		if err := s.db.QueryRow("SELECT 1 FROM sync_graph_inbox WHERE channel_id=? AND prompt_id=? AND status='ready' LIMIT 1", c.ID, object).Scan(&pending); err == nil {
-			continue
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return result, err
-		}
 		tree, err := s.graphSnapshot(id, c)
 		if err != nil {
 			return result, err
@@ -403,7 +532,11 @@ func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error)
 		if head == old {
 			continue
 		}
-		event := GraphEvent{2, c.ID, device, domain.NewUUID(), object, old, head}
+		promptBase, err := s.syncCurrent("prompt", object)
+		if err != nil {
+			return result, err
+		}
+		event := GraphEvent{Version: 2, Channel: c.ID, Device: device, ID: domain.NewUUID(), Prompt: object, Base: old, Head: head, PromptBase: promptBase}
 		b, err := json.Marshal(event)
 		if err != nil {
 			return result, err
@@ -424,15 +557,15 @@ func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error)
 }
 
 func (s *Store) graphIncoming(c *SyncChannel) ([]SyncIncoming, error) {
-	rows, err := s.db.Query("SELECT event_id,prompt_id,base,head,status,reason FROM sync_graph_inbox WHERE channel_id = ? AND status IN ('ready','error') ORDER BY rowid ASC", c.ID)
+	rows, err := s.db.Query("SELECT event_id,prompt_id,base,head,status,reason,COALESCE(prompt_base,'null') FROM sync_graph_inbox WHERE channel_id = ? AND status IN ('ready','error') ORDER BY rowid ASC", c.ID)
 	if err != nil {
 		return nil, err
 	}
-	type row struct{ id, prompt, base, head, status, reason string }
+	type row struct{ id, prompt, base, head, status, reason, promptBase string }
 	entries := []row{}
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.id, &r.prompt, &r.base, &r.head, &r.status, &r.reason); err != nil {
+		if err := rows.Scan(&r.id, &r.prompt, &r.base, &r.head, &r.status, &r.reason, &r.promptBase); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -466,6 +599,39 @@ func (s *Store) graphIncoming(c *SyncChannel) ([]SyncIncoming, error) {
 			if revisionErr != nil && !errors.Is(revisionErr, sql.ErrNoRows) {
 				return nil, revisionErr
 			}
+			checkpointBootstrap := false
+			if s.syncCheckpointID(c, "graph", r.prompt) == r.id && revisionErr != nil {
+				baseline, err := s.syncBaseline(c.ID, "prompt", r.prompt)
+				if err != nil {
+					return nil, err
+				}
+				localPrompt, err := s.syncCurrent("prompt", r.prompt)
+				if err != nil {
+					return nil, err
+				}
+				head, err := s.graphHead(c.ID, r.prompt)
+				if err != nil {
+					return nil, err
+				}
+				checkpointBootstrap = head == "" && syncEqual(localPrompt, baseline)
+			}
+			promptDiverged := false
+			if r.promptBase != "null" && !checkpointBootstrap {
+				compatible, err := s.syncPromptContextCompatible(c, r.prompt, parseSyncJSON(r.promptBase))
+				if err != nil {
+					return nil, err
+				}
+				promptDiverged = !compatible
+			}
+			promptPending := false
+			if promptDiverged {
+				var exists int
+				checkErr := s.db.QueryRow("SELECT 1 FROM sync_inbox WHERE channel_id=? AND kind='prompt' AND object_id=? AND data_json=? AND status IN ('ready','waiting') LIMIT 1", c.ID, r.prompt, r.promptBase).Scan(&exists)
+				if checkErr != nil && !errors.Is(checkErr, sql.ErrNoRows) {
+					return nil, checkErr
+				}
+				promptPending = checkErr == nil
+			}
 			if ok && revisionErr == nil {
 				base := graphEmpty()
 				if r.base != "" {
@@ -477,6 +643,11 @@ func (s *Store) graphIncoming(c *SyncChannel) ([]SyncIncoming, error) {
 				if err != nil {
 					return nil, err
 				}
+				localHead, err := s.graphContextHead(c, r.prompt)
+				if err != nil {
+					return nil, err
+				}
+				diverged := localHead != r.base && r.head != r.base && localHead != r.head
 				item.Base = map[string]string{}
 				item.Local = map[string]string{}
 				for object, hash := range tree.Revisions {
@@ -509,17 +680,24 @@ func (s *Store) graphIncoming(c *SyncChannel) ([]SyncIncoming, error) {
 					item.Local[object] = fmt.Sprint(local.Folds[object])
 				}
 				sort.Strings(item.Conflicts)
+				if diverged && len(item.Conflicts) == 0 {
+					item.Status = "conflict"
+					item.Reason = "两端都修改了此提示词的版本树，请确认合并结果"
+				}
 			}
 			var predecessor int
 			depErr := s.db.QueryRow("SELECT 1 FROM sync_graph_inbox WHERE channel_id=? AND head=? AND event_id!=? AND status='ready' LIMIT 1", c.ID, r.base, r.id).Scan(&predecessor)
 			if depErr != nil && !errors.Is(depErr, sql.ErrNoRows) {
 				return nil, depErr
 			}
-			if !ok || depErr == nil {
+			if !ok || depErr == nil || promptPending {
 				item.Status = "waiting"
 				item.Reason = "请先应用对应提示词或前一条版本树变更"
-			} else if len(item.Conflicts) > 0 {
+			} else if promptDiverged || len(item.Conflicts) > 0 {
 				item.Status = "conflict"
+				if promptDiverged {
+					item.Reason = "本地草稿与远端版本树的起点不同，请确认"
+				}
 			}
 		}
 		items = append(items, item)

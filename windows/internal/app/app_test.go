@@ -453,11 +453,11 @@ func TestImportDatabaseReplacesAndValidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := newer.Database().Exec("PRAGMA user_version = 14"); err != nil {
+	if err := newer.Database().Exec("PRAGMA user_version = 15"); err != nil {
 		t.Fatal(err)
 	}
 	newer.Close()
 	if _, err := service.ImportDatabase(newerPath); err == nil {
-		t.Fatalf("schema 13 was accepted")
+		t.Fatalf("schema 15 was accepted")
 	}
 }

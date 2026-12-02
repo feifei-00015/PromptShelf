@@ -98,6 +98,10 @@ struct LibraryView: View {
         .onReceive(Timer.publish(every: 300, on: .main, in: .common).autoconnect()) { _ in
             model.autoSaveTick()
         }
+        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
+            model.autoSyncTick()
+        }
+        .onAppear { model.autoSyncTick() }
         .onDisappear { model.flush() }
     }
 

@@ -18,6 +18,7 @@ struct SyncEvent: Codable {
     let object: String
     let base: [String: String]?
     let data: [String: String]?
+    let graphBase: String?
 }
 
 struct SyncIncoming: Identifiable {
@@ -118,23 +119,25 @@ final class SyncEngine {
                           stem == "\(event.id)-\(digest)" else {
                         throw StoreError.invalidInput("变更文件的协议或通道不匹配")
                     }
-                    let previous = try db.query("SELECT kind, object_id, base_json, data_json FROM sync_inbox WHERE channel_id = ? AND event_id = ?",
-                                                [channel.id, event.id]) { ($0.text(0), $0.text(1), $0.text(2), $0.text(3)) }.first
+                    if try db.query("SELECT 1 FROM sync_history WHERE channel_id = ? AND event_id = ? LIMIT 1", [channel.id, event.id], map: { $0.int(0) }).first != nil { continue }
+                    let previous = try db.query("SELECT kind, object_id, base_json, data_json, COALESCE(graph_base, '-') FROM sync_inbox WHERE channel_id = ? AND event_id = ?",
+                                                [channel.id, event.id]) { ($0.text(0), $0.text(1), $0.text(2), $0.text(3), $0.text(4)) }.first
                     if let previous {
                         guard previous.0 == event.kind, previous.1 == event.object,
-                              previous.2 == json(event.base), previous.3 == json(event.data) else {
+                              previous.2 == json(event.base), previous.3 == json(event.data), previous.4 == (event.graphBase ?? "-") else {
                             throw StoreError.invalidInput("同一变更编号出现不同内容")
                         }
                         continue
                     }
                     let local = try current(kind: event.kind, object: event.object)
                     let conflicts = merge(base: event.base, local: local, remote: event.data).conflicts
+                    let diverged = local != event.base && event.data != event.base && local != event.data
                     let waiting = try needsPredecessor(channel: channel.id, kind: event.kind,
                                                        object: event.object, eventID: event.id,
                                                        base: event.base, remote: event.data)
-                    try db.execute("INSERT INTO sync_inbox(channel_id, event_id, kind, object_id, base_json, data_json, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    try db.execute("INSERT INTO sync_inbox(channel_id, event_id, kind, object_id, base_json, data_json, status, graph_base) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                    [channel.id, event.id, event.kind, event.object, json(event.base), json(event.data),
-                                    waiting ? "waiting" : conflicts.isEmpty ? "ready" : "conflict"])
+                                    waiting ? "waiting" : diverged || !conflicts.isEmpty ? "conflict" : "ready", event.graphBase])
                     received += 1
                 } catch {
                     // Keep invalid files on disk for diagnosis; they never enter the business database.
@@ -144,11 +147,10 @@ final class SyncEngine {
                 }
             }
         }
-        let blocked = Set(try db.query("SELECT kind || ':' || object_id FROM sync_inbox WHERE channel_id = ? AND status IN ('ready','conflict','waiting')", [channel.id]) { $0.text(0) })
         var sent = 0
         for kind in ["folder", "prompt"] {
             let objects = try allObjects(kind: kind)
-            for object in objects where !blocked.contains(kind + ":" + object) {
+            for object in objects {
                 let currentValue = try current(kind: kind, object: object)
                 let old = try baseline(channel: channel.id, kind: kind, object: object)
                 if currentValue == old { continue }
@@ -165,26 +167,41 @@ final class SyncEngine {
         let v1 = try scan()
         guard let channel = try activeChannel() else { throw StoreError.invalidInput("请先选择同步目录") }
         let graph = try GraphSync(store: store).scan(channel: channel, device: deviceID())
+        try? SyncCleanup(store: store).run(channel: channel, device: deviceID())
         return (v1.sent + graph.sent, v1.received + graph.received)
     }
 
     func incoming() throws -> [SyncIncoming] {
         guard let channel = try activeChannel() else { return [] }
-        let rows = try db.query("SELECT event_id, kind, object_id, base_json, data_json, status, reason FROM sync_inbox WHERE channel_id = ? AND status IN ('ready','conflict','waiting','error') ORDER BY rowid DESC", [channel.id]) {
-            ($0.text(0), $0.text(1), $0.text(2), $0.text(3), $0.text(4), $0.text(5), $0.text(6))
+        let rows = try db.query("SELECT event_id, kind, object_id, base_json, data_json, status, reason, COALESCE(graph_base, '-') FROM sync_inbox WHERE channel_id = ? AND status IN ('ready','conflict','waiting','error') ORDER BY rowid DESC", [channel.id]) {
+            ($0.text(0), $0.text(1), $0.text(2), $0.text(3), $0.text(4), $0.text(5), $0.text(6), $0.text(7))
         }
         let v1 = try rows.map { row in
             let base = decodeMap(row.3), remote = decodeMap(row.4)
             let local = try current(kind: row.1, object: row.2)
-            let conflicts = merge(base: base, local: local, remote: remote).conflicts
+            let bootstrap = local == nil && SyncCleanup(store: store).checkpointID(channel: channel, kind: row.1, object: row.2) == row.0
+            let conflicts = bootstrap ? [] : merge(base: base, local: local, remote: remote).conflicts
+            let diverged = !bootstrap && local != base && remote != base && local != remote
+            let graphDiverged: Bool
+            if !bootstrap && row.1 == "prompt" && row.7 != "-" {
+                graphDiverged = try !GraphSync(store: store).contextCompatible(prompt: row.2, expected: row.7, channel: channel)
+            } else {
+                graphDiverged = false
+            }
+            let graphPending: Bool
+            if graphDiverged {
+                graphPending = try db.query("SELECT 1 FROM sync_graph_inbox WHERE channel_id = ? AND prompt_id = ? AND head = ? AND status = 'ready' LIMIT 1", [channel.id, row.2, row.7]) { $0.int(0) }.first != nil
+            } else {
+                graphPending = false
+            }
             let waiting: Bool
             if row.5 == "error" { waiting = false }
             else { waiting = try needsPredecessor(channel: channel.id, kind: row.1,
-                                                  object: row.2, eventID: row.0, base: base, remote: remote) }
+                                                  object: row.2, eventID: row.0, base: base, remote: remote) || graphPending }
             return SyncIncoming(id: row.0, kind: row.1, object: row.2, base: base,
                                 remote: remote, local: local, conflicts: conflicts,
-                                status: row.5 == "error" ? "error" : waiting ? "waiting" : conflicts.isEmpty ? "ready" : "conflict",
-                                reason: waiting ? "等待前置变更或引用的文件夹" : row.6)
+                                status: row.5 == "error" ? "error" : waiting ? "waiting" : diverged || graphDiverged || !conflicts.isEmpty ? "conflict" : "ready",
+                                reason: waiting ? "等待前置变更或引用的文件夹" : graphDiverged ? "本地版本树与远端变更的起点不同，请确认" : diverged ? "两端都从同一状态修改了此项目，请确认合并结果" : row.6)
         }
         return v1
     }
@@ -203,8 +220,9 @@ final class SyncEngine {
         guard let channel = try activeChannel(), let item = try incoming().first(where: { $0.id == eventID }),
               item.status != "error", item.status != "waiting" else { throw StoreError.invalidInput("待处理变更尚不可应用") }
         let result = merge(base: item.base, local: try current(kind: item.kind, object: item.object), remote: item.remote)
-        var selected = result.value
-        for field in result.conflicts {
+        let bootstrap = item.local == nil && SyncCleanup(store: store).checkpointID(channel: channel, kind: item.kind, object: item.object) == item.id
+        var selected = bootstrap ? item.remote : result.value
+        for field in bootstrap ? [] : result.conflicts {
             if field == "删除" {
                 selected = remoteFields.contains(field) ? item.remote : item.local
             } else if remoteFields.contains(field) {
@@ -246,7 +264,10 @@ final class SyncEngine {
         if let base {
             let local = try current(kind: kind, object: object)
             let knownID = try localID(kind: kind, object: object)
-            if local == nil && knownID == nil { return true }
+            let checkpoint = try activeChannel().flatMap {
+                SyncCleanup(store: store).checkpointID(channel: $0, kind: kind, object: object)
+            }
+            if local == nil && knownID == nil && checkpoint != eventID { return true }
             if local != base {
                 let previous = try db.query("SELECT 1 FROM sync_inbox WHERE channel_id = ? AND kind = ? AND object_id = ? AND event_id != ? AND data_json = ? AND status IN ('ready','conflict','waiting') LIMIT 1",
                                             [channel, kind, object, eventID, json(base)]) { $0.int(0) }.first
@@ -289,7 +310,7 @@ final class SyncEngine {
         return try db.query("SELECT object_id FROM sync_objects WHERE kind = ?", [kind]) { $0.text(0) }
     }
 
-    private func current(kind: String, object: String) throws -> [String: String]? {
+    func current(kind: String, object: String) throws -> [String: String]? {
         guard let id = try localID(kind: kind, object: object) else { return nil }
         if kind == "folder" {
             let rows = try db.query("SELECT parent_id, name, deleted_at, trash_root_id FROM folders WHERE id = ?", [String(id)]) {
@@ -318,9 +339,31 @@ final class SyncEngine {
                        [channel, kind, object, json(value)])
     }
 
-    private func json(_ value: [String: String]?) -> String {
+    func json(_ value: [String: String]?) -> String {
         guard let value, let data = try? encoder.encode(value) else { return "null" }
         return String(decoding: data, as: UTF8.self)
+    }
+
+    func promptContextCompatible(channel: SyncChannel, object: String, expected: [String: String]) throws -> Bool {
+        func hash(_ value: String) -> String {
+            SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        }
+        var cursor = hash(json(try current(kind: "prompt", object: object)))
+        let target = hash(json(expected))
+        if cursor == target { return true }
+        var history = try db.query("SELECT base_json, data_json FROM sync_inbox WHERE channel_id = ? AND kind = 'prompt' AND object_id = ? AND status = 'applied'", [channel.id, object]) {
+            (hash($0.text(0)), hash($0.text(1)))
+        }
+        history += try db.query("SELECT base_hash, head_hash FROM sync_history WHERE channel_id = ? AND kind = 'prompt' AND object_id = ?", [channel.id, object]) {
+            ($0.text(0), $0.text(1))
+        }
+        var seen = Set<String>()
+        while seen.insert(cursor).inserted {
+            guard let previous = history.first(where: { $0.1 == cursor }) else { return false }
+            cursor = previous.0
+            if cursor == target { return true }
+        }
+        return false
     }
 
     private func decodeMap(_ value: String) -> [String: String]? {
@@ -344,7 +387,8 @@ final class SyncEngine {
     private func publish(channel: SyncChannel, device: String, kind: String, object: String,
                          base: [String: String]?, data: [String: String]?) throws {
         let event = SyncEvent(version: 1, channel: channel.id, device: device, id: UUID().uuidString.lowercased(),
-                              kind: kind, object: object, base: base, data: data)
+                              kind: kind, object: object, base: base, data: data,
+                              graphBase: kind == "prompt" ? try GraphSync(store: store).publishedHead(prompt: object, channel: channel) : nil)
         let bytes = try encoder.encode(event)
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         let dir = URL(fileURLWithPath: channel.path, isDirectory: true)

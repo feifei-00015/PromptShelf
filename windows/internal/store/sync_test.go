@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -465,6 +466,241 @@ func TestSyncFieldConflictKeepsIndependentChanges(t *testing.T) {
 	resolution, err := b.ScanSync()
 	if err != nil || resolution.Sent != 1 {
 		t.Fatalf("merged result should publish one resolution event: %+v %v", resolution, err)
+	}
+}
+
+func TestSyncDraftAndVersionTreeAreOneConflictUnit(t *testing.T) {
+	root := t.TempDir()
+	a := openTestStore(t, filepath.Join(root, "a"))
+	b := openTestStore(t, filepath.Join(root, "b"))
+	shared := filepath.Join(root, "shared")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ConfigureSync("cloud", shared); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ConfigureSync("cloud", shared); err != nil {
+		t.Fatal(err)
+	}
+	id, err := a.CreateDraftPrompt(nil, "共同标题")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"prompt", "graph"} {
+		items, err := b.SyncIncomingV2()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			if item.Kind == kind {
+				if item.Status != "ready" {
+					t.Fatalf("initial %s: %+v", kind, item)
+				}
+				if err := b.ApplySync(item.ID, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	if _, err := a.SaveDraft(id, "A 的标题", "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	bID := b.Prompts[0].ID
+	branchID, err := b.Database().QueryInt("SELECT branch_id FROM prompts WHERE id=?", bID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Database().Exec("INSERT INTO revisions(prompt_id,number,title,body,tags,created_at,branch_id,version_name) VALUES (?,?,?,'','',0,?,?)", bID, 1, "共同标题", branchID, "B 的节点"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	bItems, err := b.SyncIncomingV2()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var promptConflict bool
+	for _, item := range bItems {
+		if item.Kind == "prompt" && item.Status == "conflict" {
+			promptConflict = true
+		}
+	}
+	if !promptConflict {
+		t.Fatalf("B should flag draft/tree divergence: %+v", bItems)
+	}
+	if _, err := a.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	aItems, err := a.SyncIncomingV2()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var graphConflict bool
+	for _, item := range aItems {
+		if item.Kind == "graph" && item.Status == "conflict" {
+			graphConflict = true
+		}
+	}
+	if !graphConflict {
+		t.Fatalf("A should flag tree/draft divergence: %+v", aItems)
+	}
+}
+
+func TestSyncCleanupKeepsCheckpointForNewDevice(t *testing.T) {
+	root := t.TempDir()
+	a := openTestStore(t, filepath.Join(root, "a"))
+	b := openTestStore(t, filepath.Join(root, "b"))
+	shared := filepath.Join(root, "shared")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ConfigureSync("cloud", shared); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ConfigureSync("cloud", shared); err != nil {
+		t.Fatal(err)
+	}
+	id, err := a.CreateDraftPrompt(nil, "清理测试")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		items, err := b.SyncIncomingV2()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			if item.Status == "ready" {
+				if err := b.ApplySync(item.ID, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for i := 1; i <= 3; i++ {
+		if _, err := a.SaveDraft(id, "清理测试", fmt.Sprintf("第 %d 次", i), "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.ScanSyncV2(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventPattern := filepath.Join(shared, "PromptShelfSync", "v1", "events", "*", "*.json")
+	before, err := filepath.Glob(eventPattern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != 4 {
+		t.Fatalf("expected four draft events before cleanup, got %d", len(before))
+	}
+	oldFiles := map[string][]byte{}
+	for _, file := range before {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldFiles[file] = body
+	}
+	if _, err := b.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		items, err := b.SyncIncomingV2()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ready *SyncIncoming
+		for j := range items {
+			if items[j].Status == "ready" {
+				ready = &items[j]
+				break
+			}
+		}
+		if ready == nil {
+			break
+		}
+		if err := b.ApplySync(ready.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := a.ScanSyncV2(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.ScanSyncV2(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := filepath.Glob(eventPattern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != 1 {
+		t.Fatalf("cleanup retained %d old draft events", len(after))
+	}
+	historyCount, err := b.Database().QueryInt("SELECT COUNT(*) FROM sync_history WHERE kind='prompt'")
+	if err != nil || historyCount < 3 {
+		t.Fatalf("old inbox payloads were not compacted: %d %v", historyCount, err)
+	}
+	c := openTestStore(t, filepath.Join(root, "c"))
+	if _, err := c.ConfigureSync("cloud", shared); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		items, err := c.SyncIncomingV2()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ready *SyncIncoming
+		for j := range items {
+			if items[j].Status == "ready" {
+				ready = &items[j]
+				break
+			}
+		}
+		if ready == nil {
+			t.Fatalf("new device cannot bootstrap: %+v", items)
+		}
+		if err := c.ApplySync(ready.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(c.Prompts) != 1 || c.Prompts[0].Body != "第 3 次" {
+		t.Fatalf("new device lost latest draft: %+v", c.Prompts)
+	}
+	for _, old := range before {
+		if old == after[0] {
+			continue
+		}
+		// An old cloud client may restore a file after cleanup.
+		if err := os.WriteFile(old, oldFiles[old], 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rescan, err := b.ScanSyncV2()
+		if err != nil || rescan.Received != 0 {
+			t.Fatalf("resurrected event was reimported: %+v %v", rescan, err)
+		}
+		break
 	}
 }
 

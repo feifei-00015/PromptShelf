@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-/// 数据库结构与版本迁移。当前 schema 为 v13。
+/// 数据库结构与版本迁移。当前 schema 为 v14。
 extension Database {
     func migrate() throws {
         try createBaseTables()
@@ -179,6 +179,16 @@ extension Database {
                 try execute("CREATE TABLE sync_graph_heads (channel_id TEXT NOT NULL, prompt_id TEXT NOT NULL, head TEXT NOT NULL, PRIMARY KEY(channel_id, prompt_id))")
                 try execute("CREATE TABLE sync_graph_inbox (channel_id TEXT NOT NULL, event_id TEXT NOT NULL, prompt_id TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', PRIMARY KEY(channel_id, event_id))")
                 try execute("PRAGMA user_version = 13")
+            }
+        }
+        if version < 14 {
+            if version == 13 { try backupBeforeMigration(label: "v14") }
+            try transaction {
+                try execute("ALTER TABLE sync_inbox ADD COLUMN graph_base TEXT")
+                try execute("ALTER TABLE sync_graph_inbox ADD COLUMN prompt_base TEXT")
+                try execute("ALTER TABLE sync_graph_heads ADD COLUMN local_hash TEXT NOT NULL DEFAULT ''")
+                try execute("CREATE TABLE sync_history (channel_id TEXT NOT NULL, event_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, base_hash TEXT NOT NULL, head_hash TEXT NOT NULL, PRIMARY KEY(channel_id, event_id))")
+                try execute("PRAGMA user_version = 14")
             }
         }
     }

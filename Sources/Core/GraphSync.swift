@@ -18,6 +18,7 @@ struct GraphEvent: Codable {
     let prompt: String
     let base: String
     let head: String
+    let promptBase: [String: String]?
 }
 
 final class GraphSync {
@@ -114,8 +115,61 @@ final class GraphSync {
         try db.query("SELECT head FROM sync_graph_heads WHERE channel_id = ? AND prompt_id = ?", [channel, prompt], map: { $0.text(0) }).first ?? ""
     }
 
+    func publishedHead(prompt: String, channel: SyncChannel) throws -> String {
+        try storedHead(channel.id, prompt)
+    }
+
+    func currentHash(prompt: String, channel: SyncChannel) throws -> String {
+        guard let id = try localID("prompt", prompt),
+              try db.query("SELECT 1 FROM prompts WHERE id = ?", [String(id)], map: { $0.int(0) }).first != nil else { return "" }
+        let published = try storedHead(channel.id, prompt)
+        if published.isEmpty {
+            let material = try db.query("SELECT (SELECT COUNT(*) FROM revisions WHERE prompt_id = ?) + (SELECT COUNT(*) FROM fold_groups WHERE prompt_id = ?) + (SELECT COUNT(*) FROM branches WHERE prompt_id = ? AND (name != 'main' OR tip_id IS NOT NULL OR origin_id IS NOT NULL))", [String(id), String(id), String(id)]) { $0.int(0) }.first ?? 0
+            if material == 0 { return "" }
+        }
+        let tree = try snapshot(promptID: id, channel: channel)
+        return digest(try encoder.encode(tree))
+    }
+
+    func contextCompatible(prompt: String, expected: String, channel: SyncChannel) throws -> Bool {
+        var cursor = try contextHead(prompt: prompt, channel: channel)
+        if cursor == expected { return true }
+        var history = try db.query("SELECT base, head FROM sync_graph_inbox WHERE channel_id = ? AND prompt_id = ? AND status = 'applied'", [channel.id, prompt]) {
+            ($0.text(0), $0.text(1))
+        }
+        history += try db.query("SELECT base_hash, head_hash FROM sync_history WHERE channel_id = ? AND kind = 'graph' AND object_id = ?", [channel.id, prompt]) {
+            ($0.text(0), $0.text(1))
+        }
+        var seen = Set<String>()
+        while seen.insert(cursor).inserted {
+            guard let previous = history.first(where: { $0.1 == cursor }) else { return false }
+            cursor = previous.0
+            if cursor == expected { return true }
+        }
+        return false
+    }
+
+    func contextHead(prompt: String, channel: SyncChannel) throws -> String {
+        let current = try currentHash(prompt: prompt, channel: channel)
+        let stored = try db.query("SELECT head, local_hash FROM sync_graph_heads WHERE channel_id = ? AND prompt_id = ?", [channel.id, prompt]) {
+            ($0.text(0), $0.text(1))
+        }.first
+        if let stored, stored.1.isEmpty || stored.1 == current { return stored.0 }
+        return current
+    }
+
     private func setHead(_ channel: String, _ prompt: String, _ hash: String) throws {
-        try db.execute("INSERT OR REPLACE INTO sync_graph_heads(channel_id, prompt_id, head) VALUES (?, ?, ?)", [channel, prompt, hash])
+        let local: String
+        if let active = try SyncEngine(store: store).activeChannel() {
+            if let id = try localID("prompt", prompt) {
+                local = digest(try encoder.encode(snapshot(promptID: id, channel: active)))
+            } else {
+                local = ""
+            }
+        } else {
+            local = hash
+        }
+        try db.execute("INSERT OR REPLACE INTO sync_graph_heads(channel_id, prompt_id, head, local_hash) VALUES (?, ?, ?, ?)", [channel, prompt, hash, local])
     }
 
     func scan(channel: SyncChannel, device: String) throws -> (sent: Int, received: Int) {
@@ -138,12 +192,14 @@ final class GraphSync {
                     let event = try decoder.decode(GraphEvent.self, from: data)
                     guard event.version == 2, event.channel == channel.id, event.device == dir.lastPathComponent,
                           file.lastPathComponent == "\(event.id)-\(digest(data)).json" else { throw StoreError.invalidInput("V2 事件校验失败") }
+                    if try db.query("SELECT 1 FROM sync_history WHERE channel_id = ? AND event_id = ? LIMIT 1", [channel.id, event.id], map: { $0.int(0) }).first != nil { continue }
                     let tree = try get(event.head, channel: channel, as: GraphTree.self)
                     for hash in tree.revisions.values { _ = try get(hash, channel: channel, as: [String: String].self) }
                     if !event.base.isEmpty { _ = try get(event.base, channel: channel, as: GraphTree.self) }
                     let exists = try db.query("SELECT 1 FROM sync_graph_inbox WHERE channel_id = ? AND event_id = ?", [channel.id, event.id], map: { $0.int(0) }).first
                     if exists == nil {
-                        try db.execute("INSERT INTO sync_graph_inbox(channel_id, event_id, prompt_id, base, head, status) VALUES (?, ?, ?, ?, ?, 'ready')", [channel.id, event.id, event.prompt, event.base, event.head])
+                        let promptBase = event.promptBase.flatMap { try? encoder.encode($0) }.map { String(decoding: $0, as: UTF8.self) }
+                        try db.execute("INSERT INTO sync_graph_inbox(channel_id, event_id, prompt_id, base, head, status, prompt_base) VALUES (?, ?, ?, ?, ?, 'ready', ?)", [channel.id, event.id, event.prompt, event.base, event.head, promptBase])
                         received += 1
                     }
                 } catch {
@@ -156,13 +212,12 @@ final class GraphSync {
         let promptIDs = try db.query("SELECT id FROM prompts", map: { $0.int(0) })
         for id in promptIDs {
             let object = try objectID("prompt", id)
-            let pending = try db.query("SELECT 1 FROM sync_graph_inbox WHERE channel_id = ? AND prompt_id = ? AND status = 'ready' LIMIT 1", [channel.id, object], map: { $0.int(0) }).first
-            if pending != nil { continue }
             let tree = try snapshot(promptID: id, channel: channel)
             let head = try put(tree, channel: channel)
             let previous = try storedHead(channel.id, object)
             if head == previous { continue }
-            let event = GraphEvent(version: 2, channel: channel.id, device: device, id: UUID().uuidString.lowercased(), prompt: object, base: previous, head: head)
+            let promptBase = try SyncEngine(store: store).current(kind: "prompt", object: object)
+            let event = GraphEvent(version: 2, channel: channel.id, device: device, id: UUID().uuidString.lowercased(), prompt: object, base: previous, head: head, promptBase: promptBase)
             let data = try encoder.encode(event)
             let dir = eventsURL.appendingPathComponent(device, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -174,24 +229,45 @@ final class GraphSync {
     }
 
     func incoming(channel: SyncChannel) throws -> [SyncIncoming] {
-        let rows = try db.query("SELECT event_id, prompt_id, base, head, status, reason FROM sync_graph_inbox WHERE channel_id = ? AND status IN ('ready','error') ORDER BY rowid ASC", [channel.id]) {
-            ($0.text(0), $0.text(1), $0.text(2), $0.text(3), $0.text(4), $0.text(5))
+        let rows = try db.query("SELECT event_id, prompt_id, base, head, status, reason, COALESCE(prompt_base, 'null') FROM sync_graph_inbox WHERE channel_id = ? AND status IN ('ready','error') ORDER BY rowid ASC", [channel.id]) {
+            ($0.text(0), $0.text(1), $0.text(2), $0.text(3), $0.text(4), $0.text(5), $0.text(6))
         }
         return try rows.map { r in
             if r.4 == "error" { return SyncIncoming(id: r.0, kind: "graph", object: r.1, base: nil, remote: nil, local: nil, conflicts: [], status: "error", reason: r.5) }
             let remote = try get(r.3, channel: channel, as: GraphTree.self)
             let predecessor = try db.query("SELECT 1 FROM sync_graph_inbox WHERE channel_id = ? AND head = ? AND event_id != ? AND status = 'ready' LIMIT 1", [channel.id, r.2, r.0], map: { $0.int(0) }).first
-            let waiting = try localID("prompt", r.1) == nil || predecessor != nil
-            var remoteMap = ["title": "版本树", "body": "\(remote.revisions.count) 个版本 · \(remote.branches.count) 条分支 · \(remote.folds.count) 个折叠组"]
-            var baseMap = [String: String](), localMap = [String: String]()
-            var conflicts = [String]()
+            var waiting = try localID("prompt", r.1) == nil || predecessor != nil
+            let promptBase = try? decoder.decode([String: String].self, from: Data(r.6.utf8))
             let promptID = try localID("prompt", r.1)
             let hasLocalRevisions = try promptID.flatMap { id in
                 try db.query("SELECT 1 FROM revisions WHERE prompt_id = ? LIMIT 1", [String(id)], map: { $0.int(0) }).first
             } != nil
+            let currentDraft = try SyncEngine(store: store).current(kind: "prompt", object: r.1)
+            let draftBaseline = try db.query("SELECT payload FROM sync_baselines WHERE channel_id = ? AND kind = 'prompt' AND object_id = ?", [channel.id, r.1]) { $0.text(0) }.first
+            let emptyHead = try storedHead(channel.id, r.1).isEmpty
+            let checkpointBootstrap = !hasLocalRevisions &&
+                emptyHead &&
+                SyncCleanup(store: store).checkpointID(channel: channel, kind: "graph", object: r.1) == r.0 &&
+                draftBaseline == SyncEngine(store: store).json(currentDraft)
+            let promptDiverged: Bool
+            if let promptBase, !checkpointBootstrap {
+                promptDiverged = try !SyncEngine(store: store).promptContextCompatible(channel: channel, object: r.1, expected: promptBase)
+                if promptDiverged {
+                    let pending = try db.query("SELECT 1 FROM sync_inbox WHERE channel_id = ? AND kind = 'prompt' AND object_id = ? AND data_json = ? AND status IN ('ready','waiting') LIMIT 1", [channel.id, r.1, SyncEngine(store: store).json(promptBase)]) { $0.int(0) }.first
+                    if pending != nil { waiting = true }
+                }
+            } else {
+                promptDiverged = false
+            }
+            var remoteMap = ["title": "版本树", "body": "\(remote.revisions.count) 个版本 · \(remote.branches.count) 条分支 · \(remote.folds.count) 个折叠组"]
+            var baseMap = [String: String](), localMap = [String: String]()
+            var conflicts = [String]()
+            var diverged = false
             if let promptID, hasLocalRevisions {
                 let base = r.2.isEmpty ? GraphTree(revisions: [:], branches: [:], folds: [:], current: [:]) : try get(r.2, channel: channel, as: GraphTree.self)
                 let local = try snapshot(promptID: promptID, channel: channel)
+                let localHead = try contextHead(prompt: r.1, channel: channel)
+                diverged = localHead != r.2 && r.3 != r.2 && localHead != r.3
                 for (object, hash) in remote.revisions where local.revisions[object] != nil && local.revisions[object] != base.revisions[object] && local.revisions[object] != hash {
                     conflicts.append(object)
                     remoteMap[object] = try revisionPreview(hash, channel: channel)
@@ -206,8 +282,8 @@ final class GraphSync {
                 }
             }
             return SyncIncoming(id: r.0, kind: "graph", object: r.1, base: baseMap, remote: remoteMap, local: localMap,
-                                conflicts: conflicts.sorted(), status: waiting ? "waiting" : conflicts.isEmpty ? "ready" : "conflict",
-                                reason: waiting ? "请先应用对应提示词或前一条版本树变更" : "")
+                                conflicts: conflicts.sorted(), status: waiting ? "waiting" : diverged || promptDiverged || !conflicts.isEmpty ? "conflict" : "ready",
+                                reason: waiting ? "请先应用对应提示词或前一条版本树变更" : promptDiverged ? "本地草稿与远端版本树的起点不同，请确认" : diverged ? "两端都修改了此提示词的版本树，请确认合并结果" : "")
         }
     }
 

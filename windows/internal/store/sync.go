@@ -26,14 +26,15 @@ type SyncChannel struct {
 }
 
 type SyncEvent struct {
-	Version int               `json:"version"`
-	Channel string            `json:"channel"`
-	Device  string            `json:"device"`
-	ID      string            `json:"id"`
-	Kind    string            `json:"kind"`
-	Object  string            `json:"object"`
-	Base    map[string]string `json:"base"`
-	Data    map[string]string `json:"data"`
+	Version   int               `json:"version"`
+	Channel   string            `json:"channel"`
+	Device    string            `json:"device"`
+	ID        string            `json:"id"`
+	Kind      string            `json:"kind"`
+	Object    string            `json:"object"`
+	Base      map[string]string `json:"base"`
+	Data      map[string]string `json:"data"`
+	GraphBase *string           `json:"graphBase,omitempty"`
 }
 
 type SyncIncoming struct {
@@ -47,6 +48,7 @@ type SyncIncoming struct {
 	Status    string            `json:"status"`
 	Reason    string            `json:"reason"`
 	Title     string            `json:"title"`
+	GraphBase string            `json:"-"`
 }
 
 type SyncScanResult struct {
@@ -344,7 +346,11 @@ func (s *Store) syncNeedsPredecessor(channel, kind, object, eventID string, base
 			if err != nil {
 				return false, err
 			}
-			if !known {
+			c, err := s.ActiveSyncChannel()
+			if err != nil {
+				return false, err
+			}
+			if !known && (c == nil || s.syncCheckpointID(c, kind, object) != eventID) {
 				return true, nil
 			}
 		}
@@ -394,6 +400,13 @@ func (s *Store) setSyncBaseline(channel, kind, object string, value map[string]s
 
 func (s *Store) publishSync(c *SyncChannel, device, kind, object string, base, data map[string]string) error {
 	event := SyncEvent{Version: 1, Channel: c.ID, Device: device, ID: domain.NewUUID(), Kind: kind, Object: object, Base: base, Data: data}
+	if kind == "prompt" {
+		head, err := s.graphHead(c.ID, object)
+		if err != nil {
+			return err
+		}
+		event.GraphBase = &head
+	}
 	bytes, err := json.Marshal(event)
 	if err != nil {
 		return err
@@ -471,10 +484,20 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 			_ = s.db.Exec("INSERT OR REPLACE INTO sync_inbox(channel_id,event_id,kind,object_id,base_json,data_json,status,reason) VALUES (?,?,'','','null','null','error',?)", c.ID, "invalid:"+filepath.Base(path), validErr.Error())
 			return nil
 		}
-		var oldKind, oldObject, oldBase, oldData string
-		err := s.db.QueryRow("SELECT kind,object_id,base_json,data_json FROM sync_inbox WHERE channel_id = ? AND event_id = ?", c.ID, event.ID).Scan(&oldKind, &oldObject, &oldBase, &oldData)
+		var compacted int
+		if err := s.db.QueryRow("SELECT 1 FROM sync_history WHERE channel_id=? AND event_id=?", c.ID, event.ID).Scan(&compacted); err == nil {
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var oldKind, oldObject, oldBase, oldData, oldGraph string
+		err := s.db.QueryRow("SELECT kind,object_id,base_json,data_json,COALESCE(graph_base,'-') FROM sync_inbox WHERE channel_id = ? AND event_id = ?", c.ID, event.ID).Scan(&oldKind, &oldObject, &oldBase, &oldData, &oldGraph)
 		if err == nil {
-			if oldKind != event.Kind || oldObject != event.Object || oldBase != syncJSON(event.Base) || oldData != syncJSON(event.Data) {
+			graphBase := "-"
+			if event.GraphBase != nil {
+				graphBase = *event.GraphBase
+			}
+			if oldKind != event.Kind || oldObject != event.Object || oldBase != syncJSON(event.Base) || oldData != syncJSON(event.Data) || oldGraph != graphBase {
 				_ = s.db.Exec("INSERT OR REPLACE INTO sync_inbox(channel_id,event_id,kind,object_id,base_json,data_json,status,reason) VALUES (?,?,'','','null','null','error',?)", c.ID, "invalid:"+filepath.Base(path), "同一变更编号出现不同内容")
 			}
 			return nil
@@ -488,7 +511,7 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 		}
 		_, conflicts := mergeSync(event.Base, local, event.Data)
 		status := "ready"
-		if len(conflicts) > 0 {
+		if len(conflicts) > 0 || (!syncEqual(local, event.Base) && !syncEqual(event.Data, event.Base) && !syncEqual(local, event.Data)) {
 			status = "conflict"
 		}
 		waiting, err := s.syncNeedsPredecessor(c.ID, event.Kind, event.Object, event.ID, event.Base, event.Data)
@@ -498,30 +521,12 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 		if waiting {
 			status = "waiting"
 		}
-		if err := s.db.Exec("INSERT INTO sync_inbox(channel_id,event_id,kind,object_id,base_json,data_json,status) VALUES (?,?,?,?,?,?,?)", c.ID, event.ID, event.Kind, event.Object, syncJSON(event.Base), syncJSON(event.Data), status); err != nil {
+		if err := s.db.Exec("INSERT INTO sync_inbox(channel_id,event_id,kind,object_id,base_json,data_json,status,graph_base) VALUES (?,?,?,?,?,?,?,?)", c.ID, event.ID, event.Kind, event.Object, syncJSON(event.Base), syncJSON(event.Data), status, event.GraphBase); err != nil {
 			return err
 		}
 		result.Received++
 		return nil
 	})
-	if err != nil {
-		return result, err
-	}
-	blocked := map[string]bool{}
-	rows, err := s.db.Query("SELECT kind, object_id FROM sync_inbox WHERE channel_id = ? AND status IN ('ready','conflict','waiting')", c.ID)
-	if err != nil {
-		return result, err
-	}
-	for rows.Next() {
-		var kind, object string
-		if err := rows.Scan(&kind, &object); err != nil {
-			rows.Close()
-			return result, err
-		}
-		blocked[kind+":"+object] = true
-	}
-	err = rows.Err()
-	rows.Close()
 	if err != nil {
 		return result, err
 	}
@@ -531,9 +536,6 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 			return result, err
 		}
 		for _, object := range objects {
-			if blocked[kind+":"+object] {
-				continue
-			}
 			current, err := s.syncCurrent(kind, object)
 			if err != nil {
 				return result, err
@@ -576,6 +578,7 @@ func (s *Store) ScanSyncV2() (SyncScanResult, error) {
 	}
 	v1.Sent += graph.Sent
 	v1.Received += graph.Received
+	_ = s.syncCleanup(c, device)
 	return v1, nil
 }
 
@@ -587,20 +590,21 @@ func (s *Store) SyncIncoming() ([]SyncIncoming, error) {
 	if c == nil {
 		return []SyncIncoming{}, nil
 	}
-	rows, err := s.db.Query("SELECT event_id,kind,object_id,base_json,data_json,status,reason FROM sync_inbox WHERE channel_id = ? AND status IN ('ready','conflict','waiting','error') ORDER BY rowid DESC", c.ID)
+	rows, err := s.db.Query("SELECT event_id,kind,object_id,base_json,data_json,status,reason,COALESCE(graph_base,'-') FROM sync_inbox WHERE channel_id = ? AND status IN ('ready','conflict','waiting','error') ORDER BY rowid DESC", c.ID)
 	if err != nil {
 		return nil, err
 	}
 	items := []SyncIncoming{}
 	for rows.Next() {
 		var item SyncIncoming
-		var base, remote string
-		if err := rows.Scan(&item.ID, &item.Kind, &item.Object, &base, &remote, &item.Status, &item.Reason); err != nil {
+		var base, remote, graphBase string
+		if err := rows.Scan(&item.ID, &item.Kind, &item.Object, &base, &remote, &item.Status, &item.Reason, &graphBase); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		item.Base = parseSyncJSON(base)
 		item.Remote = parseSyncJSON(remote)
+		item.GraphBase = graphBase
 		items = append(items, item)
 	}
 	err = rows.Err()
@@ -614,18 +618,44 @@ func (s *Store) SyncIncoming() ([]SyncIncoming, error) {
 		if err != nil {
 			return nil, err
 		}
+		bootstrap := item.Local == nil && s.syncCheckpointID(c, item.Kind, item.Object) == item.ID
 		_, conflicts := mergeSync(item.Base, item.Local, item.Remote)
+		if bootstrap {
+			conflicts = nil
+		}
 		item.Conflicts = append([]string{}, conflicts...)
+		graphDiverged := false
+		if !bootstrap && item.Kind == "prompt" && item.GraphBase != "-" {
+			compatible, graphErr := s.graphContextCompatible(c, item.Object, item.GraphBase)
+			if graphErr != nil {
+				return nil, graphErr
+			}
+			graphDiverged = !compatible
+		}
+		graphPending := false
+		if graphDiverged {
+			var exists int
+			checkErr := s.db.QueryRow("SELECT 1 FROM sync_graph_inbox WHERE channel_id=? AND prompt_id=? AND head=? AND status='ready' LIMIT 1", c.ID, item.Object, item.GraphBase).Scan(&exists)
+			if checkErr != nil && !errors.Is(checkErr, sql.ErrNoRows) {
+				return nil, checkErr
+			}
+			graphPending = checkErr == nil
+		}
 		if item.Status != "error" {
 			waiting, err := s.syncNeedsPredecessor(c.ID, item.Kind, item.Object, item.ID, item.Base, item.Remote)
 			if err != nil {
 				return nil, err
 			}
-			if waiting {
+			if waiting || graphPending {
 				item.Status = "waiting"
 				item.Reason = "等待前置变更或引用的文件夹"
-			} else if len(item.Conflicts) > 0 {
+			} else if graphDiverged || len(item.Conflicts) > 0 || (!bootstrap && !syncEqual(item.Local, item.Base) && !syncEqual(item.Remote, item.Base) && !syncEqual(item.Local, item.Remote)) {
 				item.Status = "conflict"
+				if graphDiverged {
+					item.Reason = "本地版本树与远端变更的起点不同，请确认"
+				} else {
+					item.Reason = "两端都从同一状态修改了此项目，请确认合并结果"
+				}
 			} else {
 				item.Status = "ready"
 			}
@@ -664,6 +694,65 @@ func (s *Store) SyncIncomingV2() ([]SyncIncoming, error) {
 		return nil, err
 	}
 	return append(v1, graph...), nil
+}
+
+func (s *Store) syncPromptContextCompatible(c *SyncChannel, object string, expected map[string]string) (bool, error) {
+	current, err := s.syncCurrent("prompt", object)
+	if err != nil {
+		return false, err
+	}
+	cursor, target := graphHash([]byte(syncJSON(current))), graphHash([]byte(syncJSON(expected)))
+	if cursor == target {
+		return true, nil
+	}
+	rows, err := s.db.Query("SELECT base_json,data_json FROM sync_inbox WHERE channel_id=? AND kind='prompt' AND object_id=? AND status='applied'", c.ID, object)
+	if err != nil {
+		return false, err
+	}
+	history := map[string]string{}
+	for rows.Next() {
+		var base, data string
+		if err := rows.Scan(&base, &data); err != nil {
+			rows.Close()
+			return false, err
+		}
+		history[graphHash([]byte(data))] = graphHash([]byte(base))
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return false, err
+	}
+	rows, err = s.db.Query("SELECT base_hash,head_hash FROM sync_history WHERE channel_id=? AND kind='prompt' AND object_id=?", c.ID, object)
+	if err != nil {
+		return false, err
+	}
+	for rows.Next() {
+		var base, head string
+		if err := rows.Scan(&base, &head); err != nil {
+			rows.Close()
+			return false, err
+		}
+		history[head] = base
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return false, err
+	}
+	seen := map[string]bool{}
+	for !seen[cursor] {
+		seen[cursor] = true
+		previous, ok := history[cursor]
+		if !ok {
+			return false, nil
+		}
+		cursor = previous
+		if cursor == target {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func syncNull(value string) any {
@@ -796,6 +885,10 @@ func (s *Store) ApplySync(eventID string, remoteFields []string) error {
 		return domain.InvalidInput("待处理变更不存在")
 	}
 	merged, conflicts := mergeSync(item.Base, item.Local, item.Remote)
+	if item.Local == nil && s.syncCheckpointID(c, item.Kind, item.Object) == item.ID {
+		merged = item.Remote
+		conflicts = nil
+	}
 	choices := map[string]bool{}
 	for _, field := range remoteFields {
 		choices[field] = true

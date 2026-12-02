@@ -67,6 +67,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var promptName = ""
     @Published var renamingPromptID: Int?
     @Published var errorMessage: String?
+    @Published var syncMessage: String?
     @Published var confirmPurgePromptID: Int?
     @Published var confirmDeleteFolder = false
     @Published var confirmPurgeAllTrash = false
@@ -599,6 +600,31 @@ final class LibraryViewModel: ObservableObject {
 
     func autoSaveTick() {
         for session in sessions { session.autoSaveTick() }
+    }
+
+    func autoSyncTick() {
+        let engine = SyncEngine(store: store)
+        do {
+            guard try engine.activeChannel() != nil else { return }
+            _ = try engine.scanV2()
+            guard !sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) else { return }
+            var applied = false
+            for _ in 0..<100 {
+                let items = try engine.incomingV2()
+                guard let item = items.first(where: { $0.status == "ready" }) else { break }
+                try engine.apply(item.id)
+                applied = true
+            }
+            if applied {
+                for session in sessions {
+                    session.refreshDraftFields()
+                    try session.loadGraph()
+                }
+            }
+            syncMessage = nil
+        } catch {
+            syncMessage = error.localizedDescription
+        }
     }
 
     func flush() {
