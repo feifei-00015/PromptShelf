@@ -73,7 +73,7 @@ export function renderSyncSettings(): HTMLElement {
       h('h3', {}, t('待处理与异常')),
       ...(status?.incoming.length ? status.incoming.map((item) => renderIncoming(item, choices, run))
         : [h('p', { class: 'muted small' }, t('没有待处理的远端变更'))]),
-      h('p', { class: 'muted small' }, t('第一版同步文件夹和提示词当前草稿、标签及简介。版本历史、分支、折叠组、工作台和快捷球暂不传输；已有版本记录仍留在本机。正式变更文件暂不自动删除。')),
+      h('p', { class: 'muted small' }, t('V2 使用内容哈希对象同步版本节点、分支和折叠组；请先应用提示词，再应用对应版本树。工作台和快捷球仍只保存在本机。')),
     );
   };
 
@@ -101,7 +101,7 @@ function renderIncoming(item: SyncIncoming, choices: Map<string, Set<string>>,
       } }, h('option', { value: 'local', selected: !selected.has(field) }, t('保留本地')),
       h('option', { value: 'remote', selected: selected.has(field) }, t('采用远端')));
       card.append(h('div', { class: 'sync-diff' },
-        h('strong', {}, field),
+        h('strong', {}, item.kind === 'graph' ? `${t('版本对象')} ${field.slice(0, 8)}` : field),
         h('p', {}, `${t('共同起点')}：${preview(item.base?.[field])}`),
         h('p', {}, `${t('本地')}：${preview(item.local?.[field])}`),
         h('p', {}, `${t('远端')}：${preview(item.remote?.[field])}`), select));
@@ -128,6 +128,7 @@ function renderIncoming(item: SyncIncoming, choices: Map<string, Set<string>>,
             if (!prompt) continue;
             pane.title = prompt.title; pane.body = prompt.body; pane.tags = prompt.tags;
             pane.summary = prompt.summary; pane.author = prompt.author; pane.styles = prompt.placeholderStyles;
+            if (item.kind === 'graph') pane.graph = await api.loadGraph(pane.promptID);
           }
           notify();
         }) }, t('应用结果')),

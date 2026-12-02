@@ -714,7 +714,7 @@ check(mergeSchema.contains("locked") && mergeSchema.contains("merged_from_id") &
       "合并、锁定与虚节点字段已迁移")
 
 let schemaVersion = try store.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(schemaVersion == 12, "schema reaches v12")
+check(schemaVersion == 13, "schema reaches v13")
 
 // MARK: - 旧库迁移
 
@@ -737,7 +737,7 @@ check(migrated.prompts.first?.body == "新内容" && migrated.branches.first?.na
 let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
 check(files.contains { $0.hasPrefix("prompts.pre-v2-") }, "migration backup")
 let migratedVersion = try migrated.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(migratedVersion == 12, "old fixture migrates to v12")
+check(migratedVersion == 13, "old fixture migrates to v13")
 
 // MARK: - 数据库快照（更换存储位置）
 
@@ -749,7 +749,7 @@ try migrated.snapshotDatabase(to: snapshotURL)
 let snapshotStore = try LibraryStore(databaseURL: snapshotURL)
 check(snapshotStore.prompts.count == migrated.prompts.count, "snapshot keeps prompts")
 let snapshotVersion = try snapshotStore.database.query("PRAGMA user_version") { $0.int(0) }.first
-check(snapshotVersion == 12, "snapshot keeps schema version")
+check(snapshotVersion == 13, "snapshot keeps schema version")
 
 // MARK: - 共享目录同步 v1
 
@@ -811,16 +811,123 @@ _ = try engineB.configure(kind: "cloud", path: otherSyncDir.path)
 let switchedSync = try engineB.scan()
 check(switchedSync.received == 0, "切换通道后不读取旧目录")
 
+// MARK: - V2 内容对象与并发分叉
+
+let v2Dir = dir.appendingPathComponent("sync-v2", isDirectory: true)
+try FileManager.default.createDirectory(at: v2Dir, withIntermediateDirectories: true)
+let v2A = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-a.sqlite"))
+let v2B = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-b.sqlite"))
+let graphA = SyncEngine(store: v2A), graphB = SyncEngine(store: v2B)
+_ = try graphA.configure(kind: "cloud", path: v2Dir.path)
+_ = try graphB.configure(kind: "cloud", path: v2Dir.path)
+let graphPrompt = try v2A.createDraftPrompt(folderID: nil)
+for number in 1...3 {
+    _ = try v2A.saveDraft(promptID: graphPrompt, title: "版本对象", body: "正文 \(number)", tags: "")
+    _ = try v2A.commit(promptID: graphPrompt, versionName: "v\(number)", note: "")
+}
+let v2First = try graphA.scanV2()
+check(v2First.sent == 2, "三次提交一次扫描只发布草稿和树头")
+let objectDir = v2Dir.appendingPathComponent("PromptShelfSync/v2/objects")
+func objectCount() throws -> Int {
+    guard let enumerator = FileManager.default.enumerator(at: objectDir, includingPropertiesForKeys: nil) else { return 0 }
+    return enumerator.allObjects.compactMap { $0 as? URL }.filter { $0.pathExtension == "json" }.count
+}
+let firstObjectCount = try objectCount()
+check(firstObjectCount == 4, "三个版本节点和一个树对象")
+_ = try graphB.scanV2()
+for item in try graphB.incomingV2().filter({ $0.kind == "prompt" }) { try graphB.apply(item.id) }
+for item in try graphB.incomingV2().filter({ $0.kind == "graph" }) { try graphB.apply(item.id) }
+let graphPromptB = v2B.prompts.first!.id
+try v2B.loadRevisions(for: graphPromptB)
+check(v2B.revisions.count == 3 && v2B.branches.count == 1, "V2 首次导入保留版本和主分支")
+let importedRescan = try graphB.scanV2()
+check(importedRescan.sent == 0, "导入后不回传相同对象")
+_ = try v2A.saveDraft(promptID: graphPrompt, title: "版本对象", body: "来自 A", tags: "")
+_ = try v2A.commit(promptID: graphPrompt, versionName: "v4a", note: "")
+let incrementalScan = try graphA.scanV2()
+check(incrementalScan.sent == 2, "A 新提交产生草稿和树头")
+let secondObjectCount = try objectCount()
+check(secondObjectCount == 6, "新提交只增加版本对象和树对象")
+_ = try v2B.saveDraft(promptID: graphPromptB, title: "版本对象", body: "来自 B", tags: "")
+_ = try v2B.commit(promptID: graphPromptB, versionName: "v4b", note: "")
+_ = try graphB.scanV2()
+for item in try graphB.incomingV2().filter({ $0.kind == "graph" && $0.status == "ready" }) { try graphB.apply(item.id) }
+try v2B.loadRevisions(for: graphPromptB)
+check(v2B.revisions.count == 5 && v2B.branches.count == 2, "并发提交保留两个版本和分叉")
+let conflictDir = dir.appendingPathComponent("sync-v2-conflict", isDirectory: true)
+try FileManager.default.createDirectory(at: conflictDir, withIntermediateDirectories: true)
+let conflictA = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-conflict-a.sqlite"))
+let conflictB = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-conflict-b.sqlite"))
+let conflictEngineA = SyncEngine(store: conflictA), conflictEngineB = SyncEngine(store: conflictB)
+_ = try conflictEngineA.configure(kind: "cloud", path: conflictDir.path)
+_ = try conflictEngineB.configure(kind: "cloud", path: conflictDir.path)
+let conflictPromptA = try conflictA.createDraftPrompt(folderID: nil)
+_ = try conflictA.saveDraft(promptID: conflictPromptA, title: "版本冲突", body: "共同正文", tags: "")
+_ = try conflictA.commit(promptID: conflictPromptA, versionName: "共同版本", note: "")
+_ = try conflictEngineA.scanV2()
+_ = try conflictEngineB.scanV2()
+for item in try conflictEngineB.incomingV2().filter({ $0.kind == "prompt" }) { try conflictEngineB.apply(item.id) }
+for item in try conflictEngineB.incomingV2().filter({ $0.kind == "graph" }) { try conflictEngineB.apply(item.id) }
+let conflictPromptB = conflictB.prompts.first!.id
+try conflictA.loadRevisions(for: conflictPromptA)
+try conflictB.loadRevisions(for: conflictPromptB)
+let sharedARevision = conflictA.revisions.first!.id, sharedBRevision = conflictB.revisions.first!.id
+try conflictA.renameRevision(promptID: conflictPromptA, revisionID: sharedARevision, name: "A 版本名")
+try conflictB.renameRevision(promptID: conflictPromptB, revisionID: sharedBRevision, name: "B 版本名")
+_ = try conflictEngineA.scanV2()
+_ = try conflictEngineB.scanV2()
+let graphConflict = try conflictEngineB.incomingV2().first { $0.kind == "graph" && !$0.conflicts.isEmpty }
+check(graphConflict != nil && graphConflict?.status == "conflict", "同一版本节点并发修改显示冲突")
+if let graphConflict, let field = graphConflict.conflicts.first {
+    check(graphConflict.local?[field]?.contains("B 版本名") == true && graphConflict.remote?[field]?.contains("A 版本名") == true,
+          "版本节点冲突展示本地和远端内容")
+    try conflictEngineB.apply(graphConflict.id, remoteFields: [field])
+    try conflictB.loadRevisions(for: conflictPromptB)
+    check(conflictB.revisions.first { $0.id == sharedBRevision }?.versionName == "A 版本名", "冲突可选远端版本节点")
+}
+
+let sequenceDir = dir.appendingPathComponent("sync-v2-sequence", isDirectory: true)
+try FileManager.default.createDirectory(at: sequenceDir, withIntermediateDirectories: true)
+let sequenceA = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-sequence-a.sqlite"))
+let sequenceB = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-sequence-b.sqlite"))
+let sequenceEngineA = SyncEngine(store: sequenceA), sequenceEngineB = SyncEngine(store: sequenceB)
+_ = try sequenceEngineA.configure(kind: "cloud", path: sequenceDir.path)
+_ = try sequenceEngineB.configure(kind: "cloud", path: sequenceDir.path)
+let sequencePrompt = try sequenceA.createDraftPrompt(folderID: nil)
+for number in 1...2 {
+    _ = try sequenceA.saveDraft(promptID: sequencePrompt, title: "顺序测试", body: "第 \(number) 版", tags: "")
+    _ = try sequenceA.commit(promptID: sequencePrompt, versionName: "v\(number)", note: "")
+    _ = try sequenceEngineA.scanV2()
+}
+_ = try sequenceEngineB.scanV2()
+for item in try sequenceEngineB.incomingV2().filter({ $0.kind == "prompt" && $0.status == "ready" }) { try sequenceEngineB.apply(item.id) }
+let waitingSequence = try sequenceEngineB.incomingV2().filter { $0.kind == "graph" && $0.status == "waiting" }
+check(waitingSequence.count == 1, "后续树事件等待前置事件")
+for _ in 1...2 {
+    let ready = try sequenceEngineB.incomingV2().first { $0.kind == "graph" && $0.status == "ready" }
+    check(ready != nil, "版本树事件按依赖顺序可处理")
+    if let ready { try sequenceEngineB.apply(ready.id) }
+}
+try sequenceB.loadRevisions(for: sequenceB.prompts.first!.id)
+check(sequenceB.revisions.count == 2 && sequenceB.branches.count == 1, "连续事件导入后树完整")
+
 if let crossRoot = ProcessInfo.processInfo.environment["PROMPTSHELF_CROSS_SYNC_DIR"] {
     let root = URL(fileURLWithPath: crossRoot, isDirectory: true)
     let shared = root.appendingPathComponent("transport", isDirectory: true)
     try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
     let mode = ProcessInfo.processInfo.environment["PROMPTSHELF_CROSS_SYNC_MODE"]
     let macStore = try LibraryStore(databaseURL: root.appendingPathComponent("mac.sqlite"),
-                                    seedExampleData: mode == "complex-publish")
+                                    seedExampleData: mode == "complex-publish" || mode == "complex-v2-publish")
     let macEngine = SyncEngine(store: macStore)
     _ = try macEngine.configure(kind: "cloud", path: shared.path)
-    if mode == "complex-publish" {
+    if mode == "complex-v2-publish" {
+        let weekly = macStore.prompts.first { $0.title == "周报生成" }!
+        try macStore.loadRevisions(for: weekly.id)
+        check(macStore.revisions.count == 15 && macStore.branches.count == 4 && macStore.foldGroups.count == 2,
+              "V2 复杂树测试数据完整")
+        let result = try macEngine.scanV2()
+        check(result.sent == 5, "V2 发布两条提示词版本树")
+    } else if mode == "complex-publish" {
         let weekly = macStore.prompts.first { $0.title == "周报生成" }!
         try macStore.loadRevisions(for: weekly.id)
         check(macStore.revisions.count == 15 && macStore.branches.count == 4 && macStore.foldGroups.count == 2,

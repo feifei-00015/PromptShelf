@@ -59,7 +59,7 @@ struct SyncSettingsView: View {
                 HStack {
                     Button("扫描并发布") {
                         perform {
-                            let result = try engine.scan()
+                            let result = try engine.scanV2()
                             message = "已发布 \(result.sent) 项，收到 \(result.received) 项"
                             try refresh()
                         }
@@ -77,7 +77,7 @@ struct SyncSettingsView: View {
                 ForEach(items) { item in
                     incomingCard(item)
                 }
-                Text("第一版同步文件夹和提示词当前草稿、标签及简介。版本历史、分支、折叠组、工作台和快捷球暂不传输；已有版本记录仍留在本机。正式变更文件暂不自动删除。")
+                Text("V2 使用内容哈希对象同步版本节点、分支和折叠组；文件夹与草稿继续使用字段合并。请先应用提示词，再应用对应版本树。工作台和快捷球仍只保存在本机。正式变更文件暂不自动删除。")
                     .font(.caption2).foregroundStyle(.secondary)
             }
             .padding(14)
@@ -100,7 +100,7 @@ struct SyncSettingsView: View {
             } else {
                 ForEach(item.conflicts, id: \.self) { field in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(field).font(.caption.weight(.medium))
+                        Text(item.kind == "graph" ? "版本对象 \(field.prefix(8))" : field).font(.caption.weight(.medium))
                         Text("共同起点：\(preview(item.base?[field]))")
                             .font(.caption2).lineLimit(4).textSelection(.enabled)
                         Text("本地：\(preview(item.local?[field]))")
@@ -128,9 +128,9 @@ struct SyncSettingsView: View {
                                 throw StoreError.invalidInput("请先暂存或关闭正在编辑的提示词，再应用远端变更")
                             }
                             try engine.apply(item.id, remoteFields: remoteChoices[item.id] ?? [])
-                            if item.kind == "prompt" {
+                            if item.kind == "prompt" || item.kind == "graph" {
                                 for session in model.sessions {
-                                    session.refreshDraftFields()
+                                    if item.kind == "prompt" { session.refreshDraftFields() }
                                     try session.loadGraph()
                                 }
                             }
@@ -168,7 +168,7 @@ struct SyncSettingsView: View {
     private func refresh() throws {
         channels = try engine.channels()
         active = try engine.activeChannel()
-        items = try engine.incoming()
+        items = try engine.incomingV2()
         if let active { kind = active.kind; path = active.path }
     }
 

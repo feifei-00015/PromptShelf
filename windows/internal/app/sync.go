@@ -35,7 +35,7 @@ func (s *Service) syncStatusLocked() (SyncStatusResult, error) {
 	if err != nil {
 		return result, err
 	}
-	result.Incoming, err = s.store.SyncIncoming()
+	result.Incoming, err = s.store.SyncIncomingV2()
 	return result, err
 }
 
@@ -69,7 +69,7 @@ func (s *Service) SyncDeactivate() (SyncStatusResult, error) {
 func (s *Service) SyncScan() (store.SyncScanResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.store.ScanSync()
+	return s.store.ScanSyncV2()
 }
 
 func (s *Service) SyncApply(req SyncApplyRequest) (SyncStatusResult, error) {

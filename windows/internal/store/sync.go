@@ -557,6 +557,28 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 	return result, nil
 }
 
+func (s *Store) ScanSyncV2() (SyncScanResult, error) {
+	v1, err := s.ScanSync()
+	if err != nil {
+		return v1, err
+	}
+	c, err := s.ActiveSyncChannel()
+	if err != nil {
+		return v1, err
+	}
+	device, err := s.syncDeviceID()
+	if err != nil {
+		return v1, err
+	}
+	graph, err := s.scanGraph(c, device)
+	if err != nil {
+		return v1, err
+	}
+	v1.Sent += graph.Sent
+	v1.Received += graph.Received
+	return v1, nil
+}
+
 func (s *Store) SyncIncoming() ([]SyncIncoming, error) {
 	c, err := s.ActiveSyncChannel()
 	if err != nil {
@@ -626,6 +648,22 @@ func (s *Store) SyncIncoming() ([]SyncIncoming, error) {
 		}
 	}
 	return items, nil
+}
+
+func (s *Store) SyncIncomingV2() ([]SyncIncoming, error) {
+	v1, err := s.SyncIncoming()
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.ActiveSyncChannel()
+	if err != nil || c == nil {
+		return v1, err
+	}
+	graph, err := s.graphIncoming(c)
+	if err != nil {
+		return nil, err
+	}
+	return append(v1, graph...), nil
 }
 
 func syncNull(value string) any {
@@ -723,6 +761,19 @@ func (s *Store) writeSync(kind, object string, value map[string]string) error {
 }
 
 func (s *Store) ApplySync(eventID string, remoteFields []string) error {
+	if c, err := s.ActiveSyncChannel(); err != nil {
+		return err
+	} else if c != nil {
+		var exists int
+		if err := s.db.QueryRow("SELECT 1 FROM sync_graph_inbox WHERE channel_id=? AND event_id=? AND status='ready'", c.ID, eventID).Scan(&exists); err == nil {
+			if err := s.applyGraph(c, eventID, remoteFields); err != nil {
+				return err
+			}
+			return s.Reload()
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
 	c, err := s.ActiveSyncChannel()
 	if err != nil {
 		return err
@@ -783,6 +834,16 @@ func (s *Store) ApplySync(eventID string, remoteFields []string) error {
 }
 
 func (s *Store) RejectSync(eventID string) error {
+	if c, err := s.ActiveSyncChannel(); err != nil {
+		return err
+	} else if c != nil {
+		var exists int
+		if err := s.db.QueryRow("SELECT 1 FROM sync_graph_inbox WHERE channel_id=? AND event_id=? AND status='ready'", c.ID, eventID).Scan(&exists); err == nil {
+			return s.rejectGraph(c, eventID)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
 	c, err := s.ActiveSyncChannel()
 	if err != nil {
 		return err

@@ -941,7 +941,7 @@ func (s *Service) ImportDatabase(path string) (Bootstrap, error) {
 	if version < 11 {
 		return Bootstrap{}, domain.InvalidInput("这个数据库由更旧的版本创建，请先用 macOS 版打开并升级后再导入")
 	}
-	if version > 12 {
+	if version > 13 {
 		return Bootstrap{}, domain.InvalidInput("这个数据库来自更新的客户端，请先升级 PromptShelf")
 	}
 

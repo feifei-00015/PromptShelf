@@ -453,7 +453,7 @@ func TestImportDatabaseReplacesAndValidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := newer.Database().Exec("PRAGMA user_version = 13"); err != nil {
+	if err := newer.Database().Exec("PRAGMA user_version = 14"); err != nil {
 		t.Fatal(err)
 	}
 	newer.Close()

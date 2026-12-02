@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// v1 synchronizes folder structure and current prompt drafts. Version history stays local.
+/// V1 synchronizes folder structure and drafts; GraphSync adds V2 version objects.
 /// Both clients use the same directory protocol and keep the active SQLite outside it.
 struct SyncChannel: Identifiable, Codable {
     let id: String
@@ -161,12 +161,19 @@ final class SyncEngine {
         return (sent, received)
     }
 
+    func scanV2() throws -> (sent: Int, received: Int) {
+        let v1 = try scan()
+        guard let channel = try activeChannel() else { throw StoreError.invalidInput("请先选择同步目录") }
+        let graph = try GraphSync(store: store).scan(channel: channel, device: deviceID())
+        return (v1.sent + graph.sent, v1.received + graph.received)
+    }
+
     func incoming() throws -> [SyncIncoming] {
         guard let channel = try activeChannel() else { return [] }
         let rows = try db.query("SELECT event_id, kind, object_id, base_json, data_json, status, reason FROM sync_inbox WHERE channel_id = ? AND status IN ('ready','conflict','waiting','error') ORDER BY rowid DESC", [channel.id]) {
             ($0.text(0), $0.text(1), $0.text(2), $0.text(3), $0.text(4), $0.text(5), $0.text(6))
         }
-        return try rows.map { row in
+        let v1 = try rows.map { row in
             let base = decodeMap(row.3), remote = decodeMap(row.4)
             let local = try current(kind: row.1, object: row.2)
             let conflicts = merge(base: base, local: local, remote: remote).conflicts
@@ -179,9 +186,20 @@ final class SyncEngine {
                                 status: row.5 == "error" ? "error" : waiting ? "waiting" : conflicts.isEmpty ? "ready" : "conflict",
                                 reason: waiting ? "等待前置变更或引用的文件夹" : row.6)
         }
+        return v1
+    }
+
+    func incomingV2() throws -> [SyncIncoming] {
+        let v1 = try incoming()
+        guard let channel = try activeChannel() else { return v1 }
+        return v1 + (try GraphSync(store: store).incoming(channel: channel))
     }
 
     func apply(_ eventID: String, remoteFields: Set<String> = []) throws {
+        if let channel = try activeChannel(), try GraphSync(store: store).incoming(channel: channel).contains(where: { $0.id == eventID }) {
+            try GraphSync(store: store).apply(eventID, channel: channel, remoteFields: remoteFields)
+            return
+        }
         guard let channel = try activeChannel(), let item = try incoming().first(where: { $0.id == eventID }),
               item.status != "error", item.status != "waiting" else { throw StoreError.invalidInput("待处理变更尚不可应用") }
         let result = merge(base: item.base, local: try current(kind: item.kind, object: item.object), remote: item.remote)
@@ -203,6 +221,10 @@ final class SyncEngine {
     }
 
     func reject(_ eventID: String) throws {
+        if let channel = try activeChannel(), try GraphSync(store: store).incoming(channel: channel).contains(where: { $0.id == eventID }) {
+            try GraphSync(store: store).reject(eventID, channel: channel)
+            return
+        }
         guard let channel = try activeChannel(),
               let item = try incoming().first(where: { $0.id == eventID && $0.status != "error" }) else { return }
         try db.transaction {

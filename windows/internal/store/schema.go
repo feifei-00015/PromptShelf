@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// migrate creates the base tables and walks the schema to user_version=12,
+// migrate creates the base tables and walks the schema to user_version=13,
 // exactly like Sources/Core/Schema.swift. Each step keeps the pre-upgrade
 // snapshot the macOS version keeps.
 func (s *Store) migrate() error {
@@ -301,6 +301,20 @@ func (s *Store) migrateVersioning() error {
 			`CREATE TABLE sync_baselines (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(channel_id, kind, object_id))`,
 			`CREATE TABLE sync_inbox (channel_id TEXT NOT NULL, event_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, base_json TEXT NOT NULL, data_json TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', PRIMARY KEY(channel_id, event_id))`,
 			`PRAGMA user_version = 12`,
+		); err != nil {
+			return err
+		}
+	}
+	if version < 13 {
+		if version == 12 {
+			if err := s.backupBeforeMigration("v13"); err != nil {
+				return err
+			}
+		}
+		if err := s.stepTransaction(
+			`CREATE TABLE sync_graph_heads (channel_id TEXT NOT NULL, prompt_id TEXT NOT NULL, head TEXT NOT NULL, PRIMARY KEY(channel_id, prompt_id))`,
+			`CREATE TABLE sync_graph_inbox (channel_id TEXT NOT NULL, event_id TEXT NOT NULL, prompt_id TEXT NOT NULL, base TEXT NOT NULL, head TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', PRIMARY KEY(channel_id, event_id))`,
+			`PRAGMA user_version = 13`,
 		); err != nil {
 			return err
 		}
