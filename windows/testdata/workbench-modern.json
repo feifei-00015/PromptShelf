@@ -1,0 +1,36 @@
+{
+  "cards": [
+    {
+      "id": "3F2504E0-4F89-41D3-9A0C-0305E82C3301",
+      "name": "组一",
+      "color": "#5DADE2",
+      "body": "开头【项目背景】。",
+      "styles": [
+        { "location": 2, "length": 6, "color": "#5DADE2" }
+      ],
+      "sourceID": 7,
+      "collapsed": false,
+      "groupID": "11111111-2222-4333-8444-555555555555"
+    },
+    {
+      "id": "3F2504E0-4F89-41D3-9A0C-0305E82C3302",
+      "name": "组二",
+      "color": "#66BB88",
+      "body": "结尾【技术栈（c2）】。",
+      "styles": [],
+      "sourceID": null,
+      "collapsed": true,
+      "groupID": "11111111-2222-4333-8444-555555555555"
+    },
+    {
+      "id": "3F2504E0-4F89-41D3-9A0C-0305E82C3303",
+      "name": "独立卡片",
+      "color": "#E8A23A",
+      "body": "",
+      "styles": [],
+      "sourceID": null,
+      "collapsed": false,
+      "groupID": null
+    }
+  ]
+}

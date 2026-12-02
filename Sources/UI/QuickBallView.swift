@@ -3,11 +3,9 @@ import SwiftUI
 
 // MARK: - 栏位状态
 
-enum QuickBallSlotState {
+enum QuickBallSlotState: Equatable {
     case empty
     case assigned(Prompt)
-    /// 栏位里记着提示词，但提示词已经被永久删除。
-    case missing
 }
 
 /// 10 个栏位共用一条从琥珀到靛蓝的阶梯色带，序号越大颜色越深，
@@ -266,7 +264,6 @@ private struct QuickBallSlotRow: View {
     private var rowTitle: String {
         switch state {
         case .assigned(let prompt): return prompt.title
-        case .missing: return AppLocalization.string("提示词已删除")
         case .empty: return AppLocalization.string("未设置")
         }
     }
@@ -275,7 +272,7 @@ private struct QuickBallSlotRow: View {
         switch state {
         case .assigned(let prompt):
             return prompt.body.split(separator: "\n").first.map(String.init) ?? ""
-        case .missing, .empty:
+        case .empty:
             return ""
         }
     }

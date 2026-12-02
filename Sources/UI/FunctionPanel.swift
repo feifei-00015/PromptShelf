@@ -6,6 +6,7 @@ enum FunctionPanelPage: String, CaseIterable, Identifiable, Hashable {
     case versionTree
     case workbench
     case quickBall
+    case sync
 
     var id: String { rawValue }
 
@@ -14,6 +15,7 @@ enum FunctionPanelPage: String, CaseIterable, Identifiable, Hashable {
         case .versionTree: "版本树"
         case .workbench: "工作台"
         case .quickBall: "快捷球"
+        case .sync: "同步"
         }
     }
 
@@ -22,6 +24,7 @@ enum FunctionPanelPage: String, CaseIterable, Identifiable, Hashable {
         case .versionTree: "arrow.triangle.branch"
         case .workbench: "square.stack.3d.up"
         case .quickBall: "circle.hexagongrid"
+        case .sync: "wifi"
         }
     }
 
@@ -30,6 +33,7 @@ enum FunctionPanelPage: String, CaseIterable, Identifiable, Hashable {
         case .versionTree: "查看分支、节点与版本历史"
         case .workbench: "把多个提示词模块拼接起来"
         case .quickBall: "设置快捷键，在鼠标旁快速复制提示词"
+        case .sync: "设置同步目录并处理远端变更"
         }
     }
 }
@@ -134,7 +138,6 @@ struct FunctionPanelView: View {
         let windowed = model.isFunctionPageWindowed(page)
         return HStack(spacing: 4) {
             Image(systemName: page.systemImage)
-            Text(LocalizedStringKey(page.title))
             if windowed {
                 Image(systemName: "rectangle.on.rectangle")
                     .font(.system(size: 8, weight: .semibold))
@@ -146,8 +149,7 @@ struct FunctionPanelView: View {
         .minimumScaleFactor(0.72)
         .allowsTightening(true)
         .foregroundStyle(active ? accent : Color.primary)
-        .padding(.horizontal, 8)
-        .frame(height: 24)
+        .frame(width: 30, height: 26)
         .background(active ? accent.opacity(0.18) : Color.primary.opacity(0.06),
                     in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
@@ -165,6 +167,8 @@ struct FunctionPanelView: View {
             WorkbenchPanel(model: model)
         case .quickBall:
             QuickBallSettingsView(model: model)
+        case .sync:
+            SyncSettingsView(model: model)
         case nil:
             FunctionWorkspaceChooser(model: model)
         }
@@ -361,6 +365,9 @@ final class FunctionPageInteractionView: NSView {
     private var previewPanel: NSPanel?
     private var cursorPushed = false
     private var languageObserver: NSObjectProtocol?
+    private var hoverTask: DispatchWorkItem?
+    private var hoverPopover: NSPopover?
+    private var hoverTrackingArea: NSTrackingArea?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -389,22 +396,53 @@ final class FunctionPageInteractionView: NSView {
         addCursorRect(bounds, cursor: .openHand)
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hoverTask?.cancel()
+        let task = DispatchWorkItem { [weak self] in
+            guard let self, self.window != nil else { return }
+            let popover = NSPopover()
+            popover.behavior = .semitransient
+            popover.contentSize = NSSize(width: 110, height: 34)
+            popover.contentViewController = NSHostingController(rootView:
+                Text(LocalizedStringKey(self.page.title)).font(.caption).padding(8))
+            popover.show(relativeTo: self.bounds, of: self, preferredEdge: .minY)
+            self.hoverPopover = popover
+        }
+        hoverTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: task)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hoverTask?.cancel()
+        hoverTask = nil
+        hoverPopover?.close()
+        hoverPopover = nil
+    }
+
     func refresh() {
         guard let model else { return }
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(AppLocalization.string(page.title))
         if model.detachedFunctionPages.contains(page) {
-            toolTip = AppLocalization.string("单击隐藏独立窗口；拖到功能区可嵌回")
+            toolTip = nil
             setAccessibilityHelp(AppLocalization.string("当前在独立窗口中打开。单击隐藏，拖到右侧功能区可嵌回。"))
         } else if model.functionPage == page {
-            toolTip = AppLocalization.string("单击关闭页面；拖出窗口可独立打开")
+            toolTip = nil
             setAccessibilityHelp(AppLocalization.string("当前在右侧功能区打开。单击关闭，拖出主窗口可独立打开。"))
         } else if model.preferredWindowPages.contains(page) {
-            toolTip = AppLocalization.string("单击在独立窗口中打开（记住上次位置）；拖到功能区可嵌回")
+            toolTip = nil
             setAccessibilityHelp(AppLocalization.string("单击会在上次的窗口位置打开；拖到右侧功能区可嵌回。"))
         } else {
-            toolTip = AppLocalization.string("单击在功能区打开；拖出窗口可独立打开")
+            toolTip = nil
             setAccessibilityHelp(AppLocalization.string("第一次单击会嵌在右侧功能区；拖出主窗口可独立打开。"))
         }
     }
@@ -451,6 +489,7 @@ final class FunctionPageInteractionView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        mouseExited(with: event)
         guard let window, let model else { return }
         let start = NSEvent.mouseLocation
         var didDrag = false
@@ -556,6 +595,8 @@ final class FunctionPageInteractionView: NSView {
     }
 
     deinit {
+        hoverTask?.cancel()
+        hoverPopover?.close()
         if let languageObserver {
             NotificationCenter.default.removeObserver(languageObserver)
         }

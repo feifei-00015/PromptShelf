@@ -3,6 +3,7 @@ import SwiftUI
 struct FormSheet: View {
     @ObservedObject var model: LibraryViewModel
     let kind: LibrarySheet
+    @FocusState private var nameFieldFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -26,7 +27,13 @@ struct FormSheet: View {
                         .foregroundStyle(.secondary)
                 }
             case .newFolder, .renameFolder:
-                TextField("文件夹名称", text: $model.folderName)
+                TextField("文件夹名称", text: $model.folderName).focused($nameFieldFocused)
+            case .renamePrompt:
+                TextField("提示词名称", text: $model.promptName).focused($nameFieldFocused)
+                Text("只修改名称，正文、标签、简介和版本历史都不会改变。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             case .newBranch:
                 TextField("分支名称", text: $model.branchName)
                 Text("创建后会立即生成一个虚化的暂存节点，可以直接暂存或提交；提交后节点变实。")
@@ -50,6 +57,11 @@ struct FormSheet: View {
             }
         }
         .padding(20).frame(width: 440)
+        .onAppear {
+            if kind == .newFolder || kind == .renameFolder || kind == .renamePrompt {
+                nameFieldFocused = true
+            }
+        }
     }
 
     private var confirmLabel: String {

@@ -714,7 +714,7 @@ check(mergeSchema.contains("locked") && mergeSchema.contains("merged_from_id") &
       "合并、锁定与虚节点字段已迁移")
 
 let schemaVersion = try store.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(schemaVersion == 11, "schema reaches v11")
+check(schemaVersion == 12, "schema reaches v12")
 
 // MARK: - 旧库迁移
 
@@ -737,7 +737,7 @@ check(migrated.prompts.first?.body == "新内容" && migrated.branches.first?.na
 let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
 check(files.contains { $0.hasPrefix("prompts.pre-v2-") }, "migration backup")
 let migratedVersion = try migrated.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(migratedVersion == 11, "old fixture migrates to v11")
+check(migratedVersion == 12, "old fixture migrates to v12")
 
 // MARK: - 数据库快照（更换存储位置）
 
@@ -749,7 +749,142 @@ try migrated.snapshotDatabase(to: snapshotURL)
 let snapshotStore = try LibraryStore(databaseURL: snapshotURL)
 check(snapshotStore.prompts.count == migrated.prompts.count, "snapshot keeps prompts")
 let snapshotVersion = try snapshotStore.database.query("PRAGMA user_version") { $0.int(0) }.first
-check(snapshotVersion == 11, "snapshot keeps schema version")
+check(snapshotVersion == 12, "snapshot keeps schema version")
+
+// MARK: - 共享目录同步 v1
+
+let syncDir = dir.appendingPathComponent("sync-test", isDirectory: true)
+try FileManager.default.createDirectory(at: syncDir, withIntermediateDirectories: true)
+let syncA = try LibraryStore(databaseURL: dir.appendingPathComponent("sync-a.sqlite"))
+let syncB = try LibraryStore(databaseURL: dir.appendingPathComponent("sync-b.sqlite"))
+let engineA = SyncEngine(store: syncA)
+let engineB = SyncEngine(store: syncB)
+_ = try engineA.configure(kind: "cloud", path: syncDir.path)
+_ = try engineB.configure(kind: "tailscale", path: syncDir.path)
+let sharedFolderID = try syncA.addFolder(name: "同步文件夹", parentID: nil)
+let sharedPromptID = try syncA.createDraftPrompt(folderID: sharedFolderID)
+_ = try syncA.saveDraft(promptID: sharedPromptID, title: "同步标题", body: "第一版正文", tags: "tag")
+let firstSent = try engineA.scan()
+check(firstSent.sent == 2, "同步发布文件夹和草稿")
+let firstReceived = try engineB.scan()
+check(firstReceived.received == 2, "另一设备收到两项变更")
+check(syncB.prompts.isEmpty, "待处理变更未自动写入业务表")
+let waitingItems = try engineB.incoming()
+check(waitingItems.contains { $0.kind == "prompt" && $0.status == "waiting" }, "提示词等待引用的文件夹")
+for item in try engineB.incoming().filter({ $0.kind == "folder" }) { try engineB.apply(item.id) }
+let readyItems = try engineB.incoming()
+check(readyItems.contains { $0.kind == "prompt" && $0.status == "ready" }, "文件夹应用后提示词可处理")
+for item in try engineB.incoming().filter({ $0.kind == "prompt" }) { try engineB.apply(item.id) }
+check(syncB.prompts.first?.body == "第一版正文" && syncB.folders.first?.name == "同步文件夹", "确认后导入草稿和文件夹")
+let repeatedSync = try engineB.scan()
+check(repeatedSync.sent == 0 && repeatedSync.received == 0, "重复扫描不会回传已应用内容")
+_ = try syncA.saveDraft(promptID: sharedPromptID, title: "同步标题", body: "来自 A", tags: "tag")
+let promptBID = syncB.prompts.first!.id
+_ = try syncB.saveDraft(promptID: promptBID, title: "同步标题", body: "来自 B", tags: "tag")
+_ = try engineA.scan()
+_ = try engineB.scan()
+let conflict = try engineB.incoming().first { $0.kind == "prompt" && $0.conflicts.contains("body") }
+check(conflict != nil, "同一字段的离线修改显示冲突")
+if let conflict { try engineB.apply(conflict.id, remoteFields: ["body"]) }
+check(syncB.prompts.first?.body == "来自 A", "冲突可选择远端字段")
+_ = try syncA.saveDraft(promptID: sharedPromptID, title: "A 的新标题", body: "来自 A", tags: "tag")
+_ = try syncB.saveDraft(promptID: promptBID, title: "同步标题", body: "B 的新正文", tags: "tag")
+_ = try engineA.scan()
+_ = try engineB.scan()
+if let independent = try engineB.incoming().first(where: { $0.kind == "prompt" }) {
+    check(independent.conflicts.isEmpty, "不同字段的并发修改不算冲突")
+    try engineB.apply(independent.id)
+}
+check(syncB.prompts.first?.title == "A 的新标题" && syncB.prompts.first?.body == "B 的新正文", "无冲突字段合并后都保留")
+_ = try syncA.saveDraft(promptID: sharedPromptID, title: "A 的新标题", body: "A 再次修改", tags: "tag")
+_ = try engineA.scan()
+_ = try engineB.scan()
+if let rejected = try engineB.incoming().first(where: { $0.kind == "prompt" }) {
+    try engineB.reject(rejected.id)
+}
+check(syncB.prompts.first?.body == "B 的新正文", "拒绝整项不改本地内容")
+let rejectedSync = try engineB.scan()
+check(rejectedSync.sent == 1, "拒绝后发布保留本地的解决事件")
+let otherSyncDir = dir.appendingPathComponent("sync-other", isDirectory: true)
+try FileManager.default.createDirectory(at: otherSyncDir, withIntermediateDirectories: true)
+_ = try engineB.configure(kind: "cloud", path: otherSyncDir.path)
+let switchedSync = try engineB.scan()
+check(switchedSync.received == 0, "切换通道后不读取旧目录")
+
+if let crossRoot = ProcessInfo.processInfo.environment["PROMPTSHELF_CROSS_SYNC_DIR"] {
+    let root = URL(fileURLWithPath: crossRoot, isDirectory: true)
+    let shared = root.appendingPathComponent("transport", isDirectory: true)
+    try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+    let mode = ProcessInfo.processInfo.environment["PROMPTSHELF_CROSS_SYNC_MODE"]
+    let macStore = try LibraryStore(databaseURL: root.appendingPathComponent("mac.sqlite"),
+                                    seedExampleData: mode == "complex-publish")
+    let macEngine = SyncEngine(store: macStore)
+    _ = try macEngine.configure(kind: "cloud", path: shared.path)
+    if mode == "complex-publish" {
+        let weekly = macStore.prompts.first { $0.title == "周报生成" }!
+        try macStore.loadRevisions(for: weekly.id)
+        check(macStore.revisions.count == 15 && macStore.branches.count == 4 && macStore.foldGroups.count == 2,
+              "复杂树包含 15 个节点、4 条分支和 2 个折叠组")
+        check(macStore.revisions.contains { $0.archived } && macStore.revisions.contains { $0.mergedFromID != nil } &&
+              macStore.revisions.contains { $0.locked }, "复杂树包含灰色、合并和上锁节点")
+        let first = try macEngine.scan()
+        check(first.sent == 3, "复杂树初次发布只产生文件夹和两条提示词变更")
+        let originalFold = macStore.foldGroups.first!
+        try macStore.unfold(originalFold.id, promptID: weekly.id)
+        let unfolded = try macEngine.scan()
+        check(unfolded.sent == 0, "解除折叠只改版本树，不发布草稿变更")
+        try macStore.fold(promptID: weekly.id, ids: [originalFold.firstID, originalFold.lastID])
+        let refolded = try macEngine.scan()
+        check(refolded.sent == 0 && macStore.foldGroups.count == 2, "重新折叠也不发布草稿变更")
+        let choices = macStore.revisions.filter { !$0.archived && !$0.locked && !$0.pending && $0.body != weekly.body }
+        check(choices.count >= 2 && choices.first!.body != choices.last!.body, "复杂树有两个可切换的不同节点")
+        for revision in [choices.first!, choices.last!] {
+            try macStore.checkout(promptID: weekly.id, revisionID: revision.id)
+            let result = try macEngine.scan()
+            check(result.sent == 1, "切换工作节点后只发布最新草稿")
+            check(macStore.revisions.count == 15 && macStore.branches.count == 4 && macStore.foldGroups.count == 2,
+                  "重复发布不改变复杂版本树")
+        }
+        let unchanged = try macEngine.scan()
+        check(unchanged.sent == 0, "复杂树未变化时不重复生成事件")
+    } else if mode == "multi-publish" {
+        let sequential = try macStore.createDraftPrompt(folderID: nil)
+        for number in 1...3 {
+            _ = try macStore.saveDraft(promptID: sequential, title: "逐次发布", body: "第\(number)稿", tags: "")
+            _ = try macStore.commit(promptID: sequential, versionName: "v\(number)", note: "第\(number)次提交")
+            let result = try macEngine.scan()
+            check(result.sent == 1, "逐次提交后每次扫描发布一份变更")
+        }
+        let batched = try macStore.createDraftPrompt(folderID: nil)
+        for number in 1...3 {
+            _ = try macStore.saveDraft(promptID: batched, title: "集中发布", body: "第\(number)稿", tags: "")
+            _ = try macStore.commit(promptID: batched, versionName: "v\(number)", note: "第\(number)次提交")
+        }
+        let result = try macEngine.scan()
+        check(result.sent == 1, "多次提交后只扫描一次发布一份变更")
+        let revisions = try macStore.database.query("SELECT COUNT(*) FROM revisions WHERE prompt_id = ?", [String(sequential)]) { $0.int(0) }.first
+        check(revisions == 3, "发布不删除 Mac 版本树")
+    } else if mode == "multi-conflict" {
+        let sequential = macStore.prompts.first { $0.title == "逐次发布" }!.id
+        _ = try macStore.saveDraft(promptID: sequential, title: "逐次发布", body: "Mac 离线修改", tags: "")
+        _ = try macStore.commit(promptID: sequential, versionName: "v4", note: "Mac 冲突修改")
+        let result = try macEngine.scan()
+        check(result.sent == 1, "Mac 冲突修改发布一份变更")
+        let revisions = try macStore.database.query("SELECT COUNT(*) FROM revisions WHERE prompt_id = ?", [String(sequential)]) { $0.int(0) }.first
+        check(revisions == 4, "再次发布后 Mac 版本树保留四个节点")
+    } else if mode == "verify" {
+        _ = try macEngine.scan()
+        for item in try macEngine.incoming().filter({ $0.kind == "prompt" }) {
+            try macEngine.apply(item.id)
+        }
+        check(macStore.prompts.first?.body == "来自 Go", "Go 变更返回 Mac")
+    } else {
+        let folderID = try macStore.addFolder(name: "跨平台文件夹", parentID: nil)
+        let promptID = try macStore.createDraftPrompt(folderID: folderID)
+        _ = try macStore.saveDraft(promptID: promptID, title: "跨平台提示词", body: "来自 Swift", tags: "sync")
+        _ = try macEngine.scan()
+    }
+}
 
 // MARK: - 导出可读提示词文件
 

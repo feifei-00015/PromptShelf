@@ -1,0 +1,309 @@
+import { Events } from '@wailsio/runtime';
+import { api, errorMessage } from './api';
+import { loadPaneGraph, notify, promptByID, saveLayout, state } from './state';
+import { t } from './i18n';
+import type { FunctionPage } from './types';
+import type { PaneState } from './state';
+import { h, icon, toast } from './ui';
+import { renderVersionTree, selectMainTip } from './graph';
+import { renderWorkbenchPanel } from './workbench';
+import { renderQuickBallSettings } from './quickball';
+import { renderSyncSettings } from './sync';
+
+const PAGE_META: Record<FunctionPage, { icon: string; label: string; hint: string }> = {
+  versionTree: {
+    icon: 'history', label: '版本树',
+    hint: '查看分支、节点与版本历史',
+  },
+  workbench: {
+    icon: 'grid', label: '工作台',
+    hint: '把多个提示词模块拼接起来',
+  },
+  quickBall: {
+    icon: 'ring', label: '快捷球',
+    hint: '设置快捷键，在鼠标旁快速复制提示词',
+  },
+  sync: {
+    icon: 'wifi', label: '同步',
+    hint: '设置同步目录并处理远端变更',
+  },
+};
+
+export function renderFunctionPanel(): HTMLElement {
+  const collapsed = state.right.collapsed;
+  const panel = h('aside', { class: `function-panel${collapsed ? ' collapsed' : ''}` });
+  if (collapsed) {
+    const rail = h('div', { class: 'panel-rail' });
+    rail.appendChild(h('button', {
+      class: 'rail-button', title: t('展开功能区'),
+      onclick: () => {
+        state.right.collapsed = false;
+        void saveLayout({ functionPanelCollapsed: false });
+        notify();
+      },
+    }, icon('expand', 18)));
+    rail.appendChild(h('div', { class: 'rail-divider' }));
+    for (const page of ['versionTree', 'workbench', 'quickBall', 'sync'] as FunctionPage[]) {
+      rail.appendChild(h('button', {
+        class: `rail-button${isPageActive(page) ? ' active' : ''}`,
+        dataset: { tooltip: tLabel(page) }, 'aria-label': tLabel(page), draggable: 'true',
+        onclick: () => togglePage(page),
+        ondragstart: (event: DragEvent) => event.dataTransfer?.setData('text/plain', page),
+        ondragend: (event: DragEvent) => detachOnDragEnd(event, page, panel),
+      }, icon(PAGE_META[page].icon, 18)));
+    }
+    panel.appendChild(rail);
+    return panel;
+  }
+
+  // Header tabs
+  const head = h('div', { class: 'panel-head' });
+  const tabs = h('div', { class: 'panel-tabs' });
+  for (const page of ['versionTree', 'workbench', 'quickBall', 'sync'] as FunctionPage[]) {
+    tabs.appendChild(h('button', {
+      class: `panel-tab${isPageActive(page) ? ' active' : ''}`,
+      dataset: { tooltip: tLabel(page) }, 'aria-label': tLabel(page), draggable: 'true',
+      onclick: () => togglePage(page),
+      ondragstart: (event: DragEvent) => event.dataTransfer?.setData('text/plain', page),
+      ondragend: (event: DragEvent) => detachOnDragEnd(event, page, panel),
+    }, icon(PAGE_META[page].icon, 17)));
+  }
+  head.append(tabs,
+    h('button', {
+      class: 'icon-btn subtle', title: t('折叠功能区'),
+      onclick: () => {
+        state.right.collapsed = true;
+        void saveLayout({ functionPanelCollapsed: true });
+        notify();
+      },
+    }, icon('collapse', 15)));
+  panel.appendChild(head);
+
+  const content = h('div', { class: 'panel-content' });
+  if (!state.right.page) {
+    content.appendChild(renderWorkspaceChooser());
+  } else if (state.right.detached.has(state.right.page)) {
+    content.appendChild(h('div', { class: 'panel-detached' },
+      icon('detach', 30),
+      h('p', {}, t('这个页面已独立成窗口')),
+      h('button', {
+        class: 'btn soft', onclick: () => {
+          const page = state.right.page;
+          if (!page) return;
+          state.right.detached.delete(page);
+          api.hidePanel(page);
+          if (state.prefs) {
+            state.prefs.preferredWindowPages = state.prefs.preferredWindowPages.filter((item) => item !== page);
+            void api.updatePreferences(state.prefs);
+          }
+          notify();
+        },
+      }, t('嵌回右侧'))));
+  } else {
+    content.appendChild(renderPage(state.right.page));
+  }
+  panel.appendChild(content);
+  if (state.right.page === 'versionTree') {
+    const pane = state.panes.find((item) => item.id === state.activePaneID);
+    if (pane && promptByID(pane.promptID)?.deletedAt === null &&
+        pane.graph?.branches.some((branch) => branch.originID === null && branch.tipID)) {
+      panel.appendChild(h('button', {
+        class: 'btn soft small main-tip-button', onclick: () => void selectMainTip(pane),
+      }, icon('branch', 14), t('回到主线')));
+    }
+  }
+  return panel;
+}
+
+function tLabel(page: FunctionPage): string {
+  return t(PAGE_META[page].label);
+}
+
+function isPageActive(page: FunctionPage): boolean {
+  return state.right.page === page || state.right.detached.has(page);
+}
+
+function togglePage(page: FunctionPage): void {
+  if (state.right.detached.has(page)) {
+    // The button hides an already detached window; the native X closes it.
+    // Keep any embedded page on the right untouched, like macOS.
+    api.hidePanel(page);
+    state.right.detached.delete(page);
+    notify();
+    return;
+  }
+  if (state.right.page === page) {
+    state.right.page = null;
+    notify();
+    return;
+  }
+  // macOS remembers pages that were dragged out; a tab click reopens the
+  // window instead of silently embedding it again.
+  if (state.prefs?.preferredWindowPages.includes(page)) {
+    void openDetachedPage(page);
+    return;
+  }
+  state.right.page = page;
+  state.right.collapsed = false;
+  if (page === 'quickBall') {
+    void api.setActivePrompt(state.panes.find((pane) =>
+      pane.id === state.activePaneID)?.promptID ?? '');
+  }
+  notify();
+}
+
+async function openDetachedPage(page: FunctionPage): Promise<void> {
+  try {
+    await api.openPanel(page);
+    state.right.detached.add(page);
+    if (state.right.page === page) state.right.page = null;
+    notify();
+  } catch (error) {
+    toast(errorMessage(error), 'error');
+  }
+}
+
+function detachOnDragEnd(event: DragEvent, page: FunctionPage, panel: HTMLElement): void {
+  const bounds = panel.getBoundingClientRect();
+  if (event.clientX >= bounds.left && event.clientX <= bounds.right &&
+      event.clientY >= bounds.top && event.clientY <= bounds.bottom) return;
+  if (state.right.detached.has(page)) return;
+  if (state.prefs && !state.prefs.preferredWindowPages.includes(page)) {
+    state.prefs.preferredWindowPages = [...state.prefs.preferredWindowPages, page];
+    void api.updatePreferences(state.prefs);
+  }
+  void openDetachedPage(page);
+}
+
+function renderWorkspaceChooser(): HTMLElement {
+  const chooser = h('div', { class: 'workspace-chooser' },
+    h('h2', {}, t('选择工作区')),
+    h('p', { class: 'muted' }, t('右侧功能区可以放版本树、工作台、快捷球或同步设置。')));
+  for (const page of ['versionTree', 'workbench', 'quickBall', 'sync'] as FunctionPage[]) {
+    chooser.appendChild(h('button', {
+      class: 'workspace-card',
+      onclick: () => togglePage(page),
+    }, h('span', { class: 'workspace-icon' }, icon(PAGE_META[page].icon, 20)),
+    h('span', { class: 'workspace-text' },
+      h('strong', {}, tLabel(page)), h('span', { class: 'muted small' }, t(PAGE_META[page].hint)))));
+  }
+  return chooser;
+}
+
+function renderPage(page: FunctionPage): HTMLElement {
+  if (page === 'workbench') return renderWorkbenchPanel();
+  if (page === 'quickBall') return renderQuickBallSettings();
+  if (page === 'sync') return renderSyncSettings();
+  const pane = state.panes.find((item) => item.id === state.activePaneID);
+  if (!pane) {
+    return h('div', { class: 'panel-empty' }, icon('history', 28),
+      h('p', {}, t('选择一条提示词查看版本树')));
+  }
+  return renderVersionTree(pane);
+}
+
+// MARK: - Detached windows
+
+export function mountDetachedWindow(page: string): void {
+  document.documentElement.classList.add('detached-window');
+  const root = document.getElementById('app')!;
+  const shell = h('div', { class: 'detached-shell' });
+  const title = page === 'versionTree' ? '版本树' : page === 'workbench' ? '工作台' : page === 'quickBall' ? '快捷球' : '同步';
+  shell.appendChild(h('header', { class: 'detached-head' },
+    h('div', { class: 'brand-mini' }, icon(PAGE_META[page as FunctionPage]?.icon ?? 'wifi', 16),
+      h('strong', {}, title)),
+    h('span', { class: 'spacer' }),
+    h('span', { class: 'muted small' }, t('关闭此窗口会把页面恢复为嵌入右侧'))));
+  const body = h('div', { class: 'detached-body' });
+  shell.appendChild(body);
+  root.replaceChildren(shell);
+
+  let pane: PaneState | null = null;
+
+  const render = () => {
+    if (page === 'workbench') {
+      body.replaceChildren(renderWorkbenchPanel());
+      return;
+    }
+    if (page === 'quickBall') {
+      body.replaceChildren(renderQuickBallSettings());
+      return;
+    }
+    if (page === 'sync') {
+      body.replaceChildren(renderSyncSettings());
+      return;
+    }
+    if (!pane) {
+      const list = h('div', { class: 'detached-picker' },
+        h('h2', {}, t('选择提示词')),
+        ...state.library.prompts.filter((prompt) => prompt.deletedAt === null).map((prompt) =>
+          h('button', {
+            class: 'picker-row',
+            onclick: async () => {
+              pane = {
+                id: 'detached', promptID: prompt.id, title: prompt.title, body: prompt.body,
+                tags: prompt.tags, summary: prompt.summary, author: prompt.author,
+                styles: prompt.placeholderStyles, revisionID: prompt.baseID, graph: null,
+                analysis: null, foldSelection: new Set(), expandedGroups: new Set(),
+                showTags: false, showSummary: false, showAuthor: false,
+                saveState: 'idle', savedAt: 0, metadataTimer: null, scrollTop: 0,
+                comparing: false, compare: null, compareFor: null, compareLoading: false,
+                focusTitle: false,
+              };
+              if (pane) await loadPaneGraph(pane);
+              render();
+            },
+          }, icon('file', 14), h('span', {}, prompt.title || t('未命名提示词')))));
+      body.replaceChildren(list);
+      return;
+    }
+    body.replaceChildren(renderVersionTree(pane));
+  };
+
+  const sync = async () => {
+    try {
+      state.library = await api.getLibrary();
+      if (page === 'versionTree') {
+        const active = await api.activePrompt();
+        const activePrompt = active ? promptByID(active) : undefined;
+        if (!active || !activePrompt || activePrompt.deletedAt !== null) {
+          // The last editor pane was closed or the prompt was trashed; show
+          // the picker again like macOS's "选择提示词" state.
+          pane = null;
+        } else if (!pane || pane.promptID !== active) {
+          pane = pane ?? emptyPane(active);
+          pane.promptID = activePrompt.id;
+          await loadPaneGraph(pane);
+        } else {
+          await loadPaneGraph(pane);
+        }
+      }
+      if (page === 'workbench') state.workbench = await api.getWorkbench();
+      if (page === 'quickBall') state.quickBall = await api.getQuickBall();
+      render();
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
+  };
+
+  Events.On('library:changed', () => void sync());
+  Events.On('workbench:changed', async () => {
+    state.workbench = await api.getWorkbench();
+    render();
+  });
+  Events.On('preferences:changed', () => void sync());
+  render();
+  void sync();
+}
+
+function emptyPane(promptID: string): PaneState {
+  return {
+    id: 'detached', promptID, title: '', body: '', tags: '', summary: '', author: '',
+    styles: [], revisionID: null, graph: null, analysis: null,
+    foldSelection: new Set(), expandedGroups: new Set(),
+    showTags: false, showSummary: false, showAuthor: false,
+    saveState: 'idle', savedAt: 0, metadataTimer: null, scrollTop: 0,
+    comparing: false, compare: null, compareFor: null, compareLoading: false,
+    focusTitle: false,
+  };
+}

@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "grouped": true,
+      "modules": [
+        { "name": "旧一", "body": "【项目背景】" },
+        { "name": "旧二", "body": "禁止套话" }
+      ]
+    },
+    {
+      "grouped": false,
+      "modules": [
+        { "name": "旧三", "body": "独立" }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 
 enum LibrarySheet: Identifiable {
-    case newFolder, renameFolder, newBranch, commit, renameRevision, mergeRevision
+    case newFolder, renameFolder, renamePrompt, newBranch, commit, renameRevision, mergeRevision
 
     var id: Int {
         switch self {
@@ -13,6 +13,7 @@ enum LibrarySheet: Identifiable {
         case .commit: 4
         case .renameRevision: 5
         case .mergeRevision: 6
+        case .renamePrompt: 7
         }
     }
 
@@ -23,6 +24,7 @@ enum LibrarySheet: Identifiable {
         case .newBranch: "新建分支"
         case .commit: "提交版本"
         case .renameRevision: "重命名节点版本"
+        case .renamePrompt: "重命名提示词"
         case .mergeRevision: "合并分支"
         }
     }
@@ -62,6 +64,8 @@ final class LibraryViewModel: ObservableObject {
     // 文件夹弹窗（提示词弹窗由各自的 EditorSession 持有）
     @Published var folderSheet: LibrarySheet?
     @Published var folderName = ""
+    @Published var promptName = ""
+    @Published var renamingPromptID: Int?
     @Published var errorMessage: String?
     @Published var confirmPurgePromptID: Int?
     @Published var confirmDeleteFolder = false
@@ -158,6 +162,8 @@ final class LibraryViewModel: ObservableObject {
         }
         // 启动时就注册全局快捷键，不必先打开设置页。
         quickBallController.start()
+        // 旧版本把已进垃圾桶的提示词留在快捷栏位里；启动时清理成未设置。
+        pruneQuickBallSlots()
     }
 
     // MARK: - 窗格协调
@@ -651,6 +657,10 @@ final class LibraryViewModel: ObservableObject {
             if let folderID {
                 perform { try store.renameFolder(folderID, name: folderName); folderSheet = nil }
             }
+        case .renamePrompt:
+            if let id = renamingPromptID, renamePrompt(id, to: promptName) {
+                folderSheet = nil
+            }
         default:
             break
         }
@@ -658,12 +668,15 @@ final class LibraryViewModel: ObservableObject {
 
     func cancelFolderSheet() {
         folderSheet = nil
+        renamingPromptID = nil
     }
 
     func folderSheetConfirmDisabled(_ kind: LibrarySheet) -> Bool {
         switch kind {
         case .newFolder, .renameFolder:
             return folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .renamePrompt:
+            return promptName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         default:
             return true
         }
@@ -1048,11 +1061,12 @@ final class LibraryViewModel: ObservableObject {
         return store.prompts.first { $0.id == id && $0.deletedAt == nil }
     }
 
-    /// 栏位上是否有一个还能用的提示词（用于界面显示“未设置/已删除”）。
+    /// 栏位上是否有一个还能用的提示词（用于界面显示“未设置/已设置”）。
     func quickBallSlotState(at index: Int) -> QuickBallSlotState {
         guard let id = quickBall.promptID(at: index) else { return .empty }
         guard let prompt = store.prompts.first(where: { $0.id == id && $0.deletedAt == nil }) else {
-            return .missing
+            // 启动/删除时会清理栏位；这里兜底按未设置显示，绝不再显示“提示词已删除”。
+            return .empty
         }
         return .assigned(prompt)
     }
@@ -1102,9 +1116,10 @@ final class LibraryViewModel: ObservableObject {
         catch { errorMessage = error.localizedDescription }
     }
 
-    /// 提示词被永久删除后，把引用它的快捷栏位清空。
-    private func pruneQuickBallSlots() {
-        let existing = Set(store.prompts.map(\.id))
+    /// 提示词被移入垃圾桶或永久删除后，把引用它的快捷栏位清空。
+    /// 只保留仍在资源管理器里可见的提示词，软删除的也算不可用。
+    func pruneQuickBallSlots() {
+        let existing = Set(store.prompts.filter { $0.deletedAt == nil }.map(\.id))
         var next = quickBall
         for (index, id) in next.slots.enumerated() {
             guard let id, !existing.contains(id) else { continue }

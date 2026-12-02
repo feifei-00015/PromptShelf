@@ -384,6 +384,11 @@
     "ja": "新しいプロンプトとして保存…",
     "ko": "새 프롬프트로 저장…"
   },
+  "只修改名称，正文、标签、简介和版本历史都不会改变。": {
+    "en": "Only the name changes. The body, tags, summary, and version history stay as they are.",
+    "ja": "名前だけを変更します。本文、タグ、概要、バージョン履歴は変わりません。",
+    "ko": "이름만 변경됩니다. 본문, 태그, 요약, 버전 기록은 그대로 유지됩니다."
+  },
   "只修改这个模块的副本，原提示词不会被改动。": {
     "en": "Only this module's copy is edited; the original prompt is unchanged.",
     "ja": "このモジュールのコピーのみ編集され、元のプロンプトは変更されません。",
@@ -1058,6 +1063,16 @@
     "en": "Prompt not found",
     "ja": "プロンプトが存在しません",
     "ko": "프롬프트가 존재하지 않습니다"
+  },
+  "提示词名称": {
+    "en": "Prompt name",
+    "ja": "プロンプト名",
+    "ko": "프롬프트 이름"
+  },
+  "提示词名称不能为空": {
+    "en": "Prompt name can't be empty.",
+    "ja": "プロンプト名を入力してください。",
+    "ko": "프롬프트 이름을 입력해 주세요."
   },
   "提示词在垃圾桶中": {
     "en": "Prompt is in the trash",
@@ -2083,6 +2098,11 @@
     "en": "Rename…",
     "ja": "名前を変更…",
     "ko": "이름 변경…"
+  },
+  "重命名提示词": {
+    "en": "Rename Prompt",
+    "ja": "プロンプト名を変更",
+    "ko": "프롬프트 이름 변경"
   },
   "重命名文件夹": {
     "en": "Rename Folder",

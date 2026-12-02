@@ -194,7 +194,30 @@ private struct DetachedFunctionPageView: View {
             DetachedWorkbenchPage(model: model)
         case .quickBall:
             DetachedQuickBallPage(model: model)
+        case .sync:
+            DetachedSyncPage(model: model)
         }
+    }
+}
+
+private struct DetachedSyncPage: View {
+    @ObservedObject var model: LibraryViewModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("同步", systemImage: "wifi").font(.headline)
+                Spacer()
+                Button("重新嵌入") { model.reembedFunctionPage(.sync) }
+                    .buttonStyle(EditorActionButtonStyle())
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 48)
+            Divider()
+            SyncSettingsView(model: model)
+        }
+        .frame(minWidth: 420, minHeight: 520)
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 

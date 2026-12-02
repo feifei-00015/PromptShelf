@@ -1,0 +1,18 @@
+{
+  "promptID": "1",
+  "baseID": "7",
+  "revisions": [
+    { "id": "1", "promptID": "1", "number": 1, "title": "根", "body": "b1", "tags": "", "createdAt": 1, "parentID": null, "branchID": "1", "versionName": "", "note": "", "summary": "", "details": "", "archived": false, "placeholderStyles": [], "locked": false, "mergedFromID": null, "pending": false },
+    { "id": "2", "promptID": "1", "number": 2, "title": "分叉", "body": "b2", "tags": "", "createdAt": 2, "parentID": "1", "branchID": "1", "versionName": "", "note": "", "summary": "", "details": "", "archived": false, "placeholderStyles": [], "locked": false, "mergedFromID": null, "pending": false },
+    { "id": "3", "promptID": "1", "number": 3, "title": "三", "body": "b3", "tags": "", "createdAt": 3, "parentID": "2", "branchID": "1", "versionName": "", "note": "", "summary": "", "details": "", "archived": false, "placeholderStyles": [], "locked": false, "mergedFromID": null, "pending": false },
+    { "id": "4", "promptID": "1", "number": 4, "title": "四", "body": "b4", "tags": "", "createdAt": 4, "parentID": "3", "branchID": "1", "versionName": "", "note": "", "summary": "", "details": "", "archived": false, "placeholderStyles": [], "locked": false, "mergedFromID": null, "pending": false },
+    { "id": "5", "promptID": "1", "number": 5, "title": "五", "body": "b5", "tags": "", "createdAt": 5, "parentID": "4", "branchID": "1", "versionName": "", "note": "", "summary": "", "details": "", "archived": false, "placeholderStyles": [], "locked": false, "mergedFromID": null, "pending": false },
+    { "id": "6", "promptID": "1", "number": 3, "title": "支线", "body": "b6", "tags": "", "createdAt": 6, "parentID": "2", "branchID": "2", "versionName": "", "note": "", "summary": "", "details": "", "archived": false, "placeholderStyles": [], "locked": false, "mergedFromID": null, "pending": false },
+    { "id": "7", "promptID": "1", "number": 6, "title": "末", "body": "b7", "tags": "", "createdAt": 7, "parentID": "5", "branchID": "1", "versionName": "", "note": "", "summary": "", "details": "", "archived": false, "placeholderStyles": [], "locked": false, "mergedFromID": null, "pending": false }
+  ],
+  "branches": [
+    { "id": "1", "promptID": "1", "name": "main", "tipID": "7", "originID": null },
+    { "id": "2", "promptID": "1", "name": "side", "tipID": "6", "originID": "2" }
+  ],
+  "foldGroups": []
+}

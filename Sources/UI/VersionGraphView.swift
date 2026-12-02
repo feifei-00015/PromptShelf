@@ -13,7 +13,6 @@ private struct NodePressStyle: ButtonStyle {
 private struct GraphItem: Identifiable {
     let revision: Revision
     let group: FoldGroup?
-    let inExpandedGroup: Bool
     let x: CGFloat
     let y: CGFloat
     let showsVersionLabel: Bool
@@ -159,7 +158,6 @@ struct VersionGraphView: View {
             result.append(GraphItem(
                 revision: revision,
                 group: itemGroup,
-                inExpandedGroup: group(for: revision).map { expandedGroups.contains($0.id) } ?? false,
                 x: metrics.startX + CGFloat(lane) * metrics.gap,
                 y: topInset + CGFloat(depths[revision.id] ?? 0) * rowHeight,
                 showsVersionLabel: metrics.showsVersionLabel
@@ -310,16 +308,15 @@ struct VersionGraphView: View {
         let revision = item.revision
         let selected = revision.id == selectedID
         let hovered = hoveredID == revision.id
-        let isGroup = item.group != nil || item.inExpandedGroup
         let branchColor = color(for: revision.branchID)
         let mergedSource = mergeSource(of: revision)
         let mergedColor = mergedSource.map { $0.archived ? Color.gray : color(for: $0.branchID) } ?? branchColor
         let isMerge = mergedSource != nil
         let isPending = revision.pending
         let foldSelected = selectedFoldIDs.contains(revision.id)
-        let diameter: CGFloat = selected ? 18 : (isGroup ? 16 : (revision.archived ? 11 : nodeSize))
+        let diameter: CGFloat = selected ? 18 : (revision.archived ? 11 : nodeSize)
         let nodeCenterX: CGFloat = 16
-        let rowWidth: CGFloat = item.showsVersionLabel ? 60 : 32
+        let rowWidth: CGFloat = item.showsVersionLabel ? (item.group == nil ? 60 : 82) : (item.group == nil ? 32 : 54)
         let highlighted = revision.id == mergeHighlightID
 
         return Button {
@@ -332,15 +329,7 @@ struct VersionGraphView: View {
             hoveredID = nil
             hoverCard.hide()
             selectedFoldIDs.removeAll()
-            if let group = item.group {
-                if expandedGroups.contains(group.id) {
-                    expandedGroups.remove(group.id)
-                } else {
-                    expandedGroups.insert(group.id)
-                }
-            } else {
-                onSelect(revision)
-            }
+            onSelect(revision)
         } label: {
             ZStack(alignment: .leading) {
                 if selected {
@@ -378,51 +367,28 @@ struct VersionGraphView: View {
                         .shadow(color: selected ? selectionColor.opacity(0.35) : .clear, radius: 4)
                         .offset(x: nodeCenterX - diameter / 2)
                 } else if selected {
-                    if isGroup {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(selectionColor)
-                            .frame(width: 18, height: 18)
+                    if isMerge {
+                        mergedNode(target: branchColor, source: mergedColor, diameter: diameter)
+                            .overlay(Circle().stroke(selectionColor, lineWidth: 2))
                             .shadow(color: selectionColor.opacity(0.35), radius: 4)
-                            .offset(x: nodeCenterX - 9)
-                        Image(systemName: "square.stack.3d.up.fill")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 18, height: 18)
-                            .offset(x: nodeCenterX - 9)
+                            .offset(x: nodeCenterX - diameter / 2)
                     } else {
-                        if isMerge {
-                            mergedNode(target: branchColor, source: mergedColor, diameter: diameter)
-                                .overlay(Circle().stroke(selectionColor, lineWidth: 2))
-                                .shadow(color: selectionColor.opacity(0.35), radius: 4)
-                                .offset(x: nodeCenterX - diameter / 2)
-                        } else {
-                            Circle().fill(selectionColor)
-                                .frame(width: diameter, height: diameter)
-                                .shadow(color: selectionColor.opacity(0.35), radius: 4)
-                                .offset(x: nodeCenterX - diameter / 2)
-                        }
-                        if revision.locked {
-                            lockIcon(diameter: diameter, centerX: nodeCenterX, color: .white)
-                        } else if !isMerge {
-                            Circle().fill(.white)
-                                .frame(width: 4, height: 4)
-                                .offset(x: nodeCenterX - 2)
-                        }
+                        Circle().fill(selectionColor)
+                            .frame(width: diameter, height: diameter)
+                            .shadow(color: selectionColor.opacity(0.35), radius: 4)
+                            .offset(x: nodeCenterX - diameter / 2)
+                    }
+                    if revision.locked {
+                        lockIcon(diameter: diameter, centerX: nodeCenterX, color: .white)
+                    } else if !isMerge {
+                        Circle().fill(.white)
+                            .frame(width: 4, height: 4)
+                            .offset(x: nodeCenterX - 2)
                     }
                 } else if revision.archived {
                     Circle().fill(Color.secondary.opacity(0.45))
                         .frame(width: diameter, height: diameter)
                         .offset(x: nodeCenterX - diameter / 2)
-                } else if isGroup {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(branchColor)
-                        .frame(width: 16, height: 16)
-                        .offset(x: nodeCenterX - 8)
-                    Image(systemName: "square.stack.3d.up.fill")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 16, height: 16)
-                        .offset(x: nodeCenterX - 8)
                 } else {
                     if isMerge {
                         mergedNode(target: branchColor, source: mergedColor, diameter: diameter)
@@ -453,7 +419,7 @@ struct VersionGraphView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(width: 34, alignment: .leading)
-                    .offset(x: 24)
+                    .offset(x: item.group == nil ? 24 : 48)
                 }
             }
             .frame(width: rowWidth, height: rowHeight, alignment: .leading)
@@ -475,6 +441,30 @@ struct VersionGraphView: View {
             }
         }
         .contextMenu { nodeMenu(item) }
+        .overlay(alignment: .leading) {
+            if let group = item.group {
+                Button {
+                    if expandedGroups.contains(group.id) {
+                        expandedGroups.remove(group.id)
+                    } else {
+                        expandedGroups.insert(group.id)
+                    }
+                } label: {
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 16, height: 16)
+                        .background(selected ? selectionColor : branchColor,
+                                    in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .frame(width: 20, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .offset(x: 26)
+                .help(expandedGroups.contains(group.id) ? "收起版本组" : "展开版本组")
+                .accessibilityLabel(expandedGroups.contains(group.id) ? "收起版本组" : "展开版本组")
+            }
+        }
         .position(x: item.x - nodeCenterX + rowWidth / 2, y: item.y)
     }
 
@@ -557,13 +547,8 @@ struct VersionGraphView: View {
             time, group, locked, pending, merge)
     }
 
-    @ViewBuilder
     private func detailCard(_ item: GraphItem) -> some View {
-        if let group = item.group, !item.inExpandedGroup {
-            groupCard(group)
-        } else {
-            revisionCard(item.revision, showsVersionMeta: !item.showsVersionLabel)
-        }
+        revisionCard(item.revision, showsVersionMeta: !item.showsVersionLabel)
     }
 
     private func revisionCard(_ revision: Revision, showsVersionMeta: Bool) -> some View {
@@ -648,53 +633,6 @@ struct VersionGraphView: View {
         }
     }
 
-    private func groupCard(_ group: FoldGroup) -> some View {
-        let members = groupMembers(group)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("折叠了 \(group.count) 个版本")
-                .font(.system(size: 15, weight: .semibold))
-            if let first = members.first, let last = members.last {
-                Text("\(first.createdAt.formatted(date: .abbreviated, time: .shortened)) — \(last.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            Divider()
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(members) { node in
-                    VStack(alignment: .leading, spacing: 3) {
-                        let memberName = node.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Group {
-                            if memberName.isEmpty && node.summary.isEmpty {
-                                Text("无备注")
-                            } else if memberName.isEmpty {
-                                Text(verbatim: node.summary)
-                            } else if node.summary.isEmpty {
-                                Text(verbatim: memberName)
-                            } else {
-                                Text(verbatim: "\(memberName)  \(node.summary)")
-                            }
-                        }
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        if !node.details.isEmpty {
-                            Text(node.details)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func groupMembers(_ group: FoldGroup) -> [Revision] {
-        revisions
-            .filter { $0.branchID == group.branchID && $0.number >= number(of: group.firstID) && $0.number <= number(of: group.lastID) }
-            .sorted { $0.number < $1.number }
-    }
-
     /// 悬停片刻再弹卡片。立刻弹窗会在鼠标掠过时频繁创建 NSPopover，
     /// 既闪烁，也会让点击像是被一层窗口挡了一下。
     private func scheduleHover(for item: GraphItem) {
@@ -770,7 +708,4 @@ struct VersionGraphView: View {
         }
     }
 
-    private func number(of id: Int) -> Int {
-        revisions.first(where: { $0.id == id })?.number ?? 0
-    }
 }

@@ -182,6 +182,20 @@ final class LibraryStore: ObservableObject {
         return pendingID
     }
 
+    /// 只改提示词名称：正文、标签、占位符和简介/作者都保持原样。
+    /// 走 `saveDraft` 是为了同时更新可能存在的虚节点标题，并让界面拿到新列表。
+    func renamePrompt(_ promptID: Int, title: String) throws {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw StoreError.invalidInput("提示词名称不能为空") }
+        guard let prompt = prompts.first(where: { $0.id == promptID }),
+              prompt.deletedAt == nil else {
+            throw StoreError.invalidInput("提示词不存在")
+        }
+        guard prompt.title != clean else { return }
+        _ = try saveDraft(promptID: promptID, title: clean, body: prompt.body,
+                          tags: prompt.tags, styles: prompt.placeholderStyles)
+    }
+
     func saveMetadata(promptID: Int, summary: String, author: String) throws {
         guard prompts.contains(where: { $0.id == promptID }) else {
             throw StoreError.invalidInput("提示词不存在")

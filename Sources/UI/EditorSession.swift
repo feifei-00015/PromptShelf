@@ -103,6 +103,12 @@ final class EditorSession: ObservableObject, Identifiable {
         }
     }
 
+    /// 从资源管理器重命名时同步标题，避免编辑器把旧标题当成未保存改动。
+    func applyRenamedTitle(_ newTitle: String) {
+        guard title != newTitle else { return }
+        title = newTitle
+    }
+
     /// 只刷新版本树数据，不动用户正在编辑的草稿。
     func loadGraph() throws {
         try store.loadRevisions(for: promptID)

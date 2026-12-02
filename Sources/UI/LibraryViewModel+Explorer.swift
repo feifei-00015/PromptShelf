@@ -12,6 +12,8 @@ extension LibraryViewModel {
             try store.trashPrompt(id)
             closeSessions(forPromptID: id)
         }
+        // 提示词已经进垃圾桶，快捷球栏位不能继续显示“提示词已删除”。
+        pruneQuickBallSlots()
     }
 
     func restorePrompt(_ id: Int) {
@@ -24,6 +26,7 @@ extension LibraryViewModel {
             closeSessions(forPromptID: id)
             confirmPurgePromptID = nil
         }
+        pruneQuickBallSlots()
     }
 
     func movePrompt(_ id: Int, to folderID: Int?) {
@@ -77,6 +80,7 @@ extension LibraryViewModel {
             let trashed = Set(store.prompts.filter { $0.deletedAt != nil }.map(\.id))
             let trashedPromptIDs = Set(sessions.map(\.promptID).filter { trashed.contains($0) })
             for id in trashedPromptIDs { closeSessions(forPromptID: id) }
+            pruneQuickBallSlots()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -146,6 +150,32 @@ extension LibraryViewModel {
         folderID = id
         folderName = store.folders.first { $0.id == id }?.name ?? ""
         folderSheet = .renameFolder
+    }
+
+    func beginRenamePrompt(_ id: Int) {
+        guard let prompt = store.prompts.first(where: { $0.id == id && $0.deletedAt == nil }) else {
+            return
+        }
+        renamingPromptID = id
+        promptName = prompt.title
+        folderSheet = .renamePrompt
+    }
+
+    /// 名称会同时写进草稿和可能存在的虚节点；正文、标签和简介都不动。
+    @discardableResult
+    func renamePrompt(_ id: Int, to name: String) -> Bool {
+        do {
+            try store.renamePrompt(id, title: name)
+            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            for session in sessions where session.promptID == id {
+                session.applyRenamedTitle(clean)
+            }
+            renamingPromptID = nil
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 
     func requestDeleteFolder(_ id: Int) {

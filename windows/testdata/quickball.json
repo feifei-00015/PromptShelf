@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "hotkey": {
+    "keyCode": 12,
+    "key": "Q",
+    "modifiers": 6
+  },
+  "slots": [4, null, 9]
+}

@@ -211,6 +211,7 @@ struct ExplorerPromptRow: View {
                     Button("加入第一个空模块") { model.fillFirstEmptyModule(with: prompt) }
                 }
                 Divider()
+                Button("重命名…") { model.beginRenamePrompt(prompt.id) }
                 Button("删除整个提示词", role: .destructive) { model.trashPrompt(prompt.id) }
             }
         }

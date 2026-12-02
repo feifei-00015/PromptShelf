@@ -1,0 +1,2177 @@
+{
+  " 副本": {
+    "en": " copy",
+    "ja": " のコピー",
+    "ko": " 사본"
+  },
+  "%lld 个 · %lld 处": {
+    "en": "%lld · %lld occurrences",
+    "ja": "%lld 個 · %lld 箇所",
+    "ko": "%lld개 · %lld곳"
+  },
+  "%lld 个对照行 · A %lld/%lld · B %lld/%lld": {
+    "en": "%lld diff lines · A %lld/%lld · B %lld/%lld",
+    "ja": "%lld 行の差分 · A %lld/%lld · B %lld/%lld",
+    "ko": "%lld개 비교 행 · A %lld/%lld · B %lld/%lld"
+  },
+  "%lld 个对照行 · A 共 %lld 行 · B 共 %lld 行": {
+    "en": "%lld diff rows · A %lld lines · B %lld lines",
+    "ja": "%lld 行の差分 · A %lld 行 · B %lld 行",
+    "ko": "%lld개 비교 행 · A %lld줄 · B %lld줄"
+  },
+  "%lld 个模块 · %lld 处占位符": {
+    "en": "%lld modules · %lld placeholders",
+    "ja": "%lld モジュール · %lld プレースホルダー",
+    "ko": "%lld개 모듈 · %lld개 자리표시자"
+  },
+  "%lld 张": {
+    "en": "%lld cards",
+    "ja": "%lld 枚",
+    "ko": "%lld개"
+  },
+  "%lld/%lld 已设置": {
+    "en": "%lld/%lld assigned",
+    "ja": "%lld/%lld 設定済み",
+    "ko": "%lld/%lld 설정됨"
+  },
+  "Esc 或点空白处关闭；复制后会把你原来的应用切回前台，直接 ⌘V 粘贴。": {
+    "en": "Press Esc or click empty space to close. After copying, your previous app returns to the front; just press ⌘V to paste.",
+    "ja": "Esc または空白部分をクリックで閉じます。コピー後は元のアプリが前面に戻るので、そのまま ⌘V で貼り付けられます。",
+    "ko": "Esc 또는 빈 곳을 클릭해 닫습니다. 복사 후 원래 앱이 앞으로 돌아오므로 바로 ⌘V로 붙여넣을 수 있습니다."
+  },
+  "PromptShelf · 生成预览": {
+    "en": "PromptShelf · Generate Preview",
+    "ja": "PromptShelf · プレビュー生成",
+    "ko": "PromptShelf · 미리보기 생성"
+  },
+  "v%lld，%@，%@，%@%@%@%@%@": {
+    "en": "v%lld, %@, %@, %@%@%@%@%@",
+    "ja": "v%lld、%@、%@、%@%@%@%@%@",
+    "ko": "v%lld, %@, %@, %@%@%@%@%@"
+  },
+  "· 已上锁": {
+    "en": "· Locked",
+    "ja": "· ロック中",
+    "ko": "· 잠김"
+  },
+  "· 当前": {
+    "en": "· Current",
+    "ja": "· 現在",
+    "ko": "· 현재"
+  },
+  "· 暂存": {
+    "en": "· Staged",
+    "ja": "· 一時保存",
+    "ko": "· 임시 저장"
+  },
+  "· 灰色": {
+    "en": "· Archived",
+    "ja": "· グレー",
+    "ko": "· 회색"
+  },
+  "「跟随系统」会随 macOS 的浅色／深色模式自动切换。": {
+    "en": "Follow System switches automatically with macOS light/dark mode.",
+    "ja": "「システムに従う」は macOS のライト／ダークモードに合わせて自動で切り替わります。",
+    "ko": "\"시스템 설정 따르기\"는 macOS 라이트/다크 모드에 따라 자동으로 전환됩니다."
+  },
+  "【占位符预览】": {
+    "en": "[Placeholder preview]",
+    "ja": "【プレースホルダープレビュー】",
+    "ko": "【자리표시자 미리보기】"
+  },
+  "【占位符预览（c%lld）】": {
+    "en": "[Placeholder preview (c%lld)]",
+    "ja": "【プレースホルダープレビュー（c%lld）】",
+    "ko": "【자리표시자 미리보기(c%lld)】"
+  },
+  "【简要介绍一下提示词】": {
+    "en": "[Briefly describe this prompt]",
+    "ja": "【プロンプトの簡単な説明】",
+    "ko": "【프롬프트를 간단히 소개하세요】"
+  },
+  "下载全部提示词": {
+    "en": "Download All Prompts",
+    "ja": "すべてのプロンプトをダウンロード",
+    "ko": "모든 프롬프트 다운로드"
+  },
+  "下载失败：%@": {
+    "en": "Download failed: %@",
+    "ja": "ダウンロードに失敗しました：%@",
+    "ko": "다운로드 실패: %@"
+  },
+  "下载提示词文件": {
+    "en": "Download Prompt Files",
+    "ja": "プロンプトファイルをダウンロード",
+    "ko": "프롬프트 파일 다운로드"
+  },
+  "不能合并到节点所在的分支": {
+    "en": "Cannot merge into the node's own branch",
+    "ja": "ノードと同じブランチにはマージできません",
+    "ko": "노드가 속한 브랜치로는 병합할 수 없습니다"
+  },
+  "不能把文件夹移动到自己的子文件夹": {
+    "en": "A folder cannot be moved into its own subfolder",
+    "ja": "フォルダを自身のサブフォルダに移動することはできません",
+    "ko": "폴더를 자신의 하위 폴더로 이동할 수 없습니다"
+  },
+  "不能把文件夹移动到自身": {
+    "en": "A folder cannot be moved into itself",
+    "ja": "フォルダを自身に移動することはできません",
+    "ko": "폴더를 자기 자신으로 이동할 수 없습니다"
+  },
+  "不能重复选择版本": {
+    "en": "The same version cannot be selected twice",
+    "ja": "同じバージョンを重複して選択できません",
+    "ko": "같은 버전을 중복 선택할 수 없습니다"
+  },
+  "与上一版对照": {
+    "en": "Compare with previous version",
+    "ja": "前のバージョンと比較",
+    "ko": "이전 버전과 비교"
+  },
+  "两版正文没有差异": {
+    "en": "The two versions have no differences.",
+    "ja": "2つのバージョンの本文に違いはありません。",
+    "ko": "두 버전의 본문에 차이가 없습니다."
+  },
+  "主线": {
+    "en": "Mainline",
+    "ja": "メインライン",
+    "ko": "메인라인"
+  },
+  "主题": {
+    "en": "Theme",
+    "ja": "テーマ",
+    "ko": "테마"
+  },
+  "从 #%lld 分出 %@": {
+    "en": "Branched from #%lld %@",
+    "ja": "#%lld から分岐 %@",
+    "ko": "#%lld에서 분기 %@"
+  },
+  "作者": {
+    "en": "Author",
+    "ja": "作成者",
+    "ko": "작성자"
+  },
+  "作者：%@": {
+    "en": "Author: %@",
+    "ja": "作成者：%@",
+    "ko": "작성자: %@"
+  },
+  "作者：记录这条提示词的作者": {
+    "en": "Author: who made this prompt",
+    "ja": "作成者：このプロンプトの作者",
+    "ko": "작성자: 이 프롬프트의 작성자"
+  },
+  "保存": {
+    "en": "Save",
+    "ja": "保存",
+    "ko": "저장"
+  },
+  "保存为提示词": {
+    "en": "Save as Prompt",
+    "ja": "プロンプトとして保存",
+    "ko": "프롬프트로 저장"
+  },
+  "保存为新提示词": {
+    "en": "Save as New Prompt",
+    "ja": "新しいプロンプトとして保存",
+    "ko": "새 프롬프트로 저장"
+  },
+  "保存工作台": {
+    "en": "Save Workbench",
+    "ja": "ワークベンチを保存",
+    "ko": "작업대 저장"
+  },
+  "保存草稿": {
+    "en": "Save Draft",
+    "ja": "下書きを保存",
+    "ko": "초안 저장"
+  },
+  "修改后左侧预览会实时更新；同名占位符会一起替换。": {
+    "en": "The preview updates as you type; placeholders with the same name are replaced together.",
+    "ja": "入力すると左側のプレビューがリアルタイムで更新されます。同じ名前のプレースホルダーはまとめて置換されます。",
+    "ko": "입력하면 왼쪽 미리보기가 실시간으로 갱신되며, 같은 이름의 자리표시자는 함께 바뀝니다."
+  },
+  "全部展开": {
+    "en": "Expand All",
+    "ja": "すべて展開",
+    "ko": "모두 펼치기"
+  },
+  "全部收起": {
+    "en": "Collapse All",
+    "ja": "すべて折りたたむ",
+    "ko": "모두 접기"
+  },
+  "全部永久删除": {
+    "en": "Delete All Permanently",
+    "ja": "すべて完全に削除",
+    "ko": "모두 영구 삭제"
+  },
+  "关闭": {
+    "en": "Close",
+    "ja": "閉じる",
+    "ko": "닫기"
+  },
+  "关闭后快捷键不再响应，鼠标旁也不会弹出快捷球。": {
+    "en": "When off, the shortcut stops working and the Quick Ball will not appear next to the pointer.",
+    "ja": "オフにするとショートカットが反応しなくなり、ポインタの近くにクイックボールも表示されません。",
+    "ko": "끄면 단축키가 작동하지 않고 포인터 근처에 퀵 볼도 나타나지 않습니다."
+  },
+  "关闭此提示词窗格": {
+    "en": "Close this prompt pane",
+    "ja": "このプロンプトペインを閉じる",
+    "ko": "이 프롬프트 창 닫기"
+  },
+  "关闭页面": {
+    "en": "Close Page",
+    "ja": "ページを閉じる",
+    "ko": "페이지 닫기"
+  },
+  "内容与工作起点相同，无需提交": {
+    "en": "The content is identical to the working base; nothing to commit",
+    "ja": "内容が作業基点と同じため、コミットする必要はありません",
+    "ko": "내용이 작업 기준점과 같아 커밋할 필요가 없습니다"
+  },
+  "分叉点不能移除": {
+    "en": "Fork points cannot be removed",
+    "ja": "分岐点は削除できません",
+    "ko": "분기점은 제거할 수 없습니다"
+  },
+  "分叉点或已折叠版本不能再次折叠": {
+    "en": "Fork points or already folded versions cannot be folded again",
+    "ja": "分岐点や折りたたみ済みのバージョンは再度折りたためません",
+    "ko": "분기점이나 이미 접힌 버전은 다시 접을 수 없습니다"
+  },
+  "分支": {
+    "en": "Branch",
+    "ja": "ブランチ",
+    "ko": "브랜치"
+  },
+  "分支名称": {
+    "en": "Branch name",
+    "ja": "ブランチ名",
+    "ko": "브랜치 이름"
+  },
+  "分支名称不能为空": {
+    "en": "Branch name cannot be empty",
+    "ja": "ブランチ名を入力してください",
+    "ko": "브랜치 이름을 입력하세요"
+  },
+  "切换后立即生效；提示词正文和标题不会被翻译。": {
+    "en": "Takes effect immediately. Prompt bodies and titles are not translated.",
+    "ja": "すぐに反映されます。プロンプトの本文とタイトルは翻訳されません。",
+    "ko": "즉시 적용됩니다. 프롬프트 본문과 제목은 번역되지 않습니다."
+  },
+  "切换失败：%@": {
+    "en": "Switch failed: %@",
+    "ja": "切り替えに失敗しました：%@",
+    "ko": "전환 실패: %@"
+  },
+  "切换工作起点会替换当前草稿。": {
+    "en": "Switching the working base replaces the current draft.",
+    "ja": "作業基点を切り替えると現在の下書きが置き換わります。",
+    "ko": "작업 기준점을 전환하면 현재 초안이 바뀝니다."
+  },
+  "创建后会立即生成一个虚化的暂存节点，可以直接暂存或提交；提交后节点变实。": {
+    "en": "A faded pending node is created immediately. You can stage or commit right away; it becomes a regular node after commit.",
+    "ja": "作成するとすぐに半透明の一時保存ノードが生成され、そのまま一時保存またはコミットできます。コミット後は正式なノードになります。",
+    "ko": "만들면 바로 흐린 임시 저장 노드가 생성되며, 바로 저장하거나 커밋할 수 있습니다. 커밋하면 정식 노드가 됩니다."
+  },
+  "删除": {
+    "en": "Delete",
+    "ja": "削除",
+    "ko": "삭제"
+  },
+  "删除整个提示词": {
+    "en": "Delete Entire Prompt",
+    "ja": "プロンプト全体を削除",
+    "ko": "프롬프트 전체 삭제"
+  },
+  "删除整组": {
+    "en": "Delete Group",
+    "ja": "グループを削除",
+    "ko": "그룹 삭제"
+  },
+  "删除文件夹": {
+    "en": "Delete Folder",
+    "ja": "フォルダを削除",
+    "ko": "폴더 삭제"
+  },
+  "加入第一个空模块": {
+    "en": "Add to First Empty Module",
+    "ja": "最初の空モジュールに追加",
+    "ko": "첫 번째 빈 모듈에 추가"
+  },
+  "单击会在上次的窗口位置打开；拖到右侧功能区可嵌回。": {
+    "en": "Click to reopen at the last window position; drag to the side panel to re-embed.",
+    "ja": "クリックで前回のウィンドウ位置に開きます。右側パネルへドラッグで再埋め込みできます。",
+    "ko": "클릭하면 마지막 창 위치에서 열립니다. 오른쪽 패널로 끌면 다시 포함됩니다."
+  },
+  "单击关闭页面；拖出窗口可独立打开": {
+    "en": "Click to close the page; drag out to open as a window",
+    "ja": "クリックでページを閉じる。外へドラッグすると独立ウィンドウで開く",
+    "ko": "클릭하면 페이지를 닫고, 밖으로 끌면 별도 창으로 엽니다"
+  },
+  "单击卡片打开；第一次会嵌在右侧，拖出过窗口后会在上次的窗口位置重新打开。": {
+    "en": "Click a card to open it. It embeds on the right at first; once opened as a window, it reopens at the last window position.",
+    "ja": "カードをクリックして開きます。最初は右側に埋め込まれ、ウィンドウとして開いた後は前回のウィンドウ位置で開きます。",
+    "ko": "카드를 클릭해 엽니다. 처음에는 오른쪽에 포함되며, 창으로 연 후에는 마지막 창 위치에서 다시 열립니다."
+  },
+  "单击在功能区打开；拖出窗口可独立打开": {
+    "en": "Click to open in the side panel; drag out to open as a window",
+    "ja": "クリックでパネルに開く。外へドラッグすると独立ウィンドウで開く",
+    "ko": "클릭하면 패널에서 열리고, 밖으로 끌면 별도 창으로 엽니다"
+  },
+  "单击在独立窗口中打开（记住上次位置）；拖到功能区可嵌回": {
+    "en": "Click to open in a separate window (last position remembered); drag to the side panel to re-embed",
+    "ja": "クリックで独立ウィンドウで開く（前回位置を記憶）。パネルへドラッグで再埋め込み",
+    "ko": "클릭하면 별도 창으로 엽니다(마지막 위치 기억). 패널로 끌면 다시 포함됩니다"
+  },
+  "单击将在上次的窗口位置重新打开": {
+    "en": "Click to reopen at the last window position",
+    "ja": "クリックで前回のウィンドウ位置に再表示",
+    "ko": "클릭하면 마지막 창 위치에서 다시 열립니다"
+  },
+  "单击选中整组，拖动整组换位": {
+    "en": "Click to select the group; drag to move it",
+    "ja": "クリックでグループ全体を選択、ドラッグで移動",
+    "ko": "클릭해 그룹 전체를 선택하고 끌어서 이동"
+  },
+  "单击隐藏独立窗口；拖到功能区可嵌回": {
+    "en": "Click to hide the window; drag to the side panel to re-embed",
+    "ja": "クリックでウィンドウを非表示。パネルへドラッグすると再埋め込み",
+    "ko": "클릭하면 창을 숨기고, 패널로 끌면 다시 포함됩니다"
+  },
+  "占位符替换": {
+    "en": "Replace Placeholders",
+    "ja": "プレースホルダーを置換",
+    "ko": "자리표시자 바꾸기"
+  },
+  "占位符设置": {
+    "en": "Placeholder Settings",
+    "ja": "プレースホルダー設定",
+    "ko": "자리표시자 설정"
+  },
+  "取消": {
+    "en": "Cancel",
+    "ja": "キャンセル",
+    "ko": "취소"
+  },
+  "取消筛选：%@": {
+    "en": "Clear filter: %@",
+    "ja": "フィルターを解除：%@",
+    "ko": "필터 해제: %@"
+  },
+  "取消选择": {
+    "en": "Clear Selection",
+    "ja": "選択を解除",
+    "ko": "선택 해제"
+  },
+  "变为灰色节点": {
+    "en": "Archive Node",
+    "ja": "グレーのノードにする",
+    "ko": "회색 노드로 만들기"
+  },
+  "另存为新提示词": {
+    "en": "Save as New Prompt",
+    "ja": "新しいプロンプトとして保存",
+    "ko": "새 프롬프트로 저장"
+  },
+  "另存为新提示词…": {
+    "en": "Save as New Prompt…",
+    "ja": "新しいプロンプトとして保存…",
+    "ko": "새 프롬프트로 저장…"
+  },
+  "只修改这个模块的副本，原提示词不会被改动。": {
+    "en": "Only this module's copy is edited; the original prompt is unchanged.",
+    "ja": "このモジュールのコピーのみ編集され、元のプロンプトは変更されません。",
+    "ko": "이 모듈의 사본만 편집되며 원본 프롬프트는 변경되지 않습니다."
+  },
+  "只显示纯文本": {
+    "en": "Show plain text only",
+    "ja": "プレーンテキストのみ表示",
+    "ko": "일반 텍스트만 표시"
+  },
+  "只能恢复垃圾桶顶层的文件夹": {
+    "en": "Only top-level folders in the trash can be restored",
+    "ja": "ゴミ箱の最上位フォルダのみ復元できます",
+    "ko": "휴지통의 최상위 폴더만 복원할 수 있습니다"
+  },
+  "只能折叠同一分支上的正常节点": {
+    "en": "Only normal nodes on the same branch can be folded",
+    "ja": "同じブランチ上の通常ノードのみ折りたためます",
+    "ko": "같은 브랜치의 일반 노드만 접을 수 있습니다"
+  },
+  "只能放弃分支末端的暂存节点": {
+    "en": "Only a pending node at a branch tip can be discarded",
+    "ja": "ブランチ末端の一時保存ノードのみ破棄できます",
+    "ko": "브랜치 끝의 임시 저장 노드만 취소할 수 있습니다"
+  },
+  "只能永久删除垃圾桶中的提示词": {
+    "en": "Only prompts in the trash can be permanently deleted",
+    "ja": "ゴミ箱内のプロンプトのみ完全削除できます",
+    "ko": "휴지통의 프롬프트만 영구 삭제할 수 있습니다"
+  },
+  "只能永久删除垃圾桶中的文件夹": {
+    "en": "Only folders in the trash can be permanently deleted",
+    "ja": "ゴミ箱内のフォルダのみ完全削除できます",
+    "ko": "휴지통의 폴더만 영구 삭제할 수 있습니다"
+  },
+  "召唤后：悬停选中，点卡片复制；Tab / ⇧Tab 切换，Enter 复制，数字键直接复制对应栏位。": {
+    "en": "After summoning: hover to select and click a card to copy; Tab / ⇧Tab to switch, Enter to copy, or press a number key to copy that slot.",
+    "ja": "表示後：ホバーで選択し、カードをクリックでコピー。Tab / ⇧Tab で切り替え、Enter でコピー、数字キーで対応する枠をコピーできます。",
+    "ko": "표시 후: 마우스를 올려 선택하고 카드를 클릭해 복사합니다. Tab / ⇧Tab 전환, Enter 복사, 숫자 키로 해당 슬롯을 복사합니다."
+  },
+  "合并": {
+    "en": "Merge",
+    "ja": "マージ",
+    "ko": "병합"
+  },
+  "合并会在目标分支末端新建一个节点，复制来源节点的标题、正文、占位符与备注，并用虚线连接来源节点。新节点会按目标分支与来源分支各占一半颜色。": {
+    "en": "Merging adds a node at the target branch tip that copies the source node's title, body, placeholders, and note, and links back to the source with a dashed line. The new node is colored half in the target branch color and half in the source branch color.",
+    "ja": "マージすると対象ブランチの末端に新しいノードが作られ、ソースノードのタイトル、本文、プレースホルダー、メモがコピーされ、破線でソースと結ばれます。新しいノードは対象ブランチとソースブランチの色を半分ずつ持ちます。",
+    "ko": "병합하면 대상 브랜치 끝에 새 노드가 생기고 원본 노드의 제목, 본문, 자리표시자, 메모가 복사되며 점선으로 원본과 연결됩니다. 새 노드는 대상 브랜치와 원본 브랜치 색을 절반씩 가집니다."
+  },
+  "合并分支": {
+    "en": "Merge Branch",
+    "ja": "ブランチをマージ",
+    "ko": "브랜치 병합"
+  },
+  "合并到": {
+    "en": "Merge into",
+    "ja": "マージ先",
+    "ko": "병합 대상"
+  },
+  "向下滚动查看全部": {
+    "en": "Scroll down to see all",
+    "ja": "下にスクロールしてすべて表示",
+    "ko": "아래로 스크롤하여 모두 보기"
+  },
+  "启用快捷球": {
+    "en": "Enable Quick Ball",
+    "ja": "クイックボールを有効にする",
+    "ko": "퀵 볼 활성화"
+  },
+  "回到主线": {
+    "en": "Back to mainline",
+    "ja": "メインラインに戻る",
+    "ko": "메인라인으로 돌아가기"
+  },
+  "回到工作台添加或填入模块后再生成预览。": {
+    "en": "Add or fill modules in the workbench, then generate a preview.",
+    "ja": "ワークベンチでモジュールを追加または入力してからプレビューを生成してください。",
+    "ko": "작업대에서 모듈을 추가하거나 채운 후 미리보기를 생성하세요."
+  },
+  "在 Finder 中显示": {
+    "en": "Show in Finder",
+    "ja": "Finder で表示",
+    "ko": "Finder에서 보기"
+  },
+  "在功能区打开": {
+    "en": "Open in Side Panel",
+    "ja": "パネルで開く",
+    "ko": "패널에서 열기"
+  },
+  "在右侧替换占位符内容": {
+    "en": "Replace placeholder content on the right",
+    "ja": "右側でプレースホルダーの内容を置換",
+    "ko": "오른쪽에서 자리표시자 내용 바꾸기"
+  },
+  "在左侧新建提示词并提交后，这里会显示版本树。": {
+    "en": "Create and commit a prompt on the left to see its version tree here.",
+    "ja": "左側でプロンプトを作成してコミットすると、ここにバージョンツリーが表示されます。",
+    "ko": "왼쪽에서 프롬프트를 만들고 커밋하면 여기에 버전 트리가 표시됩니다."
+  },
+  "在左侧选择一个提示词后，这里会显示它的版本树。": {
+    "en": "Select a prompt on the left to see its version tree here.",
+    "ja": "左側でプロンプトを選択すると、ここにバージョンツリーが表示されます。",
+    "ko": "왼쪽에서 프롬프트를 선택하면 여기에 버전 트리가 표시됩니다."
+  },
+  "在正文中输入【名称】或【名称（cN）】即可创建占位符，颜色由 c 后面的序号决定，全局生效。点色块修改该序号的颜色。": {
+    "en": "Type 【name】 or 【name (cN)】 in the body to create a placeholder. Its color comes from the number after c and applies globally. Click a swatch to change that color.",
+    "ja": "本文に【名前】または【名前（cN）】と入力するとプレースホルダーを作成できます。色は c の後の番号で決まり、全体に適用されます。色をクリックするとその番号の色を変更できます。",
+    "ko": "본문에 【이름】 또는 【이름(cN)】을 입력하면 자리표시자가 만들어집니다. 색상은 c 뒤의 번호로 결정되며 전체에 적용됩니다. 색상을 클릭해 해당 번호의 색을 변경하세요."
+  },
+  "在独立窗口打开": {
+    "en": "Open in Window",
+    "ja": "独立ウィンドウで開く",
+    "ko": "별도 창에서 열기"
+  },
+  "垃圾桶": {
+    "en": "Trash",
+    "ja": "ゴミ箱",
+    "ko": "휴지통"
+  },
+  "垃圾桶中的 %lld 个条目会被永久删除，无法恢复。": {
+    "en": "%lld item(s) in the trash will be permanently deleted. This cannot be undone.",
+    "ja": "ゴミ箱内の %lld 件が完全に削除され、元に戻せません。",
+    "ko": "휴지통의 %lld개 항목이 영구 삭제되며 복구할 수 없습니다."
+  },
+  "垃圾桶为空": {
+    "en": "Trash is empty",
+    "ja": "ゴミ箱は空です",
+    "ko": "휴지통이 비어 있습니다"
+  },
+  "复制": {
+    "en": "Copy",
+    "ja": "コピー",
+    "ko": "복사"
+  },
+  "复制一张卡片": {
+    "en": "Copy Card",
+    "ja": "カードをコピー",
+    "ko": "카드 복사"
+  },
+  "复制拼接结果，去掉占位符的【】和（cN）": {
+    "en": "Copy the combined result without the placeholder 【】 and (cN) markers",
+    "ja": "プレースホルダーの【】と（cN）を除いた連結結果をコピー",
+    "ko": "자리표시자의 【】와 (cN)을 제거한 결합 결과 복사"
+  },
+  "复制提示词": {
+    "en": "Copy Prompt",
+    "ja": "プロンプトをコピー",
+    "ko": "프롬프트 복사"
+  },
+  "复制整组": {
+    "en": "Copy Group",
+    "ja": "グループをコピー",
+    "ko": "그룹 복사"
+  },
+  "复制正文": {
+    "en": "Copy Body",
+    "ja": "本文をコピー",
+    "ko": "본문 복사"
+  },
+  "复制此版本正文": {
+    "en": "Copy this version's body",
+    "ja": "このバージョンの本文をコピー",
+    "ko": "이 버전의 본문 복사"
+  },
+  "复制纯文本": {
+    "en": "Copy Plain Text",
+    "ja": "プレーンテキストをコピー",
+    "ko": "일반 텍스트 복사"
+  },
+  "复制纯文本：去掉占位符的【】和（cN）": {
+    "en": "Copy as plain text without the placeholder 【】 and (cN) markers",
+    "ja": "プレースホルダーの【】と（cN）を除いてプレーンテキストでコピー",
+    "ko": "자리표시자의 【】와 (cN)을 제거해 일반 텍스트로 복사"
+  },
+  "好": {
+    "en": "OK",
+    "ja": "OK",
+    "ko": "확인"
+  },
+  "子版本和分支起点会接回父节点，删除后无法恢复。": {
+    "en": "Child versions and branch starting points will reconnect to the parent node. This cannot be undone.",
+    "ja": "子バージョンとブランチの起点は親ノードに接続し直されます。削除後は元に戻せません。",
+    "ko": "하위 버전과 브랜치 시작점이 부모 노드에 다시 연결됩니다. 삭제 후에는 복구할 수 없습니다."
+  },
+  "存储文件夹不存在：%@": {
+    "en": "Storage folder does not exist: %@",
+    "ja": "保存フォルダが存在しません：%@",
+    "ko": "저장 폴더가 존재하지 않습니다: %@"
+  },
+  "存储文件夹里没有 prompts.sqlite：%@": {
+    "en": "No prompts.sqlite in the storage folder: %@",
+    "ja": "保存フォルダに prompts.sqlite がありません：%@",
+    "ko": "저장 폴더에 prompts.sqlite가 없습니다: %@"
+  },
+  "完成编辑": {
+    "en": "Finish Editing",
+    "ja": "編集を完了",
+    "ko": "편집 완료"
+  },
+  "对照": {
+    "en": "Compare",
+    "ja": "比較",
+    "ko": "비교"
+  },
+  "对照中": {
+    "en": "Comparing",
+    "ja": "比較中",
+    "ko": "비교 중"
+  },
+  "导出到「下载/PromptShelf」，按软件中的文件夹层级存放。每个提示词是 Markdown（含 YAML 元数据）；不包含垃圾桶和版本历史，同名文件会覆盖。": {
+    "en": "Exports to Downloads/PromptShelf using the app's folder hierarchy. Each prompt is Markdown with YAML metadata; trash and version history are not included, and files with the same name are overwritten.",
+    "ja": "「ダウンロード/PromptShelf」へ、アプリと同じフォルダ階層でエクスポートします。各プロンプトは YAML メタデータ付きの Markdown です。ゴミ箱とバージョン履歴は含まれず、同名ファイルは上書きされます。",
+    "ko": "'다운로드/PromptShelf'에 앱과 동일한 폴더 계층으로 내보냅니다. 각 프롬프트는 YAML 메타데이터가 포함된 Markdown이며, 휴지통과 버전 기록은 포함되지 않고 같은 이름의 파일은 덮어씁니다."
+  },
+  "将建在所选文件夹内": {
+    "en": "Will be created in the selected folder",
+    "ja": "選択したフォルダ内に作成されます",
+    "ko": "선택한 폴더에 만들어집니다"
+  },
+  "将文件夹移入垃圾桶？": {
+    "en": "Move the folder to the trash?",
+    "ja": "フォルダをゴミ箱に移動しますか？",
+    "ko": "폴더를 휴지통으로 이동할까요?"
+  },
+  "小改": {
+    "en": "Minor",
+    "ja": "小変更",
+    "ko": "소변경"
+  },
+  "展开": {
+    "en": "Expand",
+    "ja": "展開",
+    "ko": "펼치기"
+  },
+  "展开右侧功能区": {
+    "en": "Expand side panel",
+    "ja": "右側パネルを展開",
+    "ko": "오른쪽 패널 펼치기"
+  },
+  "展开完整内容": {
+    "en": "Expand full content",
+    "ja": "内容をすべて展開",
+    "ko": "전체 내용 펼치기"
+  },
+  "展开版本组": {
+    "en": "Expand Version Group",
+    "ja": "バージョングループを展開",
+    "ko": "버전 그룹 펼치기"
+  },
+  "嵌回右侧功能区": {
+    "en": "Re-embed in Side Panel",
+    "ja": "右側パネルに再埋め込み",
+    "ko": "오른쪽 패널에 다시 포함"
+  },
+  "工作台": {
+    "en": "Workbench",
+    "ja": "ワークベンチ",
+    "ko": "작업대"
+  },
+  "工作台是空的": {
+    "en": "The workbench is empty",
+    "ja": "ワークベンチは空です",
+    "ko": "작업대가 비어 있습니다"
+  },
+  "工作台没有内容": {
+    "en": "The workbench is empty",
+    "ja": "ワークベンチに内容がありません",
+    "ko": "작업대에 내용이 없습니다"
+  },
+  "工作台没有可预览的内容": {
+    "en": "The workbench has nothing to preview",
+    "ja": "ワークベンチにプレビューできる内容がありません",
+    "ko": "작업대에 미리 볼 내용이 없습니다"
+  },
+  "已上锁": {
+    "en": "Locked",
+    "ja": "ロック中",
+    "ko": "잠김"
+  },
+  "已上锁 · 只读": {
+    "en": "Locked · Read-only",
+    "ja": "ロック中・読み取り専用",
+    "ko": "잠김 · 읽기 전용"
+  },
+  "已上锁的节点不能作为工作起点": {
+    "en": "Locked nodes cannot be used as the working base",
+    "ja": "ロックされたノードを作業基点にはできません",
+    "ko": "잠긴 노드는 작업 기준점으로 사용할 수 없습니다"
+  },
+  "已上锁的节点不能变为灰色节点": {
+    "en": "Locked nodes cannot be archived",
+    "ja": "ロックされたノードはグレーにできません",
+    "ko": "잠긴 노드는 회색으로 만들 수 없습니다"
+  },
+  "已上锁的节点不能合并": {
+    "en": "Locked nodes cannot be merged",
+    "ja": "ロックされたノードはマージできません",
+    "ko": "잠긴 노드는 병합할 수 없습니다"
+  },
+  "已上锁的节点不能彻底删除": {
+    "en": "Locked nodes cannot be permanently deleted",
+    "ja": "ロックされたノードは完全削除できません",
+    "ko": "잠긴 노드는 영구 삭제할 수 없습니다"
+  },
+  "已上锁的节点不能新建分支": {
+    "en": "Locked nodes cannot start a new branch",
+    "ja": "ロックされたノードから新しいブランチは作成できません",
+    "ko": "잠긴 노드에서는 새 브랜치를 만들 수 없습니다"
+  },
+  "已上锁的节点不能移除": {
+    "en": "Locked nodes cannot be removed",
+    "ja": "ロックされたノードは削除できません",
+    "ko": "잠긴 노드는 제거할 수 없습니다"
+  },
+  "已上锁的节点不能重命名": {
+    "en": "Locked nodes cannot be renamed",
+    "ja": "ロックされたノードの名前は変更できません",
+    "ko": "잠긴 노드의 이름을 변경할 수 없습니다"
+  },
+  "已下载 %lld 条提示词到 %@": {
+    "en": "Downloaded %lld prompts to %@",
+    "ja": "%lld 件のプロンプトを %@ にダウンロードしました",
+    "ko": "%lld개 프롬프트를 %@에 다운로드했습니다"
+  },
+  "已保存为新提示词草稿": {
+    "en": "Saved as a new prompt draft",
+    "ja": "新しいプロンプトの下書きとして保存しました",
+    "ko": "새 프롬프트 초안으로 저장됨"
+  },
+  "已在独立窗口中打开，单击隐藏窗口": {
+    "en": "Open in a separate window; click to hide",
+    "ja": "独立ウィンドウで開いています。クリックで非表示",
+    "ko": "별도 창에서 열려 있습니다. 클릭하면 숨깁니다"
+  },
+  "已复制": {
+    "en": "Copied",
+    "ja": "コピーしました",
+    "ko": "복사됨"
+  },
+  "已恢复默认存储位置，退出并重新打开应用后生效。": {
+    "en": "Default location restored. Quit and reopen the app to apply.",
+    "ja": "既定の保存先に戻しました。アプリを終了して開き直すと反映されます。",
+    "ko": "기본 저장 위치로 복원했습니다. 앱을 종료했다가 다시 열면 적용됩니다."
+  },
+  "已把当前数据复制到新文件夹。退出并重新打开应用后生效。": {
+    "en": "Current data has been copied to the new folder. Quit and reopen the app to apply.",
+    "ja": "現在のデータを新しいフォルダへコピーしました。アプリを終了して開き直すと反映されます。",
+    "ko": "현재 데이터를 새 폴더로 복사했습니다. 앱을 종료하고 다시 열어야 적용됩니다."
+  },
+  "已暂存": {
+    "en": "Staged",
+    "ja": "一時保存済み",
+    "ko": "저장됨"
+  },
+  "已选 %lld 个": {
+    "en": "%lld selected",
+    "ja": "%lld 件選択中",
+    "ko": "%lld개 선택됨"
+  },
+  "已选 %lld 个版本": {
+    "en": "%lld versions selected",
+    "ja": "%lld 件のバージョンを選択中",
+    "ko": "%lld개 버전 선택됨"
+  },
+  "已选择这个文件夹，退出并重新打开应用后生效。": {
+    "en": "This folder is selected. Quit and reopen the app to apply.",
+    "ja": "このフォルダを選択済みです。アプリを終了して開き直すと反映されます。",
+    "ko": "이 폴더가 선택되었습니다. 앱을 종료하고 다시 열어야 적용됩니다."
+  },
+  "并入自 %@ · %@": {
+    "en": "Merged from %@ · %@",
+    "ja": "%@ からマージ · %@",
+    "ko": "%@에서 병합 · %@"
+  },
+  "并入自 %@ · v%lld": {
+    "en": "Merged from %@ · v%lld",
+    "ja": "%@ からマージ · v%lld",
+    "ko": "%@에서 병합 · v%lld"
+  },
+  "强调按钮": {
+    "en": "Accent Button",
+    "ja": "強調ボタン",
+    "ko": "강조 버튼"
+  },
+  "当前在右侧功能区打开。单击关闭，拖出主窗口可独立打开。": {
+    "en": "Currently open in the side panel. Click to close, or drag out of the main window to open separately.",
+    "ja": "現在は右側パネルで開いています。クリックで閉じ、メインウィンドウの外へドラッグすると独立して開きます。",
+    "ko": "현재 오른쪽 패널에서 열려 있습니다. 클릭하면 닫히고, 메인 창 밖으로 끌면 별도로 열립니다."
+  },
+  "当前在独立窗口中打开。单击隐藏，拖到右侧功能区可嵌回。": {
+    "en": "Currently open in a separate window. Click to hide, or drag to the side panel to re-embed.",
+    "ja": "現在は独立ウィンドウで開いています。クリックで非表示、右側パネルへドラッグで再埋め込みできます。",
+    "ko": "현재 별도 창에서 열려 있습니다. 클릭하면 숨기고, 오른쪽 패널로 끌면 다시 포함됩니다."
+  },
+  "当前存储位置打不开。可以恢复默认位置，或把原来的 prompts.sqlite 放回上面的文件夹。": {
+    "en": "The current storage location can't be opened. Restore the default location, or put the original prompts.sqlite back into the folder above.",
+    "ja": "現在の保存先を開けません。既定の保存先に戻すか、元の prompts.sqlite を上のフォルダーに戻してください。",
+    "ko": "현재 저장 위치를 열 수 없습니다. 기본 저장 위치로 복원하거나 원래 prompts.sqlite를 위 폴더에 다시 넣어 주세요."
+  },
+  "当前工作起点不是分支末端。过去节点只能只读查看，请点击末节点或新建分支再修改。": {
+    "en": "The current base is not a branch tip. Past nodes are read-only; select the tip or create a branch to edit.",
+    "ja": "現在の作業基点はブランチ末端ではありません。過去のノードは読み取り専用です。末端ノードを選ぶか、ブランチを作成してから編集してください。",
+    "ko": "현재 작업 기준점이 브랜치 끝이 아닙니다. 과거 노드는 읽기 전용입니다. 끝 노드를 선택하거나 브랜치를 만든 후 편집하세요."
+  },
+  "当前工作起点不是分支末端，请先选择末节点或新建分支": {
+    "en": "The current base is not a branch tip. Select the tip or create a branch first.",
+    "ja": "現在の作業基点はブランチ末端ではありません。末端ノードを選択するか、ブランチを作成してください。",
+    "ko": "현재 작업 기준점이 브랜치 끝이 아닙니다. 끝 노드를 선택하거나 브랜치를 만드세요."
+  },
+  "当前工作起点已上锁，草稿可以查看和保存，但不能提交新版本。": {
+    "en": "The current base is locked. You can view and save the draft, but cannot commit a new version.",
+    "ja": "現在の作業基点はロックされています。下書きの表示と保存はできますが、新しいバージョンはコミットできません。",
+    "ko": "현재 작업 기준점이 잠겨 있습니다. 초안은 보고 저장할 수 있지만 새 버전을 커밋할 수는 없습니다."
+  },
+  "当前工作起点已上锁，请先解锁或从其他节点新建分支": {
+    "en": "The current base is locked. Unlock it or branch from another node first.",
+    "ja": "現在の作業基点はロックされています。解除するか、別のノードからブランチを作成してください。",
+    "ko": "현재 작업 기준점이 잠겨 있습니다. 잠금을 해제하거나 다른 노드에서 브랜치를 만드세요."
+  },
+  "当前工作起点已上锁，请先解锁或从节点新建分支": {
+    "en": "The current working base is locked. Unlock it or branch from another node first.",
+    "ja": "現在の作業基点はロックされています。解除するか、別のノードからブランチを作成してください。",
+    "ko": "현재 작업 기준점이 잠겨 있습니다. 잠금을 해제하거나 다른 노드에서 브랜치를 만드세요."
+  },
+  "当前已经在使用这个文件夹。": {
+    "en": "This folder is already in use.",
+    "ja": "このフォルダはすでに使用中です。",
+    "ko": "이 폴더는 이미 사용 중입니다."
+  },
+  "当前没有可导出的数据。": {
+    "en": "There is no data to export right now.",
+    "ja": "エクスポートできるデータがありません。",
+    "ko": "내보낼 데이터가 없습니다."
+  },
+  "当前没有正式版本": {
+    "en": "There is no committed version yet",
+    "ja": "正式なバージョンがまだありません",
+    "ko": "아직 정식 버전이 없습니다"
+  },
+  "当前草稿有未提交修改，合并后工作起点会切到新节点，当前草稿会被替换。": {
+    "en": "The current draft has uncommitted changes. After merging, the working base moves to the new node and the draft will be replaced.",
+    "ja": "現在の下書きに未コミットの変更があります。マージ後は作業基点が新しいノードに移り、現在の下書きは置き換わります。",
+    "ko": "현재 초안에 커밋되지 않은 변경 사항이 있습니다. 병합 후 작업 기준점이 새 노드로 이동하며 현재 초안이 교체됩니다."
+  },
+  "彻底删除": {
+    "en": "Delete Permanently",
+    "ja": "完全に削除",
+    "ko": "영구 삭제"
+  },
+  "彻底删除这个灰色节点？": {
+    "en": "Permanently delete this archived node?",
+    "ja": "このグレーのノードを完全に削除しますか？",
+    "ko": "이 회색 노드를 영구 삭제할까요?"
+  },
+  "快捷栏位": {
+    "en": "Quick Slots",
+    "ja": "クイック枠",
+    "ko": "빠른 슬롯"
+  },
+  "快捷球": {
+    "en": "Quick Ball",
+    "ja": "クイックボール",
+    "ko": "퀵 볼"
+  },
+  "快捷键": {
+    "en": "Shortcut",
+    "ja": "ショートカット",
+    "ko": "단축키"
+  },
+  "恢复提示词": {
+    "en": "Restore Prompt",
+    "ja": "プロンプトを復元",
+    "ko": "프롬프트 복원"
+  },
+  "恢复提示词后可以继续查看版本树。": {
+    "en": "Restore a prompt to view its version tree again.",
+    "ja": "プロンプトを復元すると再びバージョンツリーを表示できます。",
+    "ko": "프롬프트를 복원하면 다시 버전 트리를 볼 수 있습니다."
+  },
+  "恢复文件夹": {
+    "en": "Restore Folder",
+    "ja": "フォルダを復元",
+    "ko": "폴더 복원"
+  },
+  "恢复灰色节点": {
+    "en": "Restore Archived Node",
+    "ja": "グレーのノードを復元",
+    "ko": "회색 노드 복원"
+  },
+  "恢复需还原所属文件夹": {
+    "en": "Restore its folder first",
+    "ja": "先に所属フォルダを復元してください",
+    "ko": "먼저 속한 폴더를 복원하세요"
+  },
+  "恢复默认": {
+    "en": "Reset to Default",
+    "ja": "デフォルトに戻す",
+    "ko": "기본값으로 복원"
+  },
+  "恢复默认存储位置": {
+    "en": "Restore Default Location",
+    "ja": "既定の保存先に戻す",
+    "ko": "기본 저장 위치로 복원"
+  },
+  "恢复默认橙色": {
+    "en": "Restore Default Orange",
+    "ja": "デフォルトのオレンジに戻す",
+    "ko": "기본 주황색으로 복원"
+  },
+  "所有模块和编组都会被清空，提示词本身不会受影响。": {
+    "en": "All modules and groups will be cleared. The prompts themselves are not affected.",
+    "ja": "すべてのモジュールとグループが空になります。プロンプト自体には影響しません。",
+    "ko": "모든 모듈과 그룹이 비워집니다. 프롬프트 자체에는 영향이 없습니다."
+  },
+  "所选版本不能折叠": {
+    "en": "The selected versions cannot be folded",
+    "ja": "選択したバージョンは折りたためません",
+    "ko": "선택한 버전을 접을 수 없습니다"
+  },
+  "所选版本必须连续": {
+    "en": "Selected versions must be consecutive",
+    "ja": "選択したバージョンは連続している必要があります",
+    "ko": "선택한 버전은 연속되어야 합니다"
+  },
+  "打开拼接后的成品预览": {
+    "en": "Open a preview of the combined result",
+    "ja": "連結後の完成プレビューを開く",
+    "ko": "결합된 결과 미리보기 열기"
+  },
+  "打开系统取色器，自定义高亮色": {
+    "en": "Open the system color picker to customize the highlight color",
+    "ja": "システムのカラーピッカーでハイライト色をカスタマイズ",
+    "ko": "시스템 색상 선택기를 열어 강조 색상 사용자 지정"
+  },
+  "找不到可恢复的上一版本": {
+    "en": "Cannot find a previous version to restore",
+    "ja": "復元できる前のバージョンが見つかりません",
+    "ko": "복원할 이전 버전을 찾을 수 없습니다"
+  },
+  "找不到暂存节点的来源版本": {
+    "en": "Cannot find the source version of the pending node",
+    "ja": "一時保存ノードの元バージョンが見つかりません",
+    "ko": "임시 저장 노드의 원본 버전을 찾을 수 없습니다"
+  },
+  "把修改暂存到这个虚节点": {
+    "en": "Stage changes into this pending node",
+    "ja": "変更をこの仮ノードに一時保存",
+    "ko": "변경 사항을 이 임시 노드에 저장"
+  },
+  "把多个提示词模块拼接起来": {
+    "en": "Combine several prompt modules",
+    "ja": "複数のプロンプトモジュールを連結",
+    "ko": "여러 프롬프트 모듈 결합"
+  },
+  "把这个节点的内容并入其他分支": {
+    "en": "Merge this node's content into another branch",
+    "ja": "このノードの内容を別のブランチにマージ",
+    "ko": "이 노드의 내용을 다른 브랜치에 병합"
+  },
+  "折叠中间 %lld 个节点": {
+    "en": "Fold %lld Node(s) in Between",
+    "ja": "間の %lld 個のノードを折りたたむ",
+    "ko": "중간 %lld개 노드 접기"
+  },
+  "折叠了 %lld 个版本": {
+    "en": "%lld versions folded",
+    "ja": "%lld 個のバージョンを折りたたみ済み",
+    "ko": "%lld개 버전 접힘"
+  },
+  "折叠右侧功能区": {
+    "en": "Collapse side panel",
+    "ja": "右側パネルを折りたたむ",
+    "ko": "오른쪽 패널 접기"
+  },
+  "折叠已选的 %lld 个连续节点": {
+    "en": "Fold the %lld selected consecutive nodes",
+    "ja": "選択した連続する %lld 個のノードを折りたたむ",
+    "ko": "선택한 연속 %lld개 노드를 접기"
+  },
+  "折叠所选 %lld 个节点": {
+    "en": "Fold %lld Selected Node(s)",
+    "ja": "選択した %lld 個のノードを折りたたむ",
+    "ko": "선택한 %lld개 노드 접기"
+  },
+  "折叠节点": {
+    "en": "Fold Nodes",
+    "ja": "ノードを折りたたむ",
+    "ko": "노드 접기"
+  },
+  "拖到这里分屏或调整窗格左右顺序": {
+    "en": "Drop here to split or reorder panes",
+    "ja": "ここにドロップして分割またはペインの順序を変更",
+    "ko": "여기에 놓아 분할하거나 창 순서 변경"
+  },
+  "拖动整张卡片调整顺序；在另一张卡片中间停留 1 秒可编组": {
+    "en": "Drag the whole card to reorder; hold it over another card for 1 second to group",
+    "ja": "カード全体をドラッグして並べ替え。別のカードの中央で1秒止めるとグループ化",
+    "ko": "카드 전체를 끌어 순서를 바꾸고, 다른 카드 가운데에 1초 머물면 그룹화됩니다"
+  },
+  "拖动调整左右顺序": {
+    "en": "Drag to reorder panes",
+    "ja": "ドラッグして左右の順序を変更",
+    "ko": "끌어서 좌우 순서 변경"
+  },
+  "拼接提示词": {
+    "en": "Combined Prompt",
+    "ja": "連結プロンプト",
+    "ko": "결합 프롬프트"
+  },
+  "拼接结果": {
+    "en": "Combined Result",
+    "ja": "連結結果",
+    "ko": "결합 결과"
+  },
+  "拼接结果里没有占位符": {
+    "en": "The combined result has no placeholders",
+    "ja": "連結結果にプレースホルダーはありません",
+    "ko": "결합 결과에 자리표시자가 없습니다"
+  },
+  "按下新的组合键…": {
+    "en": "Press a new key combination…",
+    "ja": "新しいキーの組み合わせを押してください…",
+    "ko": "새 키 조합을 누르세요…"
+  },
+  "按住 Command 点击可多选；多选后可折叠": {
+    "en": "Hold Command and click to select multiple nodes; selected nodes can be folded",
+    "ja": "Command キーを押しながらクリックで複数選択できます。選択後に折りたたみできます",
+    "ko": "Command 키를 누르고 클릭해 여러 개를 선택할 수 있으며, 선택 후 접을 수 있습니다"
+  },
+  "提交": {
+    "en": "Commit",
+    "ja": "コミット",
+    "ko": "커밋"
+  },
+  "提交前请填写标题": {
+    "en": "Enter a title before committing",
+    "ja": "コミットする前にタイトルを入力してください",
+    "ko": "커밋하기 전에 제목을 입력하세요"
+  },
+  "提交后会新增一个正式节点": {
+    "en": "Committing will add a new regular node",
+    "ja": "コミットすると新しい正式ノードが追加されます",
+    "ko": "커밋하면 새 정식 노드가 추가됩니다"
+  },
+  "提交后切换": {
+    "en": "Commit and Switch",
+    "ja": "コミットして切り替え",
+    "ko": "커밋 후 전환"
+  },
+  "提交后这个虚节点会变为正式节点": {
+    "en": "Committing will turn this pending node into a regular node",
+    "ja": "コミットするとこの仮ノードは正式なノードになります",
+    "ko": "커밋하면 이 임시 노드가 정식 노드가 됩니다"
+  },
+  "提交版本": {
+    "en": "Commit Version",
+    "ja": "バージョンをコミット",
+    "ko": "버전 커밋"
+  },
+  "提示词": {
+    "en": "Prompt",
+    "ja": "プロンプト",
+    "ko": "프롬프트"
+  },
+  "提示词不在垃圾桶中": {
+    "en": "The prompt is not in the trash",
+    "ja": "プロンプトはゴミ箱にありません",
+    "ko": "프롬프트가 휴지통에 없습니다"
+  },
+  "提示词不存在": {
+    "en": "Prompt not found",
+    "ja": "プロンプトが存在しません",
+    "ko": "프롬프트가 존재하지 않습니다"
+  },
+  "提示词在垃圾桶中": {
+    "en": "Prompt is in the trash",
+    "ja": "プロンプトはゴミ箱にあります",
+    "ko": "프롬프트가 휴지통에 있습니다"
+  },
+  "提示词已不存在": {
+    "en": "This prompt no longer exists",
+    "ja": "プロンプトは存在しません",
+    "ko": "프롬프트가 더 이상 존재하지 않습니다"
+  },
+  "提示词已删除": {
+    "en": "Prompt deleted",
+    "ja": "プロンプトは削除されました",
+    "ko": "프롬프트가 삭제되었습니다"
+  },
+  "提示词数据库会保存在这个文件夹中。": {
+    "en": "The prompt database will be stored in this folder.",
+    "ja": "プロンプトのデータベースはこのフォルダに保存されます。",
+    "ko": "프롬프트 데이터베이스가 이 폴더에 저장됩니다."
+  },
+  "提示词数据库保存在这里。更换后会把当前数据复制到新文件夹，退出并重新打开应用后生效。": {
+    "en": "The prompt database is stored here. Changing it copies the current data to the new folder; quit and reopen the app to apply.",
+    "ja": "プロンプトのデータベースはここに保存されます。変更すると現在のデータが新しいフォルダへコピーされます。アプリを終了して開き直すと反映されます。",
+    "ko": "프롬프트 데이터베이스가 여기에 저장됩니다. 변경하면 현재 데이터가 새 폴더로 복사되며, 앱을 종료하고 다시 열어야 적용됩니다."
+  },
+  "提示词都在垃圾桶中": {
+    "en": "All prompts are in the trash",
+    "ja": "プロンプトはすべてゴミ箱にあります",
+    "ko": "모든 프롬프트가 휴지통에 있습니다"
+  },
+  "搜索": {
+    "en": "Search",
+    "ja": "検索",
+    "ko": "검색"
+  },
+  "搜索提示词": {
+    "en": "Search prompts",
+    "ja": "プロンプトを検索",
+    "ko": "프롬프트 검색"
+  },
+  "撤销换序、编组或删除": {
+    "en": "Undo reorder, grouping, or deletion",
+    "ja": "並べ替え・グループ化・削除を元に戻す",
+    "ko": "순서 변경, 그룹화, 삭제 실행 취소"
+  },
+  "操作失败": {
+    "en": "Operation Failed",
+    "ja": "操作に失敗しました",
+    "ko": "작업 실패"
+  },
+  "收起": {
+    "en": "Collapse",
+    "ja": "折りたたむ",
+    "ko": "접기"
+  },
+  "收起版本组": {
+    "en": "Collapse Version Group",
+    "ja": "バージョングループを閉じる",
+    "ko": "버전 그룹 접기"
+  },
+  "改写": {
+    "en": "Rewrite",
+    "ja": "書き換え",
+    "ko": "재작성"
+  },
+  "放弃修改并切换": {
+    "en": "Discard and Switch",
+    "ja": "変更を破棄して切り替え",
+    "ko": "변경 사항 버리고 전환"
+  },
+  "放弃暂存": {
+    "en": "Discard Pending",
+    "ja": "一時保存を破棄",
+    "ko": "임시 저장 취소"
+  },
+  "放弃这个暂存节点？": {
+    "en": "Discard this pending node?",
+    "ja": "この一時保存ノードを破棄しますか？",
+    "ko": "이 임시 저장 노드를 취소할까요?"
+  },
+  "数据存储": {
+    "en": "Data Storage",
+    "ja": "データ保存",
+    "ko": "데이터 저장"
+  },
+  "数据库备份失败": {
+    "en": "Database backup failed",
+    "ja": "データベースのバックアップに失敗しました",
+    "ko": "데이터베이스 백업에 실패했습니다"
+  },
+  "文件夹": {
+    "en": "Folder",
+    "ja": "フォルダ",
+    "ko": "폴더"
+  },
+  "文件夹、子文件夹和其中的提示词会一起进入垃圾桶，可从垃圾桶整体恢复。": {
+    "en": "The folder, its subfolders, and prompts will move to the trash together and can be restored as a whole.",
+    "ja": "フォルダ、サブフォルダ、およびその中のプロンプトはまとめてゴミ箱に移動し、まとめて復元できます。",
+    "ko": "폴더, 하위 폴더, 그 안의 프롬프트가 함께 휴지통으로 이동하며 전체를 복원할 수 있습니다."
+  },
+  "文件夹不存在": {
+    "en": "Folder not found",
+    "ja": "フォルダが存在しません",
+    "ko": "폴더가 존재하지 않습니다"
+  },
+  "文件夹及其中的提示词会被永久删除，无法恢复。": {
+    "en": "The folder and its prompts will be permanently deleted. This cannot be undone.",
+    "ja": "フォルダとその中のプロンプトは完全に削除され、元に戻せません。",
+    "ko": "폴더와 그 안의 프롬프트가 영구 삭제되며 복구할 수 없습니다."
+  },
+  "文件夹名称": {
+    "en": "Folder name",
+    "ja": "フォルダ名",
+    "ko": "폴더 이름"
+  },
+  "文件夹名称不能为空": {
+    "en": "Folder name cannot be empty",
+    "ja": "フォルダ名を入力してください",
+    "ko": "폴더 이름을 입력하세요"
+  },
+  "新 #%lld%@": {
+    "en": "New #%lld%@",
+    "ja": "新 #%lld%@",
+    "ko": "새 #%lld%@"
+  },
+  "新增": {
+    "en": "Added",
+    "ja": "追加",
+    "ko": "추가"
+  },
+  "新建分支": {
+    "en": "New Branch",
+    "ja": "新規ブランチ",
+    "ko": "새 브랜치"
+  },
+  "新建子文件夹…": {
+    "en": "New Subfolder…",
+    "ja": "新規サブフォルダ…",
+    "ko": "새 하위 폴더…"
+  },
+  "新建提示词": {
+    "en": "New Prompt",
+    "ja": "新規プロンプト",
+    "ko": "새 프롬프트"
+  },
+  "新建文件夹": {
+    "en": "New Folder",
+    "ja": "新規フォルダ",
+    "ko": "새 폴더"
+  },
+  "新建文件夹…": {
+    "en": "New Folder…",
+    "ja": "新規フォルダ…",
+    "ko": "새 폴더…"
+  },
+  "新建空模块": {
+    "en": "New Empty Module",
+    "ja": "空のモジュールを追加",
+    "ko": "빈 모듈 추가"
+  },
+  "无备注": {
+    "en": "No note",
+    "ja": "メモなし",
+    "ko": "메모 없음"
+  },
+  "无法创建 SQLite 一致性备份": {
+    "en": "Could not create a consistent SQLite backup",
+    "ja": "SQLite の一貫性バックアップを作成できません",
+    "ko": "일관된 SQLite 백업을 만들 수 없습니다"
+  },
+  "无法创建升级前备份": {
+    "en": "Could not create a pre-upgrade backup",
+    "ja": "アップグレード前のバックアップを作成できません",
+    "ko": "업그레이드 전 백업을 만들 수 없습니다"
+  },
+  "无法合并所选版本": {
+    "en": "The selected version cannot be merged",
+    "ja": "選択したバージョンはマージできません",
+    "ko": "선택한 버전을 병합할 수 없습니다"
+  },
+  "无法打开提示词数据": {
+    "en": "Could not open prompt data",
+    "ja": "プロンプトデータを開けません",
+    "ko": "프롬프트 데이터를 열 수 없습니다"
+  },
+  "无法打开数据库：%@": {
+    "en": "Could not open the database: %@",
+    "ja": "データベースを開けません：%@",
+    "ko": "데이터베이스를 열 수 없습니다: %@"
+  },
+  "无法折叠所选版本": {
+    "en": "The selected versions cannot be folded",
+    "ja": "選択したバージョンは折りたためません",
+    "ko": "선택한 버전을 접을 수 없습니다"
+  },
+  "无法注册快捷键（错误码 %d）。": {
+    "en": "Could not register the shortcut (error %d).",
+    "ja": "ショートカットを登録できません（エラー %d）。",
+    "ko": "단축키를 등록할 수 없습니다(오류 %d)."
+  },
+  "无版本": {
+    "en": "No version",
+    "ja": "バージョンなし",
+    "ko": "버전 없음"
+  },
+  "旧 #%lld%@": {
+    "en": "Old #%lld%@",
+    "ja": "旧 #%lld%@",
+    "ko": "이전 #%lld%@"
+  },
+  "显示模块背景色和占位符颜色": {
+    "en": "Show module background and placeholder colors",
+    "ja": "モジュールの背景色とプレースホルダーの色を表示",
+    "ko": "모듈 배경색과 자리표시자 색상 표시"
+  },
+  "普通按钮": {
+    "en": "Normal Button",
+    "ja": "通常ボタン",
+    "ko": "일반 버튼"
+  },
+  "暂存": {
+    "en": "Stage",
+    "ja": "一時保存",
+    "ko": "임시 저장"
+  },
+  "暂存当前草稿，不生成正式版本": {
+    "en": "Stage the current draft without creating a version",
+    "ja": "正式バージョンを作らず現在の下書きを一時保存",
+    "ko": "정식 버전 없이 현재 초안을 임시 저장"
+  },
+  "暂存节点下面还有版本": {
+    "en": "The pending node still has versions below it",
+    "ja": "一時保存ノードの下にまだバージョンがあります",
+    "ko": "임시 저장 노드 아래에 아직 버전이 있습니다"
+  },
+  "暂存节点不存在": {
+    "en": "Pending node not found",
+    "ja": "一時保存ノードが存在しません",
+    "ko": "임시 저장 노드가 존재하지 않습니다"
+  },
+  "暂存节点不能上锁，请先提交": {
+    "en": "Pending nodes cannot be locked. Commit first.",
+    "ja": "一時保存ノードはロックできません。先にコミットしてください。",
+    "ko": "임시 저장 노드는 잠글 수 없습니다. 먼저 커밋하세요."
+  },
+  "暂存节点不能再次新建分支，请先提交或放弃暂存": {
+    "en": "A pending node cannot start another branch. Commit or discard it first.",
+    "ja": "一時保存ノードからさらにブランチは作成できません。先にコミットするか破棄してください。",
+    "ko": "임시 저장 노드에서는 추가 브랜치를 만들 수 없습니다. 먼저 커밋하거나 취소하세요."
+  },
+  "暂存节点不能变为灰色节点，请先提交或放弃暂存": {
+    "en": "Pending nodes cannot be archived. Commit or discard the pending changes first.",
+    "ja": "一時保存ノードはグレーにできません。先にコミットするか一時保存を破棄してください。",
+    "ko": "임시 저장 노드는 회색으로 만들 수 없습니다. 먼저 커밋하거나 임시 저장을 취소하세요."
+  },
+  "暂存节点不能合并，请先提交": {
+    "en": "Pending nodes cannot be merged. Commit first.",
+    "ja": "一時保存ノードはマージできません。先にコミットしてください。",
+    "ko": "임시 저장 노드는 병합할 수 없습니다. 먼저 커밋하세요."
+  },
+  "暂存节点不能移除，请放弃暂存": {
+    "en": "Pending nodes cannot be removed. Discard the pending changes first.",
+    "ja": "一時保存ノードは削除できません。先に一時保存を破棄してください。",
+    "ko": "임시 저장 노드는 제거할 수 없습니다. 먼저 임시 저장을 취소하세요."
+  },
+  "暂存节点不能重命名，提交时再填写版本名": {
+    "en": "Pending nodes cannot be renamed. Enter a version name when committing.",
+    "ja": "一時保存ノードの名前は変更できません。コミット時にバージョン名を入力してください。",
+    "ko": "임시 저장 노드의 이름은 변경할 수 없습니다. 커밋할 때 버전 이름을 입력하세요."
+  },
+  "暂无标签": {
+    "en": "No tags",
+    "ja": "タグなし",
+    "ko": "태그 없음"
+  },
+  "暂无简介": {
+    "en": "No summary",
+    "ja": "概要なし",
+    "ko": "요약 없음"
+  },
+  "更多操作": {
+    "en": "More Actions",
+    "ja": "その他の操作",
+    "ko": "추가 작업"
+  },
+  "替换内容": {
+    "en": "Replacement",
+    "ja": "置換内容",
+    "ko": "바꿀 내용"
+  },
+  "有未暂存修改": {
+    "en": "Unstaged changes",
+    "ja": "未保存の変更があります",
+    "ko": "저장되지 않은 변경 사항"
+  },
+  "未分类": {
+    "en": "Uncategorized",
+    "ja": "未分類",
+    "ko": "미분류"
+  },
+  "未命名提示词": {
+    "en": "Untitled Prompt",
+    "ja": "無題のプロンプト",
+    "ko": "제목 없는 프롬프트"
+  },
+  "未设置": {
+    "en": "Not set",
+    "ja": "未設定",
+    "ko": "설정 안 됨"
+  },
+  "来源": {
+    "en": "Source",
+    "ja": "ソース",
+    "ko": "원본"
+  },
+  "来源提示词的副本，编辑不会改原提示词": {
+    "en": "A copy of the source prompt; edits do not change the original",
+    "ja": "元プロンプトのコピーです。編集しても元のプロンプトは変更されません",
+    "ko": "원본 프롬프트의 사본이며, 편집해도 원본은 바뀌지 않습니다"
+  },
+  "松开放入第 %lld 位": {
+    "en": "Release to assign to slot %lld",
+    "ja": "離して %lld 番に設定",
+    "ko": "놓아서 %lld번 슬롯에 지정"
+  },
+  "松手移出编组": {
+    "en": "Release to remove from group",
+    "ja": "離してグループから外す",
+    "ko": "놓아서 그룹에서 제거"
+  },
+  "松手编组": {
+    "en": "Release to group",
+    "ja": "離してグループ化",
+    "ko": "놓아서 그룹화"
+  },
+  "查看分支、节点与版本历史": {
+    "en": "Browse branches, nodes, and version history",
+    "ja": "ブランチ、ノード、バージョン履歴を表示",
+    "ko": "브랜치, 노드, 버전 기록 보기"
+  },
+  "查看新提示词": {
+    "en": "View New Prompt",
+    "ja": "新しいプロンプトを表示",
+    "ko": "새 프롬프트 보기"
+  },
+  "标签名称": {
+    "en": "Tag name",
+    "ja": "タグ名",
+    "ko": "태그 이름"
+  },
+  "标签筛选": {
+    "en": "Tag Filter",
+    "ja": "タグフィルター",
+    "ko": "태그 필터"
+  },
+  "标签，用英文逗号分隔": {
+    "en": "Tags, separated by commas",
+    "ja": "タグ（カンマ区切り）",
+    "ko": "태그(쉼표로 구분)"
+  },
+  "标签：添加或移除这条提示词的标签": {
+    "en": "Tags: add or remove tags for this prompt",
+    "ja": "タグ：このプロンプトのタグを追加・削除",
+    "ko": "태그: 이 프롬프트의 태그 추가/제거"
+  },
+  "标题": {
+    "en": "Title",
+    "ja": "タイトル",
+    "ko": "제목"
+  },
+  "标题/格式": {
+    "en": "Title/Format",
+    "ja": "タイトル/形式",
+    "ko": "제목/형식"
+  },
+  "模块": {
+    "en": "Module",
+    "ja": "モジュール",
+    "ko": "모듈"
+  },
+  "正在导出…": {
+    "en": "Exporting…",
+    "ja": "エクスポート中…",
+    "ko": "내보내는 중…"
+  },
+  "正在编辑「%@」的末节点；提交后会新增一个正式节点": {
+    "en": "Editing the tip of \"%@\"; committing adds a new regular node",
+    "ja": "「%@」の末端ノードを編集中。コミットすると新しい正式ノードが追加されます",
+    "ko": "\"%@\"의 끝 노드를 편집 중입니다. 커밋하면 새 정식 노드가 추가됩니다"
+  },
+  "正文相同": {
+    "en": "Identical bodies",
+    "ja": "本文は同一",
+    "ko": "본문 동일"
+  },
+  "此操作无法恢复。": {
+    "en": "This cannot be undone.",
+    "ja": "この操作は元に戻せません。",
+    "ko": "이 작업은 되돌릴 수 없습니다."
+  },
+  "每个提示词导出为 Markdown（含 YAML 元数据），目录层级与软件中一致；不包含垃圾桶和版本历史，同名文件会覆盖。": {
+    "en": "Each prompt is exported as Markdown with YAML metadata, using the same folder hierarchy as the app. Trash and version history are not included; files with the same name are overwritten.",
+    "ja": "各プロンプトは YAML メタデータ付きの Markdown として、アプリと同じフォルダ階層でエクスポートされます。ゴミ箱とバージョン履歴は含まれず、同名ファイルは上書きされます。",
+    "ko": "각 프롬프트는 YAML 메타데이터가 포함된 Markdown으로 앱과 동일한 폴더 계층에 내보내집니다. 휴지통과 버전 기록은 포함되지 않으며 같은 이름의 파일은 덮어씁니다."
+  },
+  "永久删除": {
+    "en": "Delete Permanently",
+    "ja": "完全に削除",
+    "ko": "영구 삭제"
+  },
+  "永久删除文件夹": {
+    "en": "Delete Folder Permanently",
+    "ja": "フォルダを完全に削除",
+    "ko": "폴더 영구 삭제"
+  },
+  "永久删除这个提示词及全部版本？": {
+    "en": "Permanently delete this prompt and all versions?",
+    "ja": "このプロンプトとすべてのバージョンを完全に削除しますか？",
+    "ko": "이 프롬프트와 모든 버전을 영구 삭제할까요?"
+  },
+  "永久删除这个文件夹？": {
+    "en": "Permanently delete this folder?",
+    "ja": "このフォルダを完全に削除しますか？",
+    "ko": "이 폴더를 영구 삭제할까요?"
+  },
+  "没有匹配的提示词": {
+    "en": "No matching prompts",
+    "ja": "一致するプロンプトはありません",
+    "ko": "일치하는 프롬프트가 없습니다"
+  },
+  "没有占位符": {
+    "en": "No placeholders",
+    "ja": "プレースホルダーなし",
+    "ko": "자리표시자 없음"
+  },
+  "没有可保存的内容": {
+    "en": "There is nothing to save",
+    "ja": "保存する内容がありません",
+    "ko": "저장할 내용이 없습니다"
+  },
+  "没有可合并的目标分支": {
+    "en": "No branch available to merge into",
+    "ja": "マージ先のブランチがありません",
+    "ko": "병합할 대상 브랜치가 없습니다"
+  },
+  "没有可合并的目标分支。目标分支末端必须存在且未上锁。": {
+    "en": "No branch is available to merge into. The target branch tip must exist and be unlocked.",
+    "ja": "マージ先のブランチがありません。対象ブランチの末端が存在し、ロックされていない必要があります。",
+    "ko": "병합할 대상 브랜치가 없습니다. 대상 브랜치 끝이 존재하고 잠겨 있지 않아야 합니다."
+  },
+  "浅色": {
+    "en": "Light",
+    "ja": "ライト",
+    "ko": "라이트"
+  },
+  "深色": {
+    "en": "Dark",
+    "ja": "ダーク",
+    "ko": "다크"
+  },
+  "添加": {
+    "en": "Add",
+    "ja": "追加",
+    "ko": "추가"
+  },
+  "添加一种颜色": {
+    "en": "Add a color",
+    "ja": "色を追加",
+    "ko": "색상 추가"
+  },
+  "添加标签": {
+    "en": "Add tag",
+    "ja": "タグを追加",
+    "ko": "태그 추가"
+  },
+  "清空": {
+    "en": "Clear",
+    "ja": "空にする",
+    "ko": "비우기"
+  },
+  "清空垃圾桶": {
+    "en": "Empty Trash",
+    "ja": "ゴミ箱を空にする",
+    "ko": "휴지통 비우기"
+  },
+  "清空垃圾桶？": {
+    "en": "Empty the trash?",
+    "ja": "ゴミ箱を空にしますか？",
+    "ko": "휴지통을 비울까요?"
+  },
+  "清空工作台": {
+    "en": "Clear Workbench",
+    "ja": "ワークベンチを空にする",
+    "ko": "작업대 비우기"
+  },
+  "清空工作台？": {
+    "en": "Clear the workbench?",
+    "ja": "ワークベンチを空にしますか？",
+    "ko": "작업대를 비울까요?"
+  },
+  "清空搜索": {
+    "en": "Clear search",
+    "ja": "検索をクリア",
+    "ko": "검색 지우기"
+  },
+  "清空这个栏位": {
+    "en": "Clear this slot",
+    "ja": "この枠をクリア",
+    "ko": "이 슬롯 비우기"
+  },
+  "清除": {
+    "en": "Clear",
+    "ja": "クリア",
+    "ko": "지우기"
+  },
+  "灰色节点不存在": {
+    "en": "Archived node not found",
+    "ja": "グレーのノードが存在しません",
+    "ko": "회색 노드가 존재하지 않습니다"
+  },
+  "灰色节点不能上锁": {
+    "en": "Archived nodes cannot be locked",
+    "ja": "グレーのノードはロックできません",
+    "ko": "회색 노드는 잠글 수 없습니다"
+  },
+  "灰色节点不能合并": {
+    "en": "Archived nodes cannot be merged",
+    "ja": "グレーのノードはマージできません",
+    "ko": "회색 노드는 병합할 수 없습니다"
+  },
+  "灰色节点不能新建分支": {
+    "en": "Archived nodes cannot start a new branch",
+    "ja": "グレーのノードから新しいブランチは作成できません",
+    "ko": "회색 노드에서는 새 브랜치를 만들 수 없습니다"
+  },
+  "灰色节点不能重命名": {
+    "en": "Archived nodes cannot be renamed",
+    "ja": "グレーのノードの名前は変更できません",
+    "ko": "회색 노드의 이름을 변경할 수 없습니다"
+  },
+  "灰色节点已移除，可从版本树恢复": {
+    "en": "The node is archived. You can restore it from the version tree.",
+    "ja": "グレーのノードは削除済みです。バージョンツリーから復元できます。",
+    "ko": "회색 노드가 제거되었습니다. 버전 트리에서 복원할 수 있습니다."
+  },
+  "点一下选择提示词，或从左侧资源管理器拖入": {
+    "en": "Click to choose a prompt, or drag one in from the explorer",
+    "ja": "クリックでプロンプトを選択、または左のエクスプローラからドラッグ",
+    "ko": "클릭해 프롬프트를 선택하거나 왼쪽 탐색기에서 끌어오세요"
+  },
+  "点击右上角 + 新建模块，或把左侧提示词直接拖到这里。": {
+    "en": "Click + in the top-right to add a module, or drag prompts here from the left.",
+    "ja": "右上の + でモジュールを追加するか、左側のプロンプトをここへドラッグしてください。",
+    "ko": "오른쪽 위 +로 모듈을 추가하거나 왼쪽 프롬프트를 여기로 끌어오세요."
+  },
+  "点击复制 · %lld 号": {
+    "en": "Click to copy · slot %lld",
+    "ja": "クリックでコピー · %lld 番",
+    "ko": "클릭하여 복사 · %lld번"
+  },
+  "点击左侧提示词会在这里打开。": {
+    "en": "Click a prompt on the left to open it here.",
+    "ja": "左側のプロンプトをクリックするとここで開きます。",
+    "ko": "왼쪽의 프롬프트를 클릭하면 여기에서 열립니다."
+  },
+  "点击这里去设置": {
+    "en": "Click here to set it up",
+    "ja": "ここをクリックして設定",
+    "ko": "여기를 클릭해 설정"
+  },
+  "点击选择，或拖动提示词到对应位置完成选择。": {
+    "en": "Click a slot to choose a prompt, or drag a prompt onto it.",
+    "ja": "クリックで選択、またはプロンプトを該当位置へドラッグしてください。",
+    "ko": "클릭해 선택하거나 프롬프트를 해당 위치로 끌어다 놓으세요."
+  },
+  "点按钮后按新的组合键，需要 ⌘ / ⌃ / ⌥ 至少一个修饰键；Esc 取消。": {
+    "en": "Click the button and press a new combination. At least one of ⌘ / ⌃ / ⌥ is required; Esc cancels.",
+    "ja": "ボタンを押して新しい組み合わせを入力します。⌘ / ⌃ / ⌥ のいずれかが必要です。Esc でキャンセルできます。",
+    "ko": "버튼을 누른 뒤 새 조합을 입력하세요. ⌘ / ⌃ / ⌥ 중 하나 이상이 필요하며 Esc로 취소합니다."
+  },
+  "版本不可用": {
+    "en": "Version unavailable",
+    "ja": "バージョンを利用できません",
+    "ko": "버전을 사용할 수 없습니다"
+  },
+  "版本不存在": {
+    "en": "Version not found",
+    "ja": "バージョンが存在しません",
+    "ko": "버전이 존재하지 않습니다"
+  },
+  "版本名已存在": {
+    "en": "This version name already exists",
+    "ja": "同じバージョン名がすでに存在します",
+    "ko": "같은 버전 이름이 이미 존재합니다"
+  },
+  "版本名（可选，显示在节点旁）": {
+    "en": "Version name (optional, shown next to the node)",
+    "ja": "バージョン名（任意、ノードの横に表示）",
+    "ko": "버전 이름(선택 사항, 노드 옆에 표시)"
+  },
+  "版本树": {
+    "en": "Version Tree",
+    "ja": "バージョンツリー",
+    "ko": "버전 트리"
+  },
+  "生成预览": {
+    "en": "Generate Preview",
+    "ja": "プレビューを生成",
+    "ko": "미리보기 생성"
+  },
+  "用于选中项、强调按钮、标签页和拖动指示；占位符颜色仍在「占位符设置」里单独调整。": {
+    "en": "Used for selections, accent buttons, tabs, and drag indicators. Placeholder colors are still adjusted separately in Placeholder Settings.",
+    "ja": "選択項目、強調ボタン、タブ、ドラッグ表示に使用されます。プレースホルダーの色は「プレースホルダー設定」で別途調整します。",
+    "ko": "선택 항목, 강조 버튼, 탭, 드래그 표시에 사용됩니다. 자리표시자 색상은 '자리표시자 설정'에서 따로 조정합니다."
+  },
+  "目标分支不存在": {
+    "en": "Target branch not found",
+    "ja": "対象ブランチが存在しません",
+    "ko": "대상 브랜치가 존재하지 않습니다"
+  },
+  "目标分支末端已上锁，不能继续合并": {
+    "en": "The target branch tip is locked and cannot be merged into",
+    "ja": "対象ブランチの末端がロックされているためマージできません",
+    "ko": "대상 브랜치 끝이 잠겨 있어 병합할 수 없습니다"
+  },
+  "目标分支末端是灰色节点": {
+    "en": "The target branch tip is archived",
+    "ja": "対象ブランチの末端はグレーのノードです",
+    "ko": "대상 브랜치 끝이 회색 노드입니다"
+  },
+  "目标分支末端还有未提交的暂存节点": {
+    "en": "The target branch tip still has an uncommitted pending node",
+    "ja": "対象ブランチの末端に未コミットの一時保存ノードがあります",
+    "ko": "대상 브랜치 끝에 커밋되지 않은 임시 저장 노드가 있습니다"
+  },
+  "目标分支还没有可用的版本": {
+    "en": "The target branch has no usable version yet",
+    "ja": "対象ブランチにはまだ利用可能なバージョンがありません",
+    "ko": "대상 브랜치에 아직 사용 가능한 버전이 없습니다"
+  },
+  "目标路径是一个文件夹，不是数据库文件。": {
+    "en": "The target is a folder, not a database file.",
+    "ja": "指定先はフォルダであり、データベースファイルではありません。",
+    "ko": "대상 경로가 데이터베이스 파일이 아니라 폴더입니다."
+  },
+  "相同": {
+    "en": "Same",
+    "ja": "同一",
+    "ko": "동일"
+  },
+  "确认提交": {
+    "en": "Commit",
+    "ja": "コミット",
+    "ko": "커밋"
+  },
+  "移入垃圾桶": {
+    "en": "Move to Trash",
+    "ja": "ゴミ箱に移動",
+    "ko": "휴지통으로 이동"
+  },
+  "移出编组": {
+    "en": "Remove from Group",
+    "ja": "グループから外す",
+    "ko": "그룹에서 제거"
+  },
+  "移到灰色节点，之后可从灰色节点彻底删除": {
+    "en": "Move to archived nodes; it can then be permanently deleted",
+    "ja": "グレーのノードに移動します。その後、完全削除できます",
+    "ko": "회색 노드로 이동하며, 이후 영구 삭제할 수 있습니다"
+  },
+  "移除标签": {
+    "en": "Remove tag",
+    "ja": "タグを削除",
+    "ko": "태그 제거"
+  },
+  "空模块": {
+    "en": "Empty module",
+    "ja": "空のモジュール",
+    "ko": "빈 모듈"
+  },
+  "空模块，点右上角铅笔写入内容。": {
+    "en": "Empty module. Click the pencil in the top-right to add content.",
+    "ja": "空のモジュールです。右上の鉛筆をクリックして内容を入力してください。",
+    "ko": "빈 모듈입니다. 오른쪽 위 연필을 클릭해 내용을 입력하세요."
+  },
+  "第 %lld 处": {
+    "en": "Occurrence %lld",
+    "ja": "%lld 箇所目",
+    "ko": "%lld번째"
+  },
+  "第一次单击会嵌在右侧功能区；拖出主窗口可独立打开。": {
+    "en": "The first click embeds it in the side panel; drag it out of the main window to open separately.",
+    "ja": "最初のクリックで右側パネルに埋め込まれます。メインウィンドウの外へドラッグすると独立して開きます。",
+    "ko": "처음 클릭하면 오른쪽 패널에 포함됩니다. 메인 창 밖으로 끌면 별도로 열립니다."
+  },
+  "筛选标签：%@": {
+    "en": "Filter by tag: %@",
+    "ja": "タグで絞り込む：%@",
+    "ko": "태그로 필터: %@"
+  },
+  "简介": {
+    "en": "Summary",
+    "ja": "概要",
+    "ko": "요약"
+  },
+  "简介：写一段关于这条提示词的简短说明": {
+    "en": "Summary: a short description of this prompt",
+    "ja": "概要：このプロンプトの短い説明",
+    "ko": "요약: 이 프롬프트에 대한 짧은 설명"
+  },
+  "简要备注（显示在版本树中）": {
+    "en": "Summary (shown in the version tree)",
+    "ja": "簡単なメモ（バージョンツリーに表示）",
+    "ko": "간단 메모(버전 트리에 표시)"
+  },
+  "简要备注：%@": {
+    "en": "Summary: %@",
+    "ja": "メモ：%@",
+    "ko": "메모: %@"
+  },
+  "纯文本": {
+    "en": "Plain Text",
+    "ja": "プレーンテキスト",
+    "ko": "일반 텍스트"
+  },
+  "继续编辑工作台": {
+    "en": "Keep Editing Workbench",
+    "ja": "ワークベンチの編集を続ける",
+    "ko": "작업대 계속 편집"
+  },
+  "编组 · %lld 张": {
+    "en": "Group · %lld cards",
+    "ja": "グループ · %lld 枚",
+    "ko": "그룹 · %lld개"
+  },
+  "编组所选 %lld 张": {
+    "en": "Group %lld Selected Card(s)",
+    "ja": "選択した %lld 枚をグループ化",
+    "ko": "선택한 %lld개 그룹화"
+  },
+  "编辑": {
+    "en": "Edit",
+    "ja": "編集",
+    "ko": "편집"
+  },
+  "编辑这份副本": {
+    "en": "Edit this copy",
+    "ja": "このコピーを編集",
+    "ko": "이 사본 편집"
+  },
+  "背景色": {
+    "en": "Colors",
+    "ja": "背景色",
+    "ko": "배경색"
+  },
+  "自定义颜色": {
+    "en": "Custom color",
+    "ja": "カスタム色",
+    "ko": "사용자 지정 색상"
+  },
+  "至少框选两个连续版本": {
+    "en": "Select at least two consecutive versions",
+    "ja": "連続する2つ以上のバージョンを選択してください",
+    "ko": "연속된 버전을 2개 이상 선택하세요"
+  },
+  "节点上锁": {
+    "en": "Lock Node",
+    "ja": "ノードをロック",
+    "ko": "노드 잠금"
+  },
+  "节点未上锁": {
+    "en": "The node is not locked",
+    "ja": "ノードはロックされていません",
+    "ko": "노드가 잠겨 있지 않습니다"
+  },
+  "节点版本名（留空时显示 v#）": {
+    "en": "Node version name (leave empty to show v#)",
+    "ja": "ノードのバージョン名（空欄時は v# を表示）",
+    "ko": "노드 버전 이름(비워 두면 v# 표시)"
+  },
+  "草稿尚未正式提交": {
+    "en": "Draft not committed",
+    "ja": "下書きは未コミットです",
+    "ko": "초안이 아직 커밋되지 않았습니다"
+  },
+  "虚节点 · 提交后才会变为正式节点": {
+    "en": "Pending node · becomes a regular node after commit",
+    "ja": "仮ノード・コミット後に正式ノードになります",
+    "ko": "임시 노드 · 커밋 후 정식 노드가 됩니다"
+  },
+  "虚节点 · 暂存中；提交后才会变为正式节点": {
+    "en": "Pending node · staged; it becomes a regular node after commit",
+    "ja": "仮ノード・一時保存中。コミット後に正式ノードになります",
+    "ko": "임시 노드 · 임시 저장됨. 커밋 후 정식 노드가 됩니다"
+  },
+  "虚节点已暂存": {
+    "en": "Pending node staged",
+    "ja": "仮ノードを一時保存しました",
+    "ko": "임시 노드가 저장되었습니다"
+  },
+  "虚节点有未暂存修改": {
+    "en": "Pending node has unstaged changes",
+    "ja": "仮ノードに未保存の変更があります",
+    "ko": "임시 노드에 저장되지 않은 변경 사항이 있습니다"
+  },
+  "要合并的版本不存在": {
+    "en": "The version to merge does not exist",
+    "ja": "マージするバージョンが存在しません",
+    "ko": "병합할 버전이 존재하지 않습니다"
+  },
+  "解散": {
+    "en": "Ungroup",
+    "ja": "グループ解除",
+    "ko": "그룹 해제"
+  },
+  "解散编组": {
+    "en": "Ungroup",
+    "ja": "グループを解除",
+    "ko": "그룹 해제"
+  },
+  "解锁节点": {
+    "en": "Unlock Node",
+    "ja": "ノードのロックを解除",
+    "ko": "노드 잠금 해제"
+  },
+  "解除折叠": {
+    "en": "Unfold",
+    "ja": "折りたたみを解除",
+    "ko": "접기 해제"
+  },
+  "设置": {
+    "en": "Settings",
+    "ja": "設定",
+    "ko": "설정"
+  },
+  "设置快捷键，在鼠标旁快速复制提示词": {
+    "en": "Set a shortcut to copy prompts next to the pointer",
+    "ja": "ショートカットを設定し、ポインタの近くでプロンプトをすばやくコピー",
+    "ko": "단축키를 설정해 포인터 근처에서 프롬프트를 빠르게 복사"
+  },
+  "该文件夹已有 prompts.sqlite，将直接使用它，当前数据不会合并到其中。退出并重新打开应用后生效。": {
+    "en": "This folder already contains prompts.sqlite and will be used as-is. Quit and reopen the app to apply.",
+    "ja": "このフォルダには既に prompts.sqlite があるため、そのまま使用します。アプリを終了して開き直すと反映されます。",
+    "ko": "이 폴더에 이미 prompts.sqlite가 있어 그대로 사용합니다. 앱을 종료하고 다시 열어야 적용됩니다."
+  },
+  "详细备注：按 1、2、3 等条目记录具体修改": {
+    "en": "Details: list specific changes as 1, 2, 3…",
+    "ja": "詳細メモ：1、2、3… のように具体的な変更を記録",
+    "ko": "상세 메모: 1, 2, 3…처럼 구체적인 변경 사항을 기록"
+  },
+  "语言": {
+    "en": "Language",
+    "ja": "言語",
+    "ko": "언어"
+  },
+  "请先在垃圾桶中恢复它所在的文件夹": {
+    "en": "Restore its folder from the trash first",
+    "ja": "先にゴミ箱からフォルダを復元してください",
+    "ko": "먼저 휴지통에서 폴더를 복원하세요"
+  },
+  "请先恢复它所在的文件夹": {
+    "en": "Restore the folder it belongs to first",
+    "ja": "先に所属フォルダを復元してください",
+    "ko": "먼저 속한 폴더를 복원하세요"
+  },
+  "请先解除所在折叠组": {
+    "en": "Unfold the group this node belongs to first",
+    "ja": "先に所属する折りたたみグループを解除してください",
+    "ko": "먼저 속한 접힌 그룹을 해제하세요"
+  },
+  "请先解除所在折叠组再上锁": {
+    "en": "Unfold the group this node belongs to before locking",
+    "ja": "所属する折りたたみグループを解除してからロックしてください",
+    "ko": "속한 접힌 그룹을 해제한 후 잠그세요"
+  },
+  "请填写标题": {
+    "en": "Enter a title",
+    "ja": "タイトルを入力してください",
+    "ko": "제목을 입력하세요"
+  },
+  "请选择要合并到的分支": {
+    "en": "Choose a branch to merge into",
+    "ja": "マージ先のブランチを選択してください",
+    "ko": "병합할 대상 브랜치를 선택하세요"
+  },
+  "调整区域宽度": {
+    "en": "Resize area",
+    "ja": "領域の幅を調整",
+    "ko": "영역 너비 조정"
+  },
+  "调整标签面板高度": {
+    "en": "Resize tag panel",
+    "ja": "タグパネルの高さを調整",
+    "ko": "태그 패널 높이 조정"
+  },
+  "起点、分叉点、分支末端和工作起点不能折叠": {
+    "en": "The start, fork points, branch tips, and working base cannot be folded",
+    "ja": "起点、分岐点、ブランチ末端、作業基点は折りたためません",
+    "ko": "시작점, 분기점, 브랜치 끝, 작업 기준점은 접을 수 없습니다"
+  },
+  "起点、分叉点、末端和当前版本要保留，只折叠中间连续的版本": {
+    "en": "The start, fork points, tips, and current version are kept; only consecutive versions in between are folded",
+    "ja": "起点、分岐点、末端、現在のバージョンは残し、間の連続したバージョンのみ折りたたみます",
+    "ko": "시작점, 분기점, 끝, 현재 버전은 유지하고 중간의 연속된 버전만 접습니다"
+  },
+  "跟随系统": {
+    "en": "Follow System",
+    "ja": "システムに従う",
+    "ko": "시스템 설정 따르기"
+  },
+  "过去节点只读；要修改请先新建分支": {
+    "en": "Past nodes are read-only. Create a branch to edit.",
+    "ja": "過去のノードは読み取り専用です。編集するにはブランチを作成してください。",
+    "ko": "과거 노드는 읽기 전용입니다. 편집하려면 브랜치를 만드세요."
+  },
+  "还没有内容，用上方的按钮新建": {
+    "en": "Nothing here yet. Use the buttons above to create something.",
+    "ja": "まだ何もありません。上のボタンから作成してください。",
+    "ko": "아직 아무것도 없습니다. 위의 버튼으로 새로 만드세요."
+  },
+  "还没有快捷栏位": {
+    "en": "No quick slots yet",
+    "ja": "クイック枠がまだありません",
+    "ko": "아직 빠른 슬롯이 없습니다"
+  },
+  "还没有提示词": {
+    "en": "No prompts yet",
+    "ja": "プロンプトはまだありません",
+    "ko": "아직 프롬프트가 없습니다"
+  },
+  "还没有标签。在提示词的标签栏里添加后，会出现在这里。": {
+    "en": "No tags yet. Add tags in a prompt's tag bar and they will appear here.",
+    "ja": "タグはまだありません。プロンプトのタグバーで追加すると、ここに表示されます。",
+    "ko": "아직 태그가 없습니다. 프롬프트의 태그 표시줄에서 추가하면 여기에 표시됩니다."
+  },
+  "还没有版本": {
+    "en": "No versions yet",
+    "ja": "バージョンはまだありません",
+    "ko": "아직 버전이 없습니다"
+  },
+  "这个快捷键已被系统或其他应用占用，请换一个组合。": {
+    "en": "This shortcut is already used by the system or another app. Choose a different combination.",
+    "ja": "このショートカットはシステムまたは他のアプリで使用されています。別の組み合わせを選んでください。",
+    "ko": "이 단축키는 시스템이나 다른 앱에서 사용 중입니다. 다른 조합을 선택하세요."
+  },
+  "这个窗格对应的提示词已被删除": {
+    "en": "The prompt in this pane has been deleted.",
+    "ja": "このペインのプロンプトは削除されました。",
+    "ko": "이 창의 프롬프트가 삭제되었습니다."
+  },
+  "这个窗格对应的提示词已被删除。": {
+    "en": "The prompt in this pane has been deleted.",
+    "ja": "このペインのプロンプトは削除されました。",
+    "ko": "이 창의 프롬프트가 삭제되었습니다."
+  },
+  "这个节点下面还有未提交的暂存节点": {
+    "en": "There is still an uncommitted pending node below this node",
+    "ja": "このノードの下に未コミットの一時保存ノードがあります",
+    "ko": "이 노드 아래에 커밋되지 않은 임시 저장 노드가 있습니다"
+  },
+  "这个节点已经上锁": {
+    "en": "This node is already locked",
+    "ja": "このノードはすでにロックされています",
+    "ko": "이 노드는 이미 잠겨 있습니다"
+  },
+  "这个节点已经是灰色节点": {
+    "en": "This node is already archived",
+    "ja": "このノードはすでにグレー表示です",
+    "ko": "이 노드는 이미 회색 상태입니다"
+  },
+  "这个虚节点和它暂存的内容会被删除，只属于它的空分支也会一起移除。": {
+    "en": "This pending node and its staged content will be deleted, and an empty branch belonging only to it will also be removed.",
+    "ja": "この仮ノードと一時保存された内容は削除され、このノードだけに属する空のブランチも削除されます。",
+    "ko": "이 임시 노드와 저장된 내용이 삭제되며, 이 노드에만 속한 빈 브랜치도 함께 제거됩니다."
+  },
+  "退出对照": {
+    "en": "Exit Comparison",
+    "ja": "比較を終了",
+    "ko": "비교 종료"
+  },
+  "选中": {
+    "en": "Selected",
+    "ja": "選択中",
+    "ko": "선택됨"
+  },
+  "选中并回到主线最后一个节点": {
+    "en": "Select and jump to the latest mainline node",
+    "ja": "メインラインの最新ノードを選択して移動",
+    "ko": "메인라인의 마지막 노드를 선택하고 이동"
+  },
+  "选中整组": {
+    "en": "Select Group",
+    "ja": "グループ全体を選択",
+    "ko": "그룹 전체 선택"
+  },
+  "选择": {
+    "en": "Choose",
+    "ja": "選択",
+    "ko": "선택"
+  },
+  "选择工作区": {
+    "en": "Choose a Workspace",
+    "ja": "ワークスペースを選択",
+    "ko": "작업 공간 선택"
+  },
+  "选择提示词": {
+    "en": "Select a Prompt",
+    "ja": "プロンプトを選択",
+    "ko": "프롬프트 선택"
+  },
+  "选择数据文件夹": {
+    "en": "Choose Data Folder",
+    "ja": "データフォルダを選択",
+    "ko": "데이터 폴더 선택"
+  },
+  "选择文件夹…": {
+    "en": "Choose Folder…",
+    "ja": "フォルダを選択…",
+    "ko": "폴더 선택…"
+  },
+  "重命名…": {
+    "en": "Rename…",
+    "ja": "名前を変更…",
+    "ko": "이름 변경…"
+  },
+  "重命名文件夹": {
+    "en": "Rename Folder",
+    "ja": "フォルダ名を変更",
+    "ko": "폴더 이름 변경"
+  },
+  "重命名节点版本": {
+    "en": "Rename Node Version",
+    "ja": "ノードのバージョン名を変更",
+    "ko": "노드 버전 이름 변경"
+  },
+  "重新嵌入": {
+    "en": "Re-embed",
+    "ja": "再埋め込み",
+    "ko": "다시 포함"
+  },
+  "随顶层文件夹一起恢复或删除": {
+    "en": "Restore or delete together with the top-level folder",
+    "ja": "最上位フォルダとまとめて復元または削除",
+    "ko": "최상위 폴더와 함께 복원 또는 삭제"
+  },
+  "隐藏窗口": {
+    "en": "Hide Window",
+    "ja": "ウィンドウを隠す",
+    "ko": "창 숨기기"
+  },
+  "预览中显示为【%@】": {
+    "en": "Shown in preview as 【%@】",
+    "ja": "プレビューでは【%@】と表示",
+    "ko": "미리보기에서 【%@】(으)로 표시"
+  },
+  "预览：": {
+    "en": "Preview:",
+    "ja": "プレビュー：",
+    "ko": "미리보기:"
+  },
+  "颜色 c%lld": {
+    "en": "Color c%lld",
+    "ja": "色 c%lld",
+    "ko": "색상 c%lld"
+  },
+  "首个版本不能移除": {
+    "en": "The first version cannot be removed",
+    "ja": "最初のバージョンは削除できません",
+    "ko": "첫 버전은 제거할 수 없습니다"
+  },
+  "首个版本没有上一版": {
+    "en": "The first version has no predecessor",
+    "ja": "最初のバージョンには前のバージョンがありません",
+    "ko": "첫 버전에는 이전 버전이 없습니다"
+  },
+  "首次提交后会在这里显示版本树。": {
+    "en": "The version tree appears here after your first commit.",
+    "ja": "最初のコミット後にここへバージョンツリーが表示されます。",
+    "ko": "첫 커밋 후 여기에 버전 트리가 표시됩니다."
+  },
+  "高亮色": {
+    "en": "Highlight Color",
+    "ja": "ハイライト色",
+    "ko": "강조 색상"
+  },
+  "（无）": {
+    "en": "(none)",
+    "ja": "（なし）",
+    "ko": "(없음)"
+  },
+  "（正文为空）": {
+    "en": "(empty body)",
+    "ja": "（本文が空です）",
+    "ko": "(본문이 비어 있음)"
+  },
+  "，已上锁": {
+    "en": ", locked",
+    "ja": "、ロック中",
+    "ko": ", 잠김"
+  },
+  "，并入自%@的v%lld": {
+    "en": ", merged from %@ v%lld",
+    "ja": "、%@ の v%lld からマージ",
+    "ko": ", %@ v%lld에서 병합"
+  },
+  "，折叠 %lld 个版本": {
+    "en": ", %lld versions folded",
+    "ja": "、%lld 個のバージョンを折りたたみ",
+    "ko": ", %lld개 버전 접힘"
+  },
+  "，暂存节点": {
+    "en": ", pending node",
+    "ja": "、一時保存ノード",
+    "ko": ", 임시 저장 노드"
+  }
+}

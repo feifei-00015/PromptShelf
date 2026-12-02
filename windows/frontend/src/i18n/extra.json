@@ -1,0 +1,982 @@
+{
+  "%lld 个占位符": {
+    "en": "%lld placeholders",
+    "ja": "%lld 個のプレースホルダー",
+    "ko": "%lld개 자리표시자"
+  },
+  "%lld 处": {
+    "en": "%lld occurrences",
+    "ja": "%lld 箇所",
+    "ko": "%lld곳"
+  },
+  "%lld 字": {
+    "en": "%lld chars",
+    "ja": "%lld 文字",
+    "ko": "%lld자"
+  },
+  "%lld 字 · %lld 行": {
+    "en": "%lld chars · %lld lines",
+    "ja": "%lld 文字 · %lld 行",
+    "ko": "%lld자 · %lld줄"
+  },
+  "%lld 条结果": {
+    "en": "%lld results",
+    "ja": "%lld 件",
+    "ko": "%lld개 결과"
+  },
+  "PromptShelf 无法启动": {
+    "en": "PromptShelf could not start",
+    "ja": "PromptShelf を起動できません",
+    "ko": "PromptShelf를 시작할 수 없습니다"
+  },
+  "Windows 上按这个组合键在鼠标旁唤出；再按一次或 Esc 关闭。": {
+    "en": "Press this shortcut on Windows to open the ball at the pointer; press it again or Esc to close.",
+    "ja": "Windows ではこのショートカットでマウス位置に表示します。もう一度押すか Esc で閉じます。",
+    "ko": "Windows에서 이 단축키로 마우스 위치에 표시합니다. 다시 누르거나 Esc로 닫습니다."
+  },
+  "Windows 版 · Go + Wails · WebView2": {
+    "en": "Windows build · Go + Wails · WebView2",
+    "ja": "Windows 版 · Go + Wails · WebView2",
+    "ko": "Windows 버전 · Go + Wails · WebView2"
+  },
+  "「跟随系统」会随 Windows 的浅色／深色模式自动切换。": {
+    "en": "Follow System switches automatically with Windows light/dark mode.",
+    "ja": "「システムに従う」は Windows のライト／ダークモードに合わせて自動で切り替わります。",
+    "ko": "\"시스템 설정 따르기\"는 Windows 라이트/다크 모드에 따라 자동으로 전환됩니다."
+  },
+  "上锁节点": {
+    "en": "Lock node",
+    "ja": "ノードをロック",
+    "ko": "노드 잠금"
+  },
+  "也可以新建一条，或者把左侧的提示词拖到窗格分隔条上并排打开。": {
+    "en": "Create a new prompt, or drag one from the left onto a pane gutter to open side by side.",
+    "ja": "新規作成するか、左のプロンプトをペインの仕切りにドラッグして並べて開けます。",
+    "ko": "새로 만들거나 왼쪽 프롬프트를 창 구분선으로 끌어 나란히 열 수 있습니다."
+  },
+  "从 %@ 分出": {
+    "en": "Forked from %@",
+    "ja": "%@ から分岐",
+    "ko": "%@에서 분기"
+  },
+  "从提示词": {
+    "en": "From prompt",
+    "ja": "プロンプトから",
+    "ko": "프롬프트에서"
+  },
+  "从提示词添加卡片": {
+    "en": "Add card from prompt",
+    "ja": "プロンプトからカードを追加",
+    "ko": "프롬프트에서 카드 추가"
+  },
+  "从选中节点新建分支": {
+    "en": "New branch from selected node",
+    "ja": "選択ノードから新しいブランチ",
+    "ko": "선택 노드에서 새 브랜치"
+  },
+  "会立即在分支末端生成一个未提交的虚节点，暂存只更新这个节点。": {
+    "en": "A pending node is created at the branch tip; saving only updates this node.",
+    "ja": "ブランチ末端に未提交の仮ノードが作成され、保存はこのノードだけを更新します。",
+    "ko": "브랜치 끝에 미제출 가상 노드가 생기며, 저장은 이 노드만 갱신합니다."
+  },
+  "保存草稿（Ctrl+S）": {
+    "en": "Save draft (Ctrl+S)",
+    "ja": "下書きを保存（Ctrl+S）",
+    "ko": "초안 저장(Ctrl+S)"
+  },
+  "全局快捷键": {
+    "en": "Global shortcut",
+    "ja": "グローバルショートカット",
+    "ko": "전역 단축키"
+  },
+  "关于": {
+    "en": "About",
+    "ja": "このアプリについて",
+    "ko": "정보"
+  },
+  "关闭后全局快捷键不再弹出悬浮球。": {
+    "en": "When off, the global shortcut no longer opens the ball.",
+    "ja": "オフにすると、グローバルショートカットでボールを表示しなくなります。",
+    "ko": "끄면 전역 단축키로 볼이 표시되지 않습니다."
+  },
+  "关闭快捷球或弹窗": {
+    "en": "Close quick ball or dialog",
+    "ja": "クイックボール／ダイアログを閉じる",
+    "ko": "퀵볼 또는 대화상자 닫기"
+  },
+  "关闭此窗口会把页面恢复为嵌入右侧": {
+    "en": "Closing this window restores the page to the right panel",
+    "ja": "このウィンドウを閉じると、右パネルに戻ります",
+    "ko": "이 창을 닫으면 오른쪽 패널로 돌아갑니다"
+  },
+  "内容来自提示词副本": {
+    "en": "Content is a copy of a prompt",
+    "ja": "内容はプロンプトのコピーです",
+    "ko": "내용은 프롬프트 사본입니다"
+  },
+  "分支：%@": {
+    "en": "Branch: %@",
+    "ja": "ブランチ：%@",
+    "ko": "브랜치: %@"
+  },
+  "切换前可以提交当前修改，也可以放弃后切换。": {
+    "en": "You can commit the current changes or discard them before switching.",
+    "ja": "切り替える前に現在の変更をコミットするか破棄できます。",
+    "ko": "전환하기 전에 현재 변경을 커밋하거나 버릴 수 있습니다."
+  },
+  "创建": {
+    "en": "Create",
+    "ja": "作成",
+    "ko": "만들기"
+  },
+  "创建分支": {
+    "en": "Create branch",
+    "ja": "ブランチを作成",
+    "ko": "브랜치 만들기"
+  },
+  "创建并编辑": {
+    "en": "Create and edit",
+    "ja": "作成して編集",
+    "ko": "만들고 편집"
+  },
+  "删除卡片": {
+    "en": "Delete card",
+    "ja": "カードを削除",
+    "ko": "카드 삭제"
+  },
+  "删除后版本历史也无法恢复。": {
+    "en": "Version history cannot be restored after deletion.",
+    "ja": "削除後はバージョン履歴も復元できません。",
+    "ko": "삭제 후 버전 기록도 복구할 수 없습니다."
+  },
+  "删除编组": {
+    "en": "Delete group",
+    "ja": "グループを削除",
+    "ko": "그룹 삭제"
+  },
+  "加入工作台": {
+    "en": "Add to workbench",
+    "ja": "ワークベンチに追加",
+    "ko": "작업대에 추가"
+  },
+  "占位符颜色": {
+    "en": "Placeholder colors",
+    "ja": "プレースホルダーの色",
+    "ko": "자리표시자 색상"
+  },
+  "卡片会保存一份副本，之后修改不会影响原提示词。": {
+    "en": "The card keeps a copy; later edits do not affect the original prompt.",
+    "ja": "カードはコピーを保持し、後の編集は元のプロンプトに影響しません。",
+    "ko": "카드는 사본을 보관하며 이후 편집은 원본 프롬프트에 영향을 주지 않습니다."
+  },
+  "卡片正文": {
+    "en": "Card body",
+    "ja": "カード本文",
+    "ko": "카드 본문"
+  },
+  "去设置": {
+    "en": "Open settings",
+    "ja": "設定を開く",
+    "ko": "설정 열기"
+  },
+  "另存为提示词": {
+    "en": "Save as prompt",
+    "ja": "プロンプトとして保存",
+    "ko": "프롬프트로 저장"
+  },
+  "只显示纯文本，不显示模块背景色": {
+    "en": "Show plain text only, without module colours",
+    "ja": "モジュールの背景色を付けずにプレーンテキストのみ表示",
+    "ko": "모듈 배경색 없이 일반 텍스트만 표시"
+  },
+  "只读预览": {
+    "en": "Read-only preview",
+    "ja": "読み取り専用プレビュー",
+    "ko": "읽기 전용 미리보기"
+  },
+  "只读预览 · %@": {
+    "en": "Read-only preview · %@",
+    "ja": "読み取り専用 · %@",
+    "ko": "읽기 전용 · %@"
+  },
+  "右侧功能区可以放版本树、工作台或快捷球设置。": {
+    "en": "The right panel can host the version tree, workbench or quick ball settings.",
+    "ja": "右パネルにはバージョン履歴、ワークベンチ、クイックボール設定を表示できます。",
+    "ko": "오른쪽 패널에는 버전 트리, 작업대, 퀵볼 설정을 표시할 수 있습니다."
+  },
+  "合并会在目标分支末端复制来源内容，并保留一条指向来源的虚线。": {
+    "en": "Merging copies the source content to the target branch tip and keeps a dashed link to the source.",
+    "ja": "マージは対象ブランチ末端に内容を複製し、元への破線を残します。",
+    "ko": "병합은 대상 브랜치 끝에 내용을 복사하고 원본으로 향하는 점선을 남깁니다."
+  },
+  "合并分支…": {
+    "en": "Merge branch…",
+    "ja": "ブランチをマージ…",
+    "ko": "브랜치 병합…"
+  },
+  "名称": {
+    "en": "Name",
+    "ja": "名前",
+    "ko": "이름"
+  },
+  "唤出快捷球": {
+    "en": "Open quick ball",
+    "ja": "クイックボールを表示",
+    "ko": "퀵볼 열기"
+  },
+  "回车复制 · Esc 关闭": {
+    "en": "Enter to copy · Esc to close",
+    "ja": "Enter でコピー · Esc で閉じる",
+    "ko": "Enter 복사 · Esc 닫기"
+  },
+  "在右侧功能区的「快捷球」页面里挑选栏位，或把左侧提示词拖进栏位。": {
+    "en": "Choose slots on the Quick Ball page in the right panel, or drag prompts there.",
+    "ja": "右パネルの「クイックボール」でスロットを選ぶか、プロンプトをドラッグしてください。",
+    "ko": "오른쪽 패널의 '퀵볼'에서 슬롯을 선택하거나 프롬프트를 끌어다 놓으세요."
+  },
+  "在右侧新窗格打开": {
+    "en": "Open in a new pane",
+    "ja": "右側の新しいペインで開く",
+    "ko": "오른쪽 새 창에서 열기"
+  },
+  "在文件夹中新建提示词": {
+    "en": "New prompt in folder",
+    "ja": "フォルダー内に新しいプロンプト",
+    "ko": "폴더에 새 프롬프트"
+  },
+  "在此新建分支": {
+    "en": "New branch here",
+    "ja": "ここからブランチ",
+    "ko": "여기서 브랜치 만들기"
+  },
+  "在此新建提示词": {
+    "en": "New prompt here",
+    "ja": "ここにプロンプトを作成",
+    "ko": "여기에 프롬프트 만들기"
+  },
+  "在资源管理器中显示": {
+    "en": "Show in Explorer",
+    "ja": "エクスプローラーで表示",
+    "ko": "리소스 관리자에서 보기"
+  },
+  "在这里写提示词。用【名称】标出需要填写的位置。": {
+    "en": "Write your prompt here. Use 【name】 to mark fields to fill in.",
+    "ja": "ここにプロンプトを書きます。【名前】で入力箇所を示します。",
+    "ko": "여기에 프롬프트를 작성하세요. 【이름】으로 입력할 위치를 표시합니다."
+  },
+  "垃圾桶是空的": {
+    "en": "Trash is empty",
+    "ja": "ゴミ箱は空です",
+    "ko": "휴지통이 비어 있습니다"
+  },
+  "垃圾桶里的内容将被永久删除，不能恢复。": {
+    "en": "Trash contents will be permanently deleted and cannot be restored.",
+    "ja": "ゴミ箱の中身は完全に削除され、元に戻せません。",
+    "ko": "휴지통 내용은 영구 삭제되며 복구할 수 없습니다."
+  },
+  "复制全部": {
+    "en": "Copy all",
+    "ja": "すべてコピー",
+    "ko": "전체 복사"
+  },
+  "复制卡片": {
+    "en": "Duplicate card",
+    "ja": "カードを複製",
+    "ko": "카드 복제"
+  },
+  "复制成品": {
+    "en": "Copy result",
+    "ja": "完成品をコピー",
+    "ko": "결과 복사"
+  },
+  "外观": {
+    "en": "Appearance",
+    "ja": "外観",
+    "ko": "모양"
+  },
+  "子版本和分支起点会接回它的父节点。": {
+    "en": "Child revisions and branch origins reconnect to its parent.",
+    "ja": "子バージョンとブランチ起点は親ノードに接続し直されます。",
+    "ko": "하위 버전과 브랜치 시작점은 부모 노드에 다시 연결됩니다."
+  },
+  "完成": {
+    "en": "Done",
+    "ja": "完了",
+    "ko": "완료"
+  },
+  "完整覆盖": {
+    "en": "Complete coverage",
+    "ja": "完全カバー",
+    "ko": "전체 포함"
+  },
+  "导入并替换": {
+    "en": "Import and replace",
+    "ja": "インポートして置換",
+    "ko": "가져와 교체"
+  },
+  "导入并替换…": {
+    "en": "Import and replace…",
+    "ja": "インポートして置換…",
+    "ko": "가져와 교체…"
+  },
+  "导出会把全部提示词写到下载目录": {
+    "en": "Export writes every prompt to the Downloads folder",
+    "ja": "エクスポートは全プロンプトをダウンロードへ書き出します",
+    "ko": "내보내기는 모든 프롬프트를 다운로드 폴더에 기록합니다"
+  },
+  "导出此文件夹": {
+    "en": "Export this folder",
+    "ja": "このフォルダーをエクスポート",
+    "ko": "이 폴더 내보내기"
+  },
+  "展开功能区": {
+    "en": "Expand function panel",
+    "ja": "機能パネルを展開",
+    "ko": "기능 패널 펼치기"
+  },
+  "展开折叠组": {
+    "en": "Expand fold group",
+    "ja": "折りたたみを展開",
+    "ko": "접힘 그룹 펼치기"
+  },
+  "嵌回右侧": {
+    "en": "Embed in right panel",
+    "ja": "右パネルに戻す",
+    "ko": "오른쪽 패널에 넣기"
+  },
+  "工作台内容已另存为一条新的提示词草稿。": {
+    "en": "The workbench content was saved as a new prompt draft.",
+    "ja": "ワークベンチの内容を新しいプロンプトの下書きとして保存しました。",
+    "ko": "워크벤치 내용을 새 프롬프트 초안으로 저장했습니다."
+  },
+  "工作台还是空的": {
+    "en": "The workbench is empty",
+    "ja": "ワークベンチは空です",
+    "ko": "작업대가 비어 있습니다"
+  },
+  "已上锁的节点": {
+    "en": "Locked node",
+    "ja": "ロックされたノード",
+    "ko": "잠긴 노드"
+  },
+  "已保存": {
+    "en": "Saved",
+    "ja": "保存済み",
+    "ko": "저장됨"
+  },
+  "已保存为新草稿": {
+    "en": "Saved as a new draft",
+    "ja": "新しい下書きとして保存しました",
+    "ko": "새 초안으로 저장됨"
+  },
+  "已合并到目标分支": {
+    "en": "Merged into the target branch",
+    "ja": "対象ブランチにマージしました",
+    "ko": "대상 브랜치에 병합됨"
+  },
+  "已复制到剪贴板": {
+    "en": "Copied to clipboard",
+    "ja": "クリップボードにコピーしました",
+    "ko": "클립보드에 복사됨"
+  },
+  "已导出 %lld 个提示词到 %@": {
+    "en": "Exported %lld prompts to %@",
+    "ja": "%lld 件のプロンプトを %@ にエクスポートしました",
+    "ko": "%lld개 프롬프트를 %@에 내보냈습니다"
+  },
+  "已恢复到默认位置": {
+    "en": "Restored to the default location",
+    "ja": "既定の場所に戻しました",
+    "ko": "기본 위치로 복원됨"
+  },
+  "当前": {
+    "en": "Current",
+    "ja": "現在",
+    "ko": "현재"
+  },
+  "彻底删除灰色节点": {
+    "en": "Permanently delete gray node",
+    "ja": "グレーノードを完全削除",
+    "ko": "회색 노드 영구 삭제"
+  },
+  "快捷球还没有设置提示词": {
+    "en": "No prompts in the quick ball yet",
+    "ja": "クイックボールにプロンプトがありません",
+    "ko": "퀵볼에 프롬프트가 없습니다"
+  },
+  "快捷键不可用：%@": {
+    "en": "Shortcut unavailable: %@",
+    "ja": "ショートカットを使用できません：%@",
+    "ko": "단축키를 사용할 수 없음: %@"
+  },
+  "快捷键已更新": {
+    "en": "Shortcut updated",
+    "ja": "ショートカットを更新しました",
+    "ko": "단축키가 업데이트됨"
+  },
+  "恢复后才能继续编辑。可以在左侧垃圾桶里恢复它。": {
+    "en": "Restore it from the trash on the left to edit again.",
+    "ja": "編集を再開するには、左のゴミ箱から復元してください。",
+    "ko": "다시 편집하려면 왼쪽 휴지통에서 복원하세요."
+  },
+  "恢复默认位置": {
+    "en": "Restore default location",
+    "ja": "既定の場所に戻す",
+    "ko": "기본 위치 복원"
+  },
+  "恢复默认快捷键": {
+    "en": "Reset shortcut",
+    "ja": "ショートカットをリセット",
+    "ko": "단축키 초기화"
+  },
+  "成品会保留占位符和颜色，作为新的草稿保存。": {
+    "en": "The result keeps placeholders and colors and is saved as a new draft.",
+    "ja": "完成品はプレースホルダーと色を保ったまま新しい下書きとして保存されます。",
+    "ko": "결과는 자리표시자와 색을 유지한 채 새 초안으로 저장됩니다."
+  },
+  "所有提示词共用这套颜色；（cN）序号对应这里的第 N 个颜色，最多 20 色。": {
+    "en": "All prompts share this palette; (cN) refers to the Nth color here, up to 20.",
+    "ja": "全プロンプトでこの色を共有します。（cN）はここの N 番目の色（最大 20）です。",
+    "ko": "모든 프롬프트가 이 색을 공유합니다. (cN)은 여기의 N번째 색(최대 20)입니다."
+  },
+  "打开": {
+    "en": "Open",
+    "ja": "開く",
+    "ko": "열기"
+  },
+  "打开工作台": {
+    "en": "Open workbench",
+    "ja": "ワークベンチを開く",
+    "ko": "작업대 열기"
+  },
+  "打开独立窗口": {
+    "en": "Open in a separate window",
+    "ja": "独立ウィンドウで開く",
+    "ko": "별도 창으로 열기"
+  },
+  "把左侧提示词拖进栏位，或点击栏位选择。复制时会去掉占位符标记。": {
+    "en": "Drag prompts from the left into a slot, or click a slot to choose. Copying strips placeholder brackets.",
+    "ja": "左のプロンプトをスロットにドラッグするか、クリックして選択します。コピー時はプレースホルダーの括弧を外します。",
+    "ko": "왼쪽 프롬프트를 슬롯으로 끌거나 클릭해 선택하세요. 복사 시 자리표시자 괄호를 제거합니다."
+  },
+  "把提示词拖到这里即可填入": {
+    "en": "Drop a prompt here to fill",
+    "ja": "ここにプロンプトをドロップして入力",
+    "ko": "여기에 프롬프트를 놓아 채우기"
+  },
+  "把提示词拖到这里可以拆出新窗格": {
+    "en": "Drop a prompt here to open a new pane",
+    "ja": "ここにドロップすると新しいペインが開きます",
+    "ko": "여기에 놓으면 새 창이 열립니다"
+  },
+  "折叠功能区": {
+    "en": "Collapse function panel",
+    "ja": "機能パネルを折りたたむ",
+    "ko": "기능 패널 접기"
+  },
+  "折叠所选": {
+    "en": "Fold selected",
+    "ja": "選択を折りたたむ",
+    "ko": "선택 접기"
+  },
+  "折叠所选版本": {
+    "en": "Fold selected versions",
+    "ja": "選択バージョンを折りたたむ",
+    "ko": "선택 버전 접기"
+  },
+  "折叠组 %lld 个": {
+    "en": "Fold group, %lld nodes",
+    "ja": "折りたたみ %lld 件",
+    "ko": "접힘 그룹 %lld개"
+  },
+  "折叠选中的连续版本": {
+    "en": "Fold consecutive selected versions",
+    "ja": "選択した連続バージョンを折りたたむ",
+    "ko": "선택한 연속 버전 접기"
+  },
+  "拖动调整宽度": {
+    "en": "Drag to resize",
+    "ja": "ドラッグで幅を調整",
+    "ko": "끌어서 너비 조정"
+  },
+  "拖动调整窗格顺序": {
+    "en": "Drag to reorder panes",
+    "ja": "ドラッグでペイン順を変更",
+    "ko": "끌어서 창 순서 변경"
+  },
+  "提交会保存当前草稿并生成一个不可变的版本快照。": {
+    "en": "Committing saves the current draft and creates an immutable version snapshot.",
+    "ja": "コミットすると現在の下書きを保存し、不変のバージョンを作成します。",
+    "ko": "커밋하면 현재 초안을 저장하고 변경할 수 없는 버전 스냅샷을 만듭니다."
+  },
+  "提交前请填写简要备注": {
+    "en": "Enter a short summary before committing",
+    "ja": "コミット前に簡単なメモを入力してください",
+    "ko": "커밋 전에 간단한 메모를 입력하세요"
+  },
+  "提交版本（Ctrl+Enter）": {
+    "en": "Commit version (Ctrl+Enter)",
+    "ja": "バージョンをコミット（Ctrl+Enter）",
+    "ko": "버전 커밋(Ctrl+Enter)"
+  },
+  "提示词、版本和工作台都保存在这个文件夹的 prompts.sqlite 里。": {
+    "en": "Prompts, versions and the workbench are stored in prompts.sqlite in this folder.",
+    "ja": "プロンプト、バージョン、ワークベンチはこのフォルダーの prompts.sqlite に保存されます。",
+    "ko": "프롬프트, 버전, 작업대는 이 폴더의 prompts.sqlite에 저장됩니다."
+  },
+  "提示词会移入垃圾桶，版本历史保留，可以恢复。": {
+    "en": "The prompt moves to the trash; version history is kept and can be restored.",
+    "ja": "プロンプトはゴミ箱へ移動し、バージョン履歴は保持されて復元できます。",
+    "ko": "프롬프트는 휴지통으로 이동하며 버전 기록은 유지되어 복구할 수 있습니다."
+  },
+  "提示词数据库保存在这里。更换后会把当前数据复制到新文件夹，并立即使用新位置。": {
+    "en": "The prompt database is stored here. Changing it copies the current data to the new folder and switches to it immediately.",
+    "ja": "プロンプトのデータベースはここに保存されます。変更すると現在のデータが新しいフォルダへコピーされ、すぐに切り替わります。",
+    "ko": "프롬프트 데이터베이스가 여기에 저장됩니다. 변경하면 현재 데이터가 새 폴더로 복사되고 즉시 전환됩니다."
+  },
+  "提示词正文": {
+    "en": "Prompt body",
+    "ja": "プロンプト本文",
+    "ko": "프롬프트 본문"
+  },
+  "撤销上一次结构调整": {
+    "en": "Undo last structural change",
+    "ja": "直前の構造変更を元に戻す",
+    "ko": "마지막 구조 변경 실행 취소"
+  },
+  "数据库已导入": {
+    "en": "Database imported",
+    "ja": "データベースをインポートしました",
+    "ko": "데이터베이스를 가져왔습니다"
+  },
+  "数据库已移动到新位置": {
+    "en": "Database moved to the new location",
+    "ja": "データベースを新しい場所へ移動しました",
+    "ko": "데이터베이스를 새 위치로 이동했습니다"
+  },
+  "文件夹、子文件夹和其中的提示词会一起移入垃圾桶。": {
+    "en": "The folder, its subfolders and prompts move to the trash together.",
+    "ja": "フォルダー、サブフォルダー、プロンプトをまとめてゴミ箱へ移動します。",
+    "ko": "폴더, 하위 폴더, 프롬프트가 함께 휴지통으로 이동합니다."
+  },
+  "文件夹、子文件夹和其中的提示词都会被永久删除。": {
+    "en": "The folder, its subfolders and prompts will be permanently deleted.",
+    "ja": "フォルダー、サブフォルダー、プロンプトは完全に削除されます。",
+    "ko": "폴더, 하위 폴더, 프롬프트가 영구 삭제됩니다."
+  },
+  "新建子文件夹": {
+    "en": "New subfolder",
+    "ja": "新しいサブフォルダー",
+    "ko": "새 하위 폴더"
+  },
+  "新建空模块，或把左侧的提示词拖进来。": {
+    "en": "Create an empty card, or drag prompts from the left.",
+    "ja": "空のカードを作成するか、左のプロンプトをドラッグします。",
+    "ko": "빈 카드를 만들거나 왼쪽 프롬프트를 끌어오세요."
+  },
+  "显示颜色": {
+    "en": "Show colours",
+    "ja": "色を表示",
+    "ko": "색상 표시"
+  },
+  "暂存草稿": {
+    "en": "Stage draft",
+    "ja": "下書きを一時保存",
+    "ko": "초안 임시 저장"
+  },
+  "暂存（Ctrl+S）": {
+    "en": "Stage (Ctrl+S)",
+    "ja": "一時保存 (Ctrl+S)",
+    "ko": "임시 저장 (Ctrl+S)"
+  },
+  "更多": {
+    "en": "More",
+    "ja": "その他",
+    "ko": "더 보기"
+  },
+  "更改位置…": {
+    "en": "Change location…",
+    "ja": "場所を変更…",
+    "ko": "위치 변경…"
+  },
+  "最近编辑": {
+    "en": "Recently edited",
+    "ja": "最近の編集",
+    "ko": "최근 편집"
+  },
+  "有未保存的修改": {
+    "en": "Unsaved changes",
+    "ja": "未保存の変更",
+    "ko": "저장되지 않은 변경"
+  },
+  "未填写作者": {
+    "en": "No author",
+    "ja": "作者未設定",
+    "ko": "작성자 없음"
+  },
+  "末端 %@": {
+    "en": "Tip %@",
+    "ja": "末端 %@",
+    "ko": "끝 %@"
+  },
+  "本地提示词库": {
+    "en": "Local prompt library",
+    "ja": "ローカルプロンプトライブラリ",
+    "ko": "로컬 프롬프트 라이브러리"
+  },
+  "来源：%@": {
+    "en": "Source: %@",
+    "ja": "ソース：%@",
+    "ko": "원본: %@"
+  },
+  "标签": {
+    "en": "Tags",
+    "ja": "タグ",
+    "ko": "태그"
+  },
+  "标签，用逗号分隔": {
+    "en": "Tags, comma separated",
+    "ja": "タグ（カンマ区切り）",
+    "ko": "태그, 쉼표로 구분"
+  },
+  "标题不能为空": {
+    "en": "Title cannot be empty",
+    "ja": "タイトルは必須です",
+    "ko": "제목은 비워 둘 수 없습니다"
+  },
+  "栏位（最多 10 个）": {
+    "en": "Slots (up to 10)",
+    "ja": "スロット（最大 10）",
+    "ko": "슬롯(최대 10개)"
+  },
+  "根目录": {
+    "en": "Root",
+    "ja": "ルート",
+    "ko": "루트"
+  },
+  "模块之间空一行；占位符后缀会被去掉，替换内容只改【】里的文字。": {
+    "en": "Cards are joined with a blank line; colour suffixes are stripped and replacements change text inside 【】 only.",
+    "ja": "カードは空行で結合され、色の接尾辞は外れ、置換は【】内の文字だけを変えます。",
+    "ko": "카드는 빈 줄로 연결되고 색 접미사는 제거되며, 치환은 【】 안의 글자만 바꿉니다."
+  },
+  "正在保存…": {
+    "en": "Saving…",
+    "ja": "保存中…",
+    "ko": "저장 중…"
+  },
+  "正在对照…": {
+    "en": "Comparing…",
+    "ja": "照合中…",
+    "ko": "비교 중…"
+  },
+  "正在编辑「%@」的末节点": {
+    "en": "Editing the tip of “%@”",
+    "ja": "「%@」の末端を編集中",
+    "ko": "“%@”의 끝 노드 편집 중"
+  },
+  "正在载入版本树…": {
+    "en": "Loading version tree…",
+    "ja": "バージョンツリーを読み込み中…",
+    "ko": "버전 트리 불러오는 중…"
+  },
+  "正文": {
+    "en": "Body",
+    "ja": "本文",
+    "ko": "본문"
+  },
+  "永久删除提示词": {
+    "en": "Permanently delete prompt",
+    "ja": "プロンプトを完全削除",
+    "ko": "프롬프트 영구 삭제"
+  },
+  "添加颜色": {
+    "en": "Add color",
+    "ja": "色を追加",
+    "ko": "색 추가"
+  },
+  "清空此栏位": {
+    "en": "Clear this slot",
+    "ja": "このスロットを空にする",
+    "ko": "이 슬롯 비우기"
+  },
+  "灰色": {
+    "en": "Gray",
+    "ja": "グレー",
+    "ko": "회색"
+  },
+  "灰色节点": {
+    "en": "Gray node",
+    "ja": "グレーノード",
+    "ko": "회색 노드"
+  },
+  "点击上面的 + 新建一条": {
+    "en": "Click + above to create one",
+    "ja": "上の + から新規作成",
+    "ko": "위의 +를 눌러 새로 만들기"
+  },
+  "点击上面的新建提示词按钮": {
+    "en": "Click New Prompt above to create one",
+    "ja": "上の「新規プロンプト」から作成",
+    "ko": "위의 새 프롬프트를 눌러 만들기"
+  },
+  "点击后按下新的组合键": {
+    "en": "Click, then press the new shortcut",
+    "ja": "クリックして新しいショートカットを押します",
+    "ko": "클릭한 뒤 새 단축키를 누르세요"
+  },
+  "版本名": {
+    "en": "Version name",
+    "ja": "バージョン名",
+    "ko": "버전 이름"
+  },
+  "版本名（可选，例如：定稿）": {
+    "en": "Version name (optional, e.g. Final)",
+    "ja": "バージョン名（任意、例：確定版）",
+    "ko": "버전 이름(선택, 예: 최종)"
+  },
+  "版本对照": {
+    "en": "Version compare",
+    "ja": "バージョン比較",
+    "ko": "버전 비교"
+  },
+  "版本已提交": {
+    "en": "Version committed",
+    "ja": "バージョンをコミットしました",
+    "ko": "버전이 커밋됨"
+  },
+  "生成一条新的草稿，不会提交版本，也不会修改工作台里的卡片。": {
+    "en": "Creates a new draft without committing or changing the workbench cards.",
+    "ja": "新しい下書きを作成します。コミットやカードの変更は行いません。",
+    "ko": "새 초안을 만들며 커밋하거나 작업대 카드를 변경하지 않습니다."
+  },
+  "用选中的 %lld 张卡片编组": {
+    "en": "Group the %lld selected cards",
+    "ja": "選択した %lld 枚をグループ化",
+    "ko": "선택한 %lld장 카드 그룹화"
+  },
+  "界面语言": {
+    "en": "Language",
+    "ja": "表示言語",
+    "ko": "인터페이스 언어"
+  },
+  "确定": {
+    "en": "OK",
+    "ja": "OK",
+    "ko": "확인"
+  },
+  "移除": {
+    "en": "Remove",
+    "ja": "削除",
+    "ko": "제거"
+  },
+  "移除版本": {
+    "en": "Remove version",
+    "ja": "バージョンを削除",
+    "ko": "버전 제거"
+  },
+  "移除版本（变灰）": {
+    "en": "Remove version (gray out)",
+    "ja": "バージョンを削除（グレー化）",
+    "ko": "버전 제거(회색 처리)"
+  },
+  "空栏位": {
+    "en": "Empty slot",
+    "ja": "空きスロット",
+    "ko": "빈 슬롯"
+  },
+  "第 %lld 版": {
+    "en": "Version %lld",
+    "ja": "第 %lld 版",
+    "ko": "%lld번째 버전"
+  },
+  "第 %lld 色": {
+    "en": "Color %lld",
+    "ja": "%lld 番目の色",
+    "ko": "%lld번째 색"
+  },
+  "简要备注": {
+    "en": "Short summary",
+    "ja": "簡単なメモ",
+    "ko": "간단한 메모"
+  },
+  "简要说明这次修改（必填）": {
+    "en": "Briefly describe this change (required)",
+    "ja": "今回の変更を簡単に説明（必須）",
+    "ko": "이번 변경을 간단히 설명(필수)"
+  },
+  "组内卡片会一起删除。": {
+    "en": "Cards in the group are deleted together.",
+    "ja": "グループ内のカードも一緒に削除されます。",
+    "ko": "그룹 내 카드도 함께 삭제됩니다."
+  },
+  "编组": {
+    "en": "Group",
+    "ja": "グループ",
+    "ko": "그룹"
+  },
+  "编辑卡片": {
+    "en": "Edit card",
+    "ja": "カードを編集",
+    "ko": "카드 편집"
+  },
+  "编辑卡片信息": {
+    "en": "Edit card info",
+    "ja": "カード情報を編集",
+    "ko": "카드 정보 편집"
+  },
+  "编辑调色板": {
+    "en": "Edit palette",
+    "ja": "パレットを編集",
+    "ko": "팔레트 편집"
+  },
+  "草稿": {
+    "en": "Draft",
+    "ja": "下書き",
+    "ko": "초안"
+  },
+  "草稿已保存": {
+    "en": "Draft saved",
+    "ja": "下書きを保存しました",
+    "ko": "초안이 저장됨"
+  },
+  "虚节点 · 暂存中": {
+    "en": "Ghost node · pending",
+    "ja": "仮ノード · 一時保存中",
+    "ko": "가상 노드 · 임시 저장 중"
+  },
+  "解除折叠组": {
+    "en": "Unfold group",
+    "ja": "折りたたみを解除",
+    "ko": "접힘 그룹 해제"
+  },
+  "详细修改记录": {
+    "en": "Detailed change log",
+    "ja": "詳細な変更履歴",
+    "ko": "상세 변경 기록"
+  },
+  "详细修改记录（可选）": {
+    "en": "Detailed change log (optional)",
+    "ja": "詳細な変更履歴（任意）",
+    "ko": "상세 변경 기록(선택)"
+  },
+  "请按下新的组合键…": {
+    "en": "Press the new shortcut…",
+    "ja": "新しいショートカットを押してください…",
+    "ko": "새 단축키를 누르세요…"
+  },
+  "请检查数据库文件是否被其他程序占用，或重启应用再试。": {
+    "en": "Check whether another program is using the database file, or restart the app.",
+    "ja": "データベースファイルが他のプログラムに使用されていないか確認するか、アプリを再起動してください。",
+    "ko": "다른 프로그램이 데이터베이스 파일을 사용 중인지 확인하거나 앱을 다시 시작하세요."
+  },
+  "调色板": {
+    "en": "Palette",
+    "ja": "パレット",
+    "ko": "팔레트"
+  },
+  "输入标签后按回车": {
+    "en": "Type a tag and press Enter",
+    "ja": "タグを入力して Enter",
+    "ko": "태그 입력 후 Enter"
+  },
+  "返回草稿": {
+    "en": "Back to draft",
+    "ja": "下書きに戻る",
+    "ko": "초안으로 돌아가기"
+  },
+  "还没有标签": {
+    "en": "No tags yet",
+    "ja": "タグはまだありません",
+    "ko": "아직 태그가 없습니다"
+  },
+  "这个节点会变成灰色节点，可以稍后恢复。": {
+    "en": "This node becomes gray and can be restored later.",
+    "ja": "このノードはグレーになり、後で復元できます。",
+    "ko": "이 노드는 회색이 되며 나중에 복원할 수 있습니다."
+  },
+  "这个页面已独立成窗口": {
+    "en": "This page is open in its own window",
+    "ja": "このページは独立ウィンドウで開いています",
+    "ko": "이 페이지는 별도 창으로 열려 있습니다"
+  },
+  "这会用所选数据库替换当前全部数据，而不是合并表格。当前库会先备份到同目录。": {
+    "en": "This replaces all current data with the chosen database instead of merging. The current database is backed up to the same folder first.",
+    "ja": "選択したデータベースで全データを置換します（テーブル統合ではありません）。現在のデータベースは同じフォルダーにバックアップされます。",
+    "ko": "선택한 데이터베이스로 모든 데이터를 교체합니다(테이블 병합 아님). 현재 데이터베이스는 같은 폴더에 먼저 백업됩니다."
+  },
+  "这条提示词在垃圾桶里": {
+    "en": "This prompt is in the trash",
+    "ja": "このプロンプトはゴミ箱にあります",
+    "ko": "이 프롬프트는 휴지통에 있습니다"
+  },
+  "这次拼接没有占位符": {
+    "en": "This build has no placeholders",
+    "ja": "この結合にはプレースホルダーがありません",
+    "ko": "이번 조합에는 자리표시자가 없습니다"
+  },
+  "选择一条提示词开始": {
+    "en": "Pick a prompt to begin",
+    "ja": "プロンプトを選択して開始",
+    "ko": "프롬프트를 선택해 시작하세요"
+  },
+  "选择一条提示词查看版本树": {
+    "en": "Pick a prompt to see its version tree",
+    "ja": "プロンプトを選択してバージョンツリーを表示",
+    "ko": "프롬프트를 선택해 버전 트리 보기"
+  },
+  "选择数据库": {
+    "en": "Choose database",
+    "ja": "データベースを選択",
+    "ko": "데이터베이스 선택"
+  },
+  "选择栏位 %lld 的提示词": {
+    "en": "Choose a prompt for slot %lld",
+    "ja": "スロット %lld のプロンプトを選択",
+    "ko": "슬롯 %lld의 프롬프트 선택"
+  },
+  "部分覆盖": {
+    "en": "Partial coverage",
+    "ja": "一部カバー",
+    "ko": "부분 포함"
+  },
+  "重命名": {
+    "en": "Rename",
+    "ja": "名前を変更",
+    "ko": "이름 바꾸기"
+  },
+  "重命名卡片": {
+    "en": "Rename card",
+    "ja": "カード名を変更",
+    "ko": "카드 이름 바꾸기"
+  },
+  "重命名提示词": {
+    "en": "Rename prompt",
+    "ja": "プロンプト名を変更",
+    "ko": "프롬프트 이름 바꾸기"
+  },
+  "预览": {
+    "en": "Preview",
+    "ja": "プレビュー",
+    "ko": "미리보기"
+  },
+  "预览此版本": {
+    "en": "Preview this version",
+    "ja": "このバージョンをプレビュー",
+    "ko": "이 버전 미리보기"
+  },
+  "颜色": {
+    "en": "Color",
+    "ja": "色",
+    "ko": "색상"
+  },
+  "颜色预览：": {
+    "en": "Color preview: ",
+    "ja": "色プレビュー：",
+    "ko": "색상 미리보기: "
+  },
+  "高亮色格式不正确": {
+    "en": "Invalid accent color",
+    "ja": "ハイライト色の形式が正しくありません",
+    "ko": "강조 색상 형식이 올바르지 않습니다"
+  }
+}

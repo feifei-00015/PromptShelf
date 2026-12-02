@@ -77,6 +77,7 @@
 "变为灰色节点" = "Archive Node";
 "另存为新提示词" = "Save as New Prompt";
 "另存为新提示词…" = "Save as New Prompt…";
+"只修改名称，正文、标签、简介和版本历史都不会改变。" = "Only the name changes. The body, tags, summary, and version history stay as they are.";
 "只修改这个模块的副本，原提示词不会被改动。" = "Only this module's copy is edited; the original prompt is unchanged.";
 "只显示纯文本" = "Show plain text only";
 "只能恢复垃圾桶顶层的文件夹" = "Only top-level folders in the trash can be restored";
@@ -212,6 +213,8 @@
 "提示词" = "Prompt";
 "提示词不在垃圾桶中" = "The prompt is not in the trash";
 "提示词不存在" = "Prompt not found";
+"提示词名称" = "Prompt name";
+"提示词名称不能为空" = "Prompt name can't be empty.";
 "提示词在垃圾桶中" = "Prompt is in the trash";
 "提示词已不存在" = "This prompt no longer exists";
 "提示词已删除" = "Prompt deleted";
@@ -417,6 +420,7 @@
 "选择数据文件夹" = "Choose Data Folder";
 "选择文件夹…" = "Choose Folder…";
 "重命名…" = "Rename…";
+"重命名提示词" = "Rename Prompt";
 "重命名文件夹" = "Rename Folder";
 "重命名节点版本" = "Rename Node Version";
 "重新嵌入" = "Re-embed";

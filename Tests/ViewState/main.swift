@@ -76,6 +76,53 @@ check(!model.quickBall.enabled, "可以关闭快捷球")
 model.setQuickBallEnabled(true)
 check(model.quickBall.enabled, "可以重新启用快捷球")
 
+// 资源管理器重命名提示词：标题同步到已打开的窗格，且不覆盖未保存正文。
+let renameID = try store.createDraftPrompt(folderID: nil)
+try store.saveDraft(promptID: renameID, title: "重命名前", body: "正文", tags: "标签")
+model.openPrompt(renameID)
+let renameSession = model.activeSession
+model.beginRenamePrompt(renameID)
+check(model.folderSheet == .renamePrompt && model.promptName == "重命名前", "侧栏打开提示词重命名")
+model.promptName = "重命名后"
+model.confirmFolderSheet()
+check(store.prompts.first(where: { $0.id == renameID })?.title == "重命名后", "重命名写入草稿标题")
+check(renameSession?.title == "重命名后", "打开的窗格同步新标题")
+check(renameSession?.hasChanges == false, "重命名本身不产生未保存改动")
+renameSession?.draftBody = "还没暂存的正文"
+model.beginRenamePrompt(renameID)
+model.promptName = "重命名第二次"
+model.confirmFolderSheet()
+check(store.prompts.first(where: { $0.id == renameID })?.body == "正文", "改名不会覆盖已保存正文")
+check(renameSession?.draftBody == "还没暂存的正文", "改名保留窗格里未保存的正文")
+check(renameSession?.hasChanges == true, "未保存正文仍标记为改动")
+check(model.saveDraft() && !model.hasChanges, "改名后仍能正常暂存")
+if let renameSession { model.closeSession(renameSession) }
+
+// 删除提示词后快捷球栏位回到未设置，而不是显示“提示词已删除”。
+let qbDeletedID = try store.createDraftPrompt(folderID: nil)
+try store.saveDraft(promptID: qbDeletedID, title: "会被删除的提示词", body: "正文", tags: "")
+model.setQuickBallSlot(7, promptID: qbDeletedID)
+check(model.quickBallSlotState(at: 7) != .empty, "栏位先处于已设置状态")
+model.trashPrompt(qbDeletedID)
+check(model.quickBall.promptID(at: 7) == nil, "移入垃圾桶后清空快捷球栏位")
+check(model.quickBallSlotState(at: 7) == .empty, "快捷球栏位显示未设置")
+try store.deletePrompt(qbDeletedID)
+model.quickBall.setPromptID(qbDeletedID, at: 9)
+model.pruneQuickBallSlots()
+check(model.quickBall.promptID(at: 9) == nil, "启动/兜底清理指向不存在提示词的栏位")
+
+// 文件夹连同提示词进垃圾桶时，也要清空对应的快捷球栏位。
+let qbFolder = try store.addFolder(name: "快捷球文件夹", parentID: nil)
+let qbFolderPrompt = try store.createDraftPrompt(folderID: qbFolder)
+try store.saveDraft(promptID: qbFolderPrompt, title: "文件夹里的提示词", body: "正文", tags: "")
+model.setQuickBallSlot(8, promptID: qbFolderPrompt)
+model.folderID = qbFolder
+model.deleteSelectedFolder()
+check(model.quickBall.promptID(at: 8) == nil, "删除文件夹后清空里面的快捷球栏位")
+if let trashedFolder = store.trashedFolders.first(where: { $0.id == qbFolder }) {
+    model.purgeTrashedFolder(trashedFolder)
+}
+
 // 扇形环布局：第一张在正上方，顺时针展开
 check(QuickBallRingLayout.angle(index: 0, count: 10) == 0, "第一张卡在正上方")
 check(QuickBallRingLayout.angle(index: 1, count: 10) == 36, "十张卡时每张相隔 36 度")
