@@ -1764,6 +1764,11 @@
     "ja": "概要",
     "ko": "요약"
   },
+  "详细修改记录": {
+    "en": "Detailed change log",
+    "ja": "詳しい変更履歴",
+    "ko": "상세 변경 기록"
+  },
   "简介：写一段关于这条提示词的简短说明": {
     "en": "Summary: a short description of this prompt",
     "ja": "概要：このプロンプトの短い説明",

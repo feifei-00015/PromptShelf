@@ -329,11 +329,15 @@ final class PromptRepository {
     func checkoutDraft(promptID: Int, revisionID: Int, branchID: Int?, at date: Date) throws {
         try database.execute("""
             UPDATE prompts SET base_revision_id = ?, branch_id = ?, draft_title = (SELECT title FROM revisions WHERE id = ?),
-            draft_body = (SELECT body FROM revisions WHERE id = ?), draft_tags = (SELECT tags FROM revisions WHERE id = ?),
+            draft_body = (SELECT body FROM revisions WHERE id = ?),
             draft_placeholder_styles = (SELECT placeholder_styles FROM revisions WHERE id = ?),
             draft_saved_at = ? WHERE id = ?
             """, [String(revisionID), branchID.map(String.init), String(revisionID), String(revisionID),
-                   String(revisionID), String(revisionID), String(date.timeIntervalSince1970), String(promptID)])
+                   String(revisionID), String(date.timeIntervalSince1970), String(promptID)])
+    }
+
+    func updateTags(promptID: Int, tags: String) throws {
+        try database.execute("UPDATE prompts SET draft_tags = ? WHERE id = ?", [tags, String(promptID)])
     }
 
     func setArchived(revisionID: Int, archived: Bool) throws {

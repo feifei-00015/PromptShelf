@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime';
 import { api, errorMessage } from './api';
-import { contrastColor, t } from './i18n';
+import { applyTheme, contrastColor, t } from './i18n';
 import { notify, promptByID, saveQuickBall, state } from './state';
 import type { Prompt, QuickBallItem, QuickBallItemsResult } from './types';
 import { h, icon, mount, showModal, toast } from './ui';
@@ -9,6 +9,7 @@ import { h, icon, mount, showModal, toast } from './ui';
 
 let ringState: QuickBallItemsResult | null = null;
 let selectedIndex = 0;
+let ringCenter: { x: number; y: number } | null = null;
 
 // The slot number determines its color, including when earlier slots are empty.
 export const QUICK_BALL_COLORS = [
@@ -26,28 +27,46 @@ export function mountQuickBallWindow(): void {
   const stage = h('div', { class: 'qb-stage' });
   const pill = h('div', { class: 'qb-pill' });
   root.replaceChildren(stage);
+  let closing = false;
+  let generation = 0;
+  const close = async () => {
+    if (closing) return;
+    closing = true;
+    const current = ++generation;
+    ringState = null;
+    stage.replaceChildren();
+    stage.style.visibility = 'hidden';
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    if (current !== generation) return;
+    await api.hideQuickBall();
+  };
 
-  const load = async () => {
+  const load = async (current: number) => {
     try {
-      ringState = await api.quickBallItems();
+      const [result, preferences] = await Promise.all([api.quickBallItems(), api.getPreferences()]);
+      if (current !== generation) return;
+      applyTheme(preferences.theme);
+      ringState = result;
       if (!ringState.enabled) {
-        await api.hideQuickBall();
+        await close();
         return;
       }
-      selectedIndex = Math.min(selectedIndex, Math.max(0, ringState.items.length - 1));
-      renderRing(stage, pill);
+      renderRing(stage, pill, close);
+      stage.style.visibility = 'visible';
     } catch (error) {
       toast(errorMessage(error), 'error');
     }
   };
 
   document.addEventListener('keydown', (event) => {
-    if (!ringState) return;
     if (event.key === 'Escape') {
       event.preventDefault();
-      void api.hideQuickBall();
+      void close();
       return;
     }
+    if (!ringState) return;
     if (['Tab', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) {
       event.preventDefault();
       if (ringState.items.length === 0) return;
@@ -61,42 +80,48 @@ export function mountQuickBallWindow(): void {
     if (event.key === 'Enter') {
       event.preventDefault();
       const item = ringState.items[selectedIndex];
-      if (item) void copySlot(item.slot);
+      if (item) void copySlot(item.slot, close);
       return;
     }
     if (/^[0-9]$/.test(event.key)) {
       event.preventDefault();
       const number = event.key === '0' ? 10 : Number(event.key);
       const item = ringState.items.find((entry) => entry.displayNumber === number);
-      if (item) void copySlot(item.slot);
+      if (item) void copySlot(item.slot, close);
     }
   });
 
-  window.addEventListener('blur', () => { void api.hideQuickBall(); });
+  window.addEventListener('blur', () => { void close(); });
   document.addEventListener('mousedown', (event) => {
     if ((event.target as HTMLElement).closest('.qb-card, .qb-empty')) return;
-    void api.hideQuickBall();
+    void close();
   });
-  Events.On('quickball:opened', () => {
+  Events.On('quickball:close-requested', () => { void close(); });
+  Events.On('quickball:opened', (event: { data?: { x: number; y: number } }) => {
+    closing = false;
+    const current = ++generation;
     selectedIndex = 0;
-    void load();
+    ringCenter = event.data ?? null;
+    ringState = null;
+    stage.replaceChildren();
+    stage.style.visibility = 'hidden';
+    void load(current);
   });
   window.addEventListener('resize', () => {
-    if (ringState?.items.length) fitRingStage(stage, stage.offsetWidth);
+    if (ringState?.items.length) positionRingStage(stage, stage.offsetWidth);
   });
-  void load();
 }
 
-async function copySlot(slot: number): Promise<void> {
+async function copySlot(slot: number, close: () => Promise<void>): Promise<void> {
   try {
     await api.copyQuickBallSlot(slot);
-    await api.hideQuickBall();
+    await close();
   } catch (error) {
     toast(errorMessage(error), 'error');
   }
 }
 
-function renderRing(stage: HTMLElement, pill: HTMLElement): void {
+function renderRing(stage: HTMLElement, pill: HTMLElement, close: () => Promise<void>): void {
   if (!ringState) return;
   const items = ringState.items;
   const count = items.length;
@@ -109,7 +134,7 @@ function renderRing(stage: HTMLElement, pill: HTMLElement): void {
       h('p', { class: 'muted' }, t('在右侧功能区的「快捷球」页面里挑选栏位，或把左侧提示词拖进栏位。')),
       h('button', {
         class: 'btn primary', onclick: async () => {
-          await api.hideQuickBall();
+          await close();
           await api.openPanel('quickBall');
         },
       }, t('去设置'))));
@@ -121,29 +146,24 @@ function renderRing(stage: HTMLElement, pill: HTMLElement): void {
   stage.style.cssText = '';
   const cardWidth = 128;
   const radius = count > 2 ? Math.max(170, (cardWidth / 2 + 3) / Math.sin(Math.PI / count)) : 170;
-  const size = Math.max(380, (radius + 112) * 2 + 40);
+  const size = (radius + 112) * 2 + 40;
   stage.style.width = `${size}px`;
   stage.style.height = `${size}px`;
-  fitRingStage(stage, size);
+  positionRingStage(stage, size);
   stage.replaceChildren();
   const centerX = size / 2;
   const centerY = size / 2;
   const selectedItem = items[selectedIndex];
-
   items.forEach((item, index) => {
-    const angle = count > 0 ? (360 / count) * index : 0;
-    const radians = (angle * Math.PI) / 180;
-    const x = centerX + Math.sin(radians) * radius;
-    const y = centerY - Math.cos(radians) * radius;
-    const card = renderRingCard(item, index, selectedIndex === index);
-    card.style.left = `${x}px`;
-    card.style.top = `${y}px`;
-    card.style.setProperty('--qb-start-x', `${centerX}px`);
-    card.style.setProperty('--qb-start-y', `${centerY - radius}px`);
-    card.style.setProperty('--index', String(index));
-    card.style.setProperty('--qb-angle', `${angle}deg`);
-    card.style.setProperty('--qb-counter-angle', `${-angle}deg`);
-    card.style.zIndex = String(selectedIndex === index ? 1000 : count - index);
+    const angle = (360 / count) * index;
+    const card = renderRingCard(item, selectedIndex === index);
+    const orbit = h('div', {
+      class: 'qb-orbit',
+      style: `left:${centerX}px;top:${centerY}px;--qb-angle:${angle}deg;` +
+        `--qb-counter-angle:${-angle}deg;--qb-offset:${-radius}px;` +
+        `--qb-delay:${20 + index * 30}ms;--qb-start-opacity:${index === 0 ? 1 : 0}`,
+    }, card);
+    orbit.style.zIndex = String(selectedIndex === index ? 1000 : count - index);
     card.addEventListener('mouseenter', () => {
       selectedIndex = index;
       updateSelection(stage, selectedIndex);
@@ -151,42 +171,78 @@ function renderRing(stage: HTMLElement, pill: HTMLElement): void {
     });
     card.addEventListener('click', (event) => {
       event.stopPropagation();
-      void copySlot(item.slot);
+      void copySlot(item.slot, close);
     });
-    stage.appendChild(card);
+    stage.appendChild(orbit);
   });
   stage.appendChild(pill);
   updatePill(pill, selectedItem);
 }
 
-function fitRingStage(stage: HTMLElement, size: number): void {
-  const fit = Math.min(1, (window.innerWidth - 12) / size, (window.innerHeight - 12) / size);
-  stage.style.setProperty('--qb-scale', String(fit));
+function positionRingStage(stage: HTMLElement, size: number): void {
+  const scale = Math.min(1, (window.innerWidth - 16) / size, (window.innerHeight - 16) / size);
+  const half = size * scale / 2;
+  const x = ringCenter?.x ?? window.innerWidth / 2;
+  const y = ringCenter?.y ?? window.innerHeight / 2;
+  stage.style.left = `${Math.max(half + 8, Math.min(x, window.innerWidth - half - 8))}px`;
+  stage.style.top = `${Math.max(half + 8, Math.min(y, window.innerHeight - half - 8))}px`;
+  stage.style.setProperty('--qb-scale', String(scale));
 }
 
-function renderRingCard(item: QuickBallItem, index: number, selected: boolean): HTMLElement {
+function renderRingCard(item: QuickBallItem, selected: boolean): HTMLElement {
   const initials = [...item.title.trim()].slice(0, 2).join('').toUpperCase();
   const color = slotColor(item.slot);
   const shape = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   shape.setAttribute('class', 'qb-shape');
   shape.setAttribute('viewBox', '0 0 128 112');
+  const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+  const gradient = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient');
+  gradient.setAttribute('id', `qb-gradient-${item.slot}`);
+  gradient.setAttribute('x2', '1');
+  gradient.setAttribute('y2', '1');
+  for (const [offset, opacity] of [['0%', '1'], ['100%', '0.66']]) {
+    const stop = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+    stop.setAttribute('offset', offset);
+    stop.setAttribute('stop-color', color);
+    stop.setAttribute('stop-opacity', opacity);
+    gradient.appendChild(stop);
+  }
+  defs.appendChild(gradient);
+  shape.appendChild(defs);
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('d', 'M14 1 H114 Q128 1 125.5 15 L108 101 Q106 111 96 111 H32 Q22 111 20 101 L2.5 15 Q0 1 14 1 Z');
   shape.appendChild(path);
+  const content = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  content.setAttribute('class', 'qb-content');
+  const iconBackground = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  iconBackground.setAttribute('x', '35');
+  iconBackground.setAttribute('y', '18');
+  iconBackground.setAttribute('width', '58');
+  iconBackground.setAttribute('height', '58');
+  iconBackground.setAttribute('rx', '15');
+  iconBackground.setAttribute('fill', `url(#qb-gradient-${item.slot})`);
+  const iconLabel = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  iconLabel.setAttribute('class', 'qb-icon-label');
+  iconLabel.setAttribute('x', '64');
+  iconLabel.setAttribute('y', '49');
+  iconLabel.setAttribute('fill', contrastColor(color));
+  iconLabel.textContent = initials || '?';
+  const number = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  number.setAttribute('class', 'qb-index');
+  number.setAttribute('x', '64');
+  number.setAttribute('y', '94');
+  number.textContent = String(item.displayNumber);
+  content.append(iconBackground, iconLabel, number);
+  shape.appendChild(content);
   return h('div', {
     class: `qb-card${selected ? ' selected' : ''}`,
-    style: `--card-color:${color};--card-contrast:${contrastColor(color)};--index:${index}`,
-  },
-  shape,
-  h('div', { class: 'qb-content' },
-    h('span', { class: 'qb-icon' }, initials || '?'),
-    h('span', { class: 'qb-index' }, String(item.displayNumber))));
+  }, shape);
 }
 
 function updateSelection(stage: HTMLElement, index: number): void {
   stage.querySelectorAll('.qb-card').forEach((card, cardIndex) => {
     card.classList.toggle('selected', cardIndex === index);
-    (card as HTMLElement).style.zIndex = String(cardIndex === index ? 1000 :
+    (card.parentElement as HTMLElement).style.zIndex = String(cardIndex === index ? 1000 :
       (ringState?.items.length ?? 0) - cardIndex);
   });
 }
@@ -238,7 +294,7 @@ export function renderQuickBallSettings(): HTMLElement {
     h('div', { class: 'inline-group' }, hotkeyButton, resetHotkey),
     state.bootstrap?.hotkeyError
       ? h('p', { class: 'inline-warning' }, icon('lock', 13), state.bootstrap.hotkeyError)
-      : h('p', { class: 'muted small' }, t('Windows 上按这个组合键在鼠标旁唤出；再按一次或 Esc 关闭。'))));
+      : h('p', { class: 'muted small' }, t('按这个组合键在鼠标旁唤出；再按一次或 Esc 关闭。'))));
 
   const slots = h('div', { class: 'slot-grid' });
   for (let index = 0; index < 10; index += 1) {

@@ -155,6 +155,7 @@ struct PlaceholderEditor: NSViewRepresentable {
     var editable = true
     var palette: [String] = []
     var onFocus: (() -> Void)? = nil
+    var focusOnMount = false
     @Binding var text: String
     @Binding var styles: [PlaceholderStyle]
 
@@ -163,6 +164,7 @@ struct PlaceholderEditor: NSViewRepresentable {
         var loadedIdentity: EditorIdentity?
         var lastBoundText = ""
         var lastPalette: [String]?
+        var initialFocusRequested = false
 
         init(_ parent: PlaceholderEditor) { self.parent = parent }
 
@@ -221,10 +223,16 @@ struct PlaceholderEditor: NSViewRepresentable {
 
         var needsAppearance = false
         var forceAppearance = false
+        var savedSelection: NSRange?
+        var savedScrollOrigin: NSPoint?
         if context.coordinator.loadedIdentity != identity ||
             (context.coordinator.lastBoundText != text && view.string != text) {
+            if context.coordinator.loadedIdentity == identity {
+                savedSelection = view.selectedRange()
+                savedScrollOrigin = scroll.contentView.bounds.origin
+            }
             view.undoManager?.removeAllActions()
-view.string = text
+            view.string = text
             view.seedStyles(styles)
             context.coordinator.loadedIdentity = identity
             needsAppearance = true
@@ -236,6 +244,19 @@ view.string = text
         }
         context.coordinator.lastBoundText = text
         if needsAppearance { view.applyAppearance(force: forceAppearance) }
+        if let savedSelection {
+            let length = (view.string as NSString).length
+            let start = min(savedSelection.location, length)
+            view.setSelectedRange(NSRange(location: start, length: min(savedSelection.length, length - start)))
+        }
+        if let savedScrollOrigin {
+            scroll.contentView.scroll(to: savedScrollOrigin)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        if focusOnMount && !context.coordinator.initialFocusRequested {
+            context.coordinator.initialFocusRequested = true
+            DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
+        }
     }
 
     /// 正文里的光标和选区也跟随全局高亮色。

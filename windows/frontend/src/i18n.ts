@@ -87,10 +87,10 @@ export function branchColor(branchID: string | null, isMain: boolean): string {
   const hue = compressed < 0.52 ? compressed : compressed + blueGap;
   const saturation = 0.55 + (id % 3) * 0.07;
   const brightness = 0.78 + (Math.floor(id / 3) % 2) * 0.06;
-  return hslToHex(hue * 360, saturation, brightness);
+  return hsvToHex(hue * 360, saturation, brightness);
 }
 
-function hslToHex(h: number, s: number, v: number): string {
+export function hsvToHex(h: number, s: number, v: number): string {
   const c = v * s;
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
   const m = v - c;

@@ -11,6 +11,7 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var foldGroups: [FoldGroup] = []
 
     let repository: PromptRepository
+    private var observedDataVersion = 0
 
     /// `seedExampleData` 只在应用自身首次启动时为 true：写入示例提示词。
     /// 测试和 `PROMPTSHELF_DATABASE` 冒烟启动都传 false，保持库为空。
@@ -26,10 +27,20 @@ final class LibraryStore: ObservableObject {
             try? SeedData.installIfNeeded(in: repository)
         }
         try reload()
+        observedDataVersion = try database.query("PRAGMA data_version") { $0.int(0) }.first ?? 0
     }
 
     /// 仅测试与调试使用：直接执行 SQL 或检查底层连接。
     var database: Database { repository.database }
+
+    /// 另一进程直接写入同一个数据库时，当前连接不会收到同步事件。
+    func refreshExternalChanges() throws -> Bool {
+        let version = try database.query("PRAGMA data_version") { $0.int(0) }.first ?? observedDataVersion
+        guard version != observedDataVersion else { return false }
+        try reload()
+        observedDataVersion = version
+        return true
+    }
 
     /// 导出当前数据库的一致性副本，用于更换存储文件夹。
     func snapshotDatabase(to destination: URL) throws {
@@ -37,9 +48,12 @@ final class LibraryStore: ObservableObject {
     }
 
     func reload() throws {
-        folders = try repository.folders()
-        trashedFolders = try repository.deletedFolders()
-        prompts = try repository.prompts()
+        let nextFolders = try repository.folders()
+        let nextTrashedFolders = try repository.deletedFolders()
+        let nextPrompts = try repository.prompts()
+        if folders != nextFolders { folders = nextFolders }
+        if trashedFolders != nextTrashedFolders { trashedFolders = nextTrashedFolders }
+        if prompts != nextPrompts { prompts = nextPrompts }
     }
 
     func loadRevisions(for promptID: Int?) throws {
@@ -47,9 +61,12 @@ final class LibraryStore: ObservableObject {
             revisions = []; branches = []; foldGroups = []
             return
         }
-        revisions = try repository.revisions(promptID: promptID)
-        branches = try repository.branches(promptID: promptID)
-        foldGroups = try repository.foldGroups(promptID: promptID)
+        let nextRevisions = try repository.revisions(promptID: promptID)
+        let nextBranches = try repository.branches(promptID: promptID)
+        let nextFoldGroups = try repository.foldGroups(promptID: promptID)
+        if revisions != nextRevisions { revisions = nextRevisions }
+        if branches != nextBranches { branches = nextBranches }
+        if foldGroups != nextFoldGroups { foldGroups = nextFoldGroups }
     }
 
     // MARK: - 文件夹
@@ -204,6 +221,14 @@ final class LibraryStore: ObservableObject {
         try reload()
     }
 
+    func saveTags(promptID: Int, tags: String) throws {
+        guard prompts.contains(where: { $0.id == promptID }) else {
+            throw StoreError.invalidInput("提示词不存在")
+        }
+        try repository.updateTags(promptID: promptID, tags: TagText.normalized(tags))
+        try reload()
+    }
+
     func movePrompt(_ promptID: Int, to folderID: Int?) throws {
         try repository.movePrompt(id: promptID, folderID: folderID)
         try reload()
@@ -277,7 +302,7 @@ final class LibraryStore: ObservableObject {
         }
 
         if let base,
-           base.title == title && base.body == prompt.body && base.tags == prompt.tags &&
+           base.title == title && base.body == prompt.body &&
            base.placeholderStyles == prompt.placeholderStyles {
             throw StoreError.invalidInput("内容与工作起点相同，无需提交")
         }
@@ -487,7 +512,13 @@ final class LibraryStore: ObservableObject {
             throw StoreError.invalidInput("首个版本不能变为灰色节点")
         }
         let isTip = branches.first(where: { $0.id == node.branchID })?.tipID == revisionID
-        let isBase = prompts.first(where: { $0.id == promptID })?.baseID == revisionID
+        let prompt = prompts.first(where: { $0.id == promptID })
+        let isBase = prompt?.baseID == revisionID
+        if isBase, let prompt,
+           (prompt.title != node.title || prompt.body != node.body ||
+            prompt.placeholderStyles != node.placeholderStyles) {
+            throw StoreError.invalidInput("当前节点有未提交修改，请先处理后再变为灰色节点")
+        }
         let removedGroups = groups(containing: node)
         try repository.transaction {
             for group in removedGroups {
@@ -498,7 +529,8 @@ final class LibraryStore: ObservableObject {
                 try repository.setBranchTip(branchID: branchID, tipID: ancestor)
             }
             if isBase {
-                try repository.setBaseRevision(promptID: promptID, revisionID: ancestor)
+                try repository.checkoutDraft(promptID: promptID, revisionID: ancestor,
+                                             branchID: node.branchID, at: Date())
             }
         }
         try reload()
@@ -512,13 +544,20 @@ final class LibraryStore: ObservableObject {
         let ancestorID = nearestActiveAncestor(of: node)
         let restoreTip = branches.contains { $0.id == node.branchID && $0.tipID == ancestorID }
         let restoreBase = prompts.first(where: { $0.id == promptID })?.baseID == ancestorID
+        if restoreBase, let ancestor = revisions.first(where: { $0.id == ancestorID }),
+           let prompt = prompts.first(where: { $0.id == promptID }),
+           (prompt.title != ancestor.title || prompt.body != ancestor.body ||
+            prompt.placeholderStyles != ancestor.placeholderStyles) {
+            throw StoreError.invalidInput("当前节点有未提交修改，请先处理后再恢复灰色节点")
+        }
         try repository.transaction {
             try repository.setArchived(revisionID: revisionID, archived: false)
             if restoreTip, let branchID = node.branchID {
                 try repository.updateBranchTip(branchID: branchID, tipID: revisionID)
             }
             if restoreBase {
-                try repository.setBaseRevision(promptID: promptID, revisionID: revisionID)
+                try repository.checkoutDraft(promptID: promptID, revisionID: revisionID,
+                                             branchID: node.branchID, at: Date())
             }
         }
         try reload()

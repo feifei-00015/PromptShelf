@@ -1,19 +1,23 @@
 import { Events } from '@wailsio/runtime';
 import { api, errorMessage } from './api';
 import {
-  applyPreferences, notify, onChange, promptByID, saveLayout, state, flushAll, flushPane, activePane,
+  applyBootstrap, applyPreferences, notify, onChange, promptByID, saveLayout, state, flushAll, flushPane, activePane,
   paneHasChanges, paneMetadataChanged, saveDraft, copyPaneBody, createPromptNow,
+  choosePrompt, revisionInPane, hydratePaneIfNeeded, isPaneEditing,
 } from './state';
 import { t } from './i18n';
 import { h, icon, toast } from './ui';
 import { renderExplorer } from './explorer';
-import { renderEditors } from './editor';
+import { renderEditors, selectRevision } from './editor';
 import { renderFunctionPanel } from './panels';
 import { openSettings } from './settings';
 import { openFolderDialog, openRenameFolderDialog } from './forms';
-import type { FunctionPage } from './types';
+import { openCommitDialog } from './dialogs';
+import type { FunctionPage, SyncStatus } from './types';
 
 let lastSignature = '';
+let lastSelection = '';
+let selectionRequest = 0;
 
 export function mountApp(): void {
   const root = document.getElementById('app')!;
@@ -60,14 +64,53 @@ export function mountApp(): void {
     // caret and IME composition.
     const signature = editorSignature();
     if (signature !== lastSignature || !editorHost.firstChild) {
+      const scrolls = [...editorHost.querySelectorAll<HTMLElement>('.pane-wrap')].map((wrapper) => ({
+        id: wrapper.dataset.paneId,
+        content: wrapper.querySelector<HTMLElement>('.pane-content')?.scrollTop ?? 0,
+        body: wrapper.querySelector<HTMLElement>('.pe-input')?.scrollTop ?? 0,
+      }));
+      const focused = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+      const focusedPaneID = focused && editorHost.contains(focused)
+        ? focused.closest<HTMLElement>('.pane-wrap')?.dataset.paneId : undefined;
+      const focusedField = ['pe-input', 'title-input', 'summary-input', 'text-input']
+        .find((name) => focused?.classList.contains(name));
+      const selection = focusedField && focused ? [focused.selectionStart, focused.selectionEnd] : null;
       lastSignature = signature;
       editorHost.replaceChildren(renderEditors());
-      focusPendingTitle(editorHost);
+      for (const scroll of scrolls) {
+        const index = state.panes.findIndex((pane) => pane.id === scroll.id);
+        if (index < 0) continue;
+        const wrapper = editorHost.querySelector<HTMLElement>(`.pane-wrap[data-pane-index="${index}"]`);
+        const content = wrapper?.querySelector<HTMLElement>('.pane-content');
+        const body = wrapper?.querySelector<HTMLElement>('.pe-input');
+        if (content) content.scrollTop = scroll.content;
+        if (body) body.scrollTop = scroll.body;
+      }
+      const index = state.panes.findIndex((pane) => pane.id === focusedPaneID);
+      const next = index >= 0 && focusedField
+        ? editorHost.querySelector<HTMLInputElement | HTMLTextAreaElement>(`.pane-wrap[data-pane-index="${index}"] .${focusedField}`)
+        : null;
+      if (next) {
+        next.focus({ preventScroll: true });
+        if (selection && selection[0] !== null && selection[1] !== null) {
+          next.setSelectionRange(Math.min(selection[0], next.value.length), Math.min(selection[1], next.value.length));
+        }
+      } else {
+        focusPendingTitle(editorHost);
+      }
     }
     syncActivePane(editorHost);
 
     panelHost.replaceChildren(renderFunctionPanel());
     applySizes(shell);
+    const pane = activePane();
+    const selection = `${pane?.promptID ?? ''}:${pane?.revisionID ?? ''}:${state.right.detached.has('versionTree')}`;
+    if (selection !== lastSelection) {
+      lastSelection = selection;
+      void Events.Emit('editor:selection', {
+        promptID: pane?.promptID ?? null, revisionID: pane?.revisionID ?? null,
+      });
+    }
   };
 
   installResizers(shell, sidebarHandle, panelHandle);
@@ -84,7 +127,6 @@ export function mountApp(): void {
   void (async () => {
     try {
       const bootstrap = await api.bootstrap();
-      const { applyBootstrap } = await import('./state');
       applyBootstrap(bootstrap);
       state.ready = true;
       if (bootstrap.storageWarning) toast(bootstrap.storageWarning, 'error', 6000);
@@ -118,16 +160,76 @@ export function mountApp(): void {
 }
 
 let syncRunning = false;
+let syncRefreshPending = false;
+const pendingDraftPanes = new Set<string>();
+
+function editingDraftPanes(): Set<string> {
+  return new Set(state.panes.filter((pane) => isPaneEditing(pane) && !pane.comparing).map((pane) => pane.id));
+}
+
+async function refreshSyncedPanes(draftPanes: Set<string>): Promise<void> {
+  const library = await api.getLibrary();
+  let changed = JSON.stringify(state.library) !== JSON.stringify(library);
+  const cleanPanes = new Set(state.panes.filter((pane) =>
+    !paneHasChanges(pane) && !paneMetadataChanged(pane) && pane.saveState !== 'saving').map((pane) => pane.id));
+  state.library = library;
+  for (const pane of state.panes) {
+    const prompt = promptByID(pane.promptID);
+    if (!prompt) continue;
+    if (cleanPanes.has(pane.id)) {
+      const before = [pane.title, pane.body, pane.tags, pane.summary, pane.author, pane.revisionID];
+      hydratePaneIfNeeded(pane);
+      if (draftPanes.has(pane.id)) pane.revisionID = prompt.baseID;
+      if (before.some((value, index) => value !==
+        [pane.title, pane.body, pane.tags, pane.summary, pane.author, pane.revisionID][index])) changed = true;
+    }
+    try {
+      const graph = await api.loadGraph(pane.promptID);
+      if (JSON.stringify(pane.graph) !== JSON.stringify(graph)) changed = true;
+      pane.graph = graph;
+    }
+    catch (error) { api.logClient(`sync graph refresh: ${errorMessage(error)}`); }
+    if (cleanPanes.has(pane.id) && pane.revisionID && !revisionInPane(pane, pane.revisionID)) {
+      pane.revisionID = prompt.baseID;
+      changed = true;
+    }
+  }
+  if (changed) {
+    state.editorContentVersion++;
+    notify();
+  }
+}
+
+function updateSyncIndicator(status: SyncStatus | null, failed = false): void {
+  const health = status?.active ? (failed && status.health !== 'red' ? 'yellow' : status.health || 'yellow') : failed ? 'red' : null;
+  const attention = status?.incoming.some((item) => item.status === 'conflict' || item.status === 'error') ?? false;
+  if (state.syncHealth !== health || state.syncAttention !== attention) {
+    state.syncHealth = health;
+    state.syncAttention = attention;
+    notify();
+  }
+}
 
 async function autoSyncTick(): Promise<void> {
   if (syncRunning || !state.ready) return;
   syncRunning = true;
+  let current: SyncStatus | null = null;
+  let applied = false;
+  let draftPanes = new Set<string>();
   try {
-    const current = await api.syncStatus();
-    if (!current.active) return;
+    if (!state.panes.some((pane) => paneHasChanges(pane) || paneMetadataChanged(pane) || pane.saveState === 'saving')) {
+      const editingPanes = editingDraftPanes();
+      if (await api.pollExternalChanges()) await refreshSyncedPanes(editingPanes);
+    }
+    current = await api.syncStatus();
+    updateSyncIndicator(current, state.syncError !== null);
+    if (!current.active) { state.syncError = null; return; }
     await api.syncScan();
+    state.syncError = null;
+    current = await api.syncStatus();
+    updateSyncIndicator(current);
     if (state.panes.some((pane) => paneHasChanges(pane) || paneMetadataChanged(pane) || pane.saveState === 'saving')) return;
-    let applied = false;
+    draftPanes = editingDraftPanes();
     for (let attempt = 0; attempt < 100; attempt++) {
       const status = await api.syncStatus();
       const item = status.incoming.find((entry) => entry.status === 'ready');
@@ -135,26 +237,20 @@ async function autoSyncTick(): Promise<void> {
       await api.syncApply(item.id, []);
       applied = true;
     }
-    if (applied) {
-      state.library = await api.getLibrary();
-      for (const pane of state.panes) {
-        const prompt = promptByID(pane.promptID);
-        if (!prompt) continue;
-        pane.title = prompt.title;
-        pane.body = prompt.body;
-        pane.tags = prompt.tags;
-        pane.summary = prompt.summary;
-        pane.author = prompt.author;
-        pane.styles = prompt.placeholderStyles;
-        pane.graph = await api.loadGraph(pane.promptID);
-      }
-      notify();
-    }
-    window.dispatchEvent(new Event('promptshelf:sync-updated'));
   } catch (error) {
-    api.logClient(`auto sync: ${errorMessage(error)}`);
+    state.syncError = errorMessage(error);
+    updateSyncIndicator(current, true);
+    api.logClient(`auto sync: ${state.syncError}`);
   } finally {
+    if (applied || syncRefreshPending) {
+      for (const id of pendingDraftPanes) draftPanes.add(id);
+      syncRefreshPending = false;
+      pendingDraftPanes.clear();
+      try { await refreshSyncedPanes(draftPanes); }
+      catch (error) { api.logClient(`sync refresh: ${errorMessage(error)}`); }
+    }
     syncRunning = false;
+    window.dispatchEvent(new Event('promptshelf:sync-updated'));
   }
 }
 
@@ -162,20 +258,12 @@ function focusPendingTitle(host: HTMLElement): void {
   const pane = state.panes.find((item) => item.focusTitle);
   if (!pane) return;
   const index = state.panes.indexOf(pane);
-  // Focus after the host has been swapped in; an editor built inside a
-  // discarded render still schedules its own frame.
-  requestAnimationFrame(() => {
-    if (!pane.focusTitle) return;
-    const input = host.querySelector<HTMLInputElement>(
-      `.pane-wrap[data-pane-index="${index}"] .title-input`);
-    if (!input) {
-      pane.focusTitle = false;
-      return;
-    }
-    pane.focusTitle = false;
-    input.focus();
-    input.select();
-  });
+  const input = host.querySelector<HTMLInputElement>(
+    `.pane-wrap[data-pane-index="${index}"] .title-input`);
+  if (!input) return;
+  pane.focusTitle = false;
+  input.focus();
+  input.select();
 }
 
 function syncActivePane(host: HTMLElement): void {
@@ -261,7 +349,7 @@ function installShortcuts(): void {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
       const pane = activePane();
-      if (pane) void import('./dialogs').then(({ openCommitDialog }) => openCommitDialog(pane));
+      if (pane) void openCommitDialog(pane);
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
@@ -288,7 +376,7 @@ function editorSignature(): string {
     const graph = pane.graph;
     return [
       pane.id, pane.promptID, pane.revisionID, prompt?.baseID, prompt?.deletedAt, prompt?.version,
-      pane.tags, state.prefs?.language ?? '',
+      prompt?.tags, prompt?.summary, prompt?.author, pane.tags, state.prefs?.language ?? '',
       graph ? graph.revisions.map((revision) =>
         `${revision.id}:${revision.versionName}:${revision.archived}:${revision.locked}:${revision.pending}:${revision.mergedFromID}`).join('') : '',
       graph ? graph.branches.map((branch) =>
@@ -299,17 +387,37 @@ function editorSignature(): string {
       String(pane.showTags), String(pane.showSummary), String(pane.showAuthor),
     ].join('|');
   }).join('||');
-  return `${state.paletteVersion}#${panes}`;
+  return `${state.paletteVersion}:${state.editorContentVersion}#${panes}`;
 }
 
 function subscribeEvents(render: () => void): void {
+  Events.On('editor:request-selection', async (event: { data?: { promptID: string; revisionID: string } }) => {
+    const requested = event.data;
+    if (!requested) return;
+    const request = ++selectionRequest;
+    if (activePane()?.promptID !== requested.promptID) await choosePrompt(requested.promptID);
+    if (request !== selectionRequest) return;
+    const pane = activePane();
+    const revision = pane?.promptID === requested.promptID
+      ? revisionInPane(pane, requested.revisionID) : undefined;
+    if (pane && revision) await selectRevision(pane, revision, false);
+  });
   Events.On('quickball:open-settings', () => {
     state.right.page = 'quickBall';
     state.right.collapsed = false;
     render();
   });
-  Events.On('library:changed', async () => {
+  Events.On('library:changed', async (event: { data?: string }) => {
     try {
+      if (event.data === 'sync') {
+        if (syncRunning) {
+          syncRefreshPending = true;
+          for (const id of editingDraftPanes()) pendingDraftPanes.add(id);
+          return;
+        }
+        await refreshSyncedPanes(editingDraftPanes());
+        return;
+      }
       state.library = await api.getLibrary();
       render();
     } catch {

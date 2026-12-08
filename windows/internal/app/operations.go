@@ -151,6 +151,19 @@ func (s *Service) SaveMetadata(req SaveMetadataRequest) (LibrarySnapshot, error)
 	return s.libraryLocked(), nil
 }
 
+func (s *Service) SaveTags(req SaveTagsRequest) (LibrarySnapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	promptID, err := parseID(req.PromptID)
+	if err != nil {
+		return LibrarySnapshot{}, err
+	}
+	if err := s.store.SaveTags(promptID, req.Tags); err != nil {
+		return LibrarySnapshot{}, err
+	}
+	return s.changedLibraryLocked(), nil
+}
+
 func (s *Service) MovePrompt(req MoveRequest) (LibrarySnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

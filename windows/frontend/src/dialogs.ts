@@ -1,5 +1,5 @@
 import { api, errorMessage } from './api';
-import { t } from './i18n';
+import { contrastColor, hsvToHex, t } from './i18n';
 import {
   hydratePaneIfNeeded, loadPaneGraph, notify, paneDiffersFromBase,
   prepareDraftForNavigation, promptByID, revisionInPane, saveMetadata, state, versionLabel,
@@ -46,7 +46,8 @@ export function openCommitDialog(pane: PaneState, afterCommit?: () => void): voi
           try {
             await saveMetadata(pane);
             const result = await api.commit({
-              promptID: pane.promptID, title: pane.title, body: pane.body, tags: pane.tags,
+              promptID: pane.promptID, title: pane.title, body: pane.body,
+              tags: promptByID(pane.promptID)?.tags ?? pane.tags,
               styles: pane.styles, versionName: nameInput.value.trim(),
               summary, details: detailsInput.value,
             });
@@ -263,22 +264,35 @@ export function openCompareDialog(title: string, oldText: string, newText: strin
   })();
 }
 
-export function renderCompareContent(result: CompareResult): HTMLElement {
+export function renderCompareContent(result: CompareResult, oldLabel = 'A', newLabel = 'B'): HTMLElement {
   const head = h('div', { class: 'compare-head' },
     h('span', {}, t('%lld 个对照行 · A %lld/%lld · B %lld/%lld',
-      result.rows.length, result.rows.filter((row) => row.old.length > 0).length,
-      result.oldLineCount, result.rows.filter((row) => row.new.length > 0).length,
+      result.rows.length, result.rows.reduce((count, row) => count + row.old.length, 0),
+      result.oldLineCount, result.rows.reduce((count, row) => count + row.new.length, 0),
       result.newLineCount)),
     result.complete ? h('span', { class: 'badge ok' }, t('完整覆盖')) : h('span', { class: 'badge warn' }, t('部分覆盖')));
+  const legend = h('div', { class: 'compare-legend' },
+    ...([['~', '小改'], ['±', '标题/格式'], ['⇄', '改写'], ['+', '新增']] as const)
+      .map(([symbol, label]) => h('span', {}, h('b', {}, symbol), t(label))),
+    h('span', { class: 'compare-scroll-hint' }, t('向下滚动查看全部')));
+  const columns = h('div', { class: 'compare-columns' }, h('span'), h('span', {}, oldLabel), h('span', {}, newLabel));
   const table = h('div', { class: 'compare-table' });
   for (const row of result.rows) {
-    const status = h('div', { class: `compare-status status-${statusClass(row.status)}`, title: statusLabel(row.status) }, row.status);
-    table.appendChild(h('div', { class: 'compare-row' },
+    const status = h('div', { class: `compare-status status-${statusClass(row.status)}` },
+      h('b', {}, row.status), h('span', {}, statusLabel(row.status)),
+      h('small', {}, lineIDs(row.old)), h('small', {}, lineIDs(row.new)));
+    table.appendChild(h('div', { class: `compare-row row-${statusClass(row.status)}` },
       status,
-      h('div', { class: 'compare-lines old' }, ...row.old.map(renderCompareLine)),
-      h('div', { class: 'compare-lines new' }, ...row.new.map(renderCompareLine))));
+      h('div', { class: 'compare-lines old' }, ...(row.old.length ? row.old.map(renderCompareLine) : [h('span', { class: 'compare-empty' }, t('（无）'))])),
+      h('div', { class: 'compare-lines new' }, ...(row.new.length ? row.new.map(renderCompareLine) : [h('span', { class: 'compare-empty' }, t('（无）'))]))));
   }
-  return h('div', { class: 'compare-content' }, head, table);
+  return h('div', { class: 'compare-content' }, head, legend, columns,
+    result.rows.length ? table : h('div', { class: 'compare-no-difference' }, t('正文相同'), h('span', {}, t('两版正文没有差异'))));
+}
+
+function lineIDs(lines: CompareResult['rows'][number]['old']): string {
+  if (!lines.length) return '—';
+  return lines.length === 1 ? lines[0].id : `${lines[0].id}–${lines[lines.length - 1].id}`;
 }
 
 function renderCompareResult(container: HTMLElement, result: CompareResult): void {
@@ -355,10 +369,12 @@ export function openPlaceholderSettings(): void {
   let palette = [...state.prefs.placeholderPalette];
   const preview = h('div', { class: 'palette-preview' });
   const grid = h('div', { class: 'palette-grid' });
+  const colorEditor = h('div', { class: 'palette-editor hidden' });
+  let activeIndex = 0;
+  let editingIndex: number | null = null;
   let applyTimer: number | null = null;
 
-  // macOS applies placeholder colours immediately in the popover; do the same
-  // here instead of making the user press a save button.
+  // Apply changes immediately, as in the Mac settings sheet.
   const applyNow = async () => {
     try {
       const next = await api.updatePreferences({ ...state.prefs!, placeholderPalette: palette });
@@ -378,40 +394,63 @@ export function openPlaceholderSettings(): void {
   };
 
   const renderPreview = () => {
-    const fragment = document.createDocumentFragment();
-    const sample = t('颜色预览：') + ' ';
-    fragment.appendChild(document.createTextNode(sample));
-    palette.slice(0, 7).forEach((color, index) => {
-      const span = h('span', { style: `color:${color}` }, `【示例${index + 1}】`);
-      fragment.appendChild(span);
-      fragment.appendChild(document.createTextNode(' '));
+    preview.style.setProperty('--preview-color', palette[activeIndex]);
+    preview.replaceChildren(
+      h('span', { class: 'palette-preview-label' }, t('预览：')),
+      h('span', { class: 'palette-preview-token' }, t('【占位符预览】')),
+      h('span', { class: 'palette-preview-code' }, t('【占位符预览（c%lld）】', activeIndex + 1)),
+    );
+  };
+
+  const renderColorEditor = () => {
+    if (editingIndex === null) {
+      colorEditor.classList.add('hidden');
+      return;
+    }
+    const index = editingIndex;
+    const input = h('input', {
+      type: 'color', value: palette[index],
+      'aria-label': t('颜色 c%lld', index + 1),
+      oninput: () => {
+        palette[index] = input.value.toUpperCase();
+        renderGrid();
+        renderPreview();
+        scheduleApply();
+      },
+      onchange: () => scheduleApply(),
     });
-    preview.replaceChildren(fragment);
+    colorEditor.replaceChildren(h('span', {}, t('颜色 c%lld', index + 1)), input);
+    colorEditor.classList.remove('hidden');
   };
 
   const renderGrid = () => {
     const cells: HTMLElement[] = [];
     palette.forEach((color, index) => {
-      const input = h('input', {
-        type: 'color', value: color, class: 'palette-color',
-        oninput: () => {
-          palette[index] = input.value.toUpperCase();
-          cell.style.setProperty('--swatch', palette[index]);
+      const cell = h('button', {
+        class: `palette-cell${activeIndex === index ? ' selected' : ''}`,
+        style: `--swatch:${color};--swatch-contrast:${contrastColor(color)}`,
+        title: t('颜色 c%lld', index + 1),
+        type: 'button',
+        onclick: () => {
+          activeIndex = index;
+          editingIndex = index;
+          renderGrid();
+          renderColorEditor();
           renderPreview();
-          scheduleApply();
         },
-        onchange: () => scheduleApply(),
-      });
-      const cell = h('label', { class: 'palette-cell', style: `--swatch:${color}`, title: t('第 %lld 色', index + 1) },
-        input, h('span', { class: 'palette-index' }, String(index + 1)));
+      }, String(index + 1));
       cells.push(cell);
     });
     if (palette.length < 20) {
       cells.push(h('button', {
-        class: 'palette-add', title: t('添加颜色'), onclick: () => {
-          palette.push('#8E8E93');
+        class: 'palette-add', title: t('添加一种颜色'), type: 'button', onclick: () => {
+          palette.push(hsvToHex(palette.length / 20 * 360, 0.55, 0.85));
+          activeIndex = palette.length - 1;
+          editingIndex = activeIndex;
           renderGrid();
+          renderColorEditor();
           renderPreview();
+          scheduleApply();
         },
       }, icon('plus', 16)));
     }
@@ -423,14 +462,16 @@ export function openPlaceholderSettings(): void {
 
   showModal({
     title: t('占位符设置'),
-    subtitle: t('所有提示词共用这套颜色；（cN）序号对应这里的第 N 个颜色，最多 20 色。'),
-    width: 560,
+    width: 420,
+    className: 'placeholder-settings',
     body: [
-      preview,
-      h('div', { class: 'section-label' }, t('调色板')),
+      h('p', { class: 'palette-description' },
+        t('在正文中输入【名称】或【名称（cN）】即可创建占位符，颜色由 c 后面的序号决定，全局生效。点色块修改该序号的颜色。')),
       grid,
+      colorEditor,
+      preview,
     ],
-    actions: [{ label: t('关闭'), variant: 'primary' }],
+    actions: [{ label: t('关闭'), variant: 'soft' }],
     onClose: () => {
       if (applyTimer !== null) {
         window.clearTimeout(applyTimer);

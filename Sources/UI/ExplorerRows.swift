@@ -163,7 +163,13 @@ struct ExplorerPromptRow: View {
             Image(systemName: "doc.text")
                 .font(.system(size: 10))
                 .foregroundStyle(isSelected ? accentContrast.opacity(0.85) : Color.secondary)
-            Text(prompt.title).font(.callout).lineLimit(1)
+            if !trashed, let session = model.sessions.first(where: {
+                $0.promptID == prompt.id && $0.isEditingDraft
+            }) {
+                ExplorerDraftTitle(session: session)
+            } else {
+                Text(prompt.title).font(.callout).lineLimit(1)
+            }
             Spacer(minLength: 0)
         }
         .padding(.leading, 6 + CGFloat(depth) * 14 + 15)
@@ -215,6 +221,14 @@ struct ExplorerPromptRow: View {
                 Button("删除整个提示词", role: .destructive) { model.trashPrompt(prompt.id) }
             }
         }
+    }
+}
+
+private struct ExplorerDraftTitle: View {
+    @ObservedObject var session: EditorSession
+
+    var body: some View {
+        Text(session.title).font(.callout).lineLimit(1)
     }
 }
 

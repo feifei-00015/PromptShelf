@@ -16,6 +16,7 @@ export interface Bootstrap {
     "databasePath": string;
     "storageDirectory": string;
     "version": string;
+    "platform": string;
     "storageWarning": string;
     "hotkeyError": string;
     "exportDirectory": string;
@@ -242,6 +243,11 @@ export interface SaveQuickBallRequest {
     "slots": (string | null)[] | null;
 }
 
+export interface SaveTagsRequest {
+    "promptID": string;
+    "tags": string;
+}
+
 export interface SaveWorkbenchAsPromptRequest {
     "title": string;
     "tags": string;
@@ -264,6 +270,7 @@ export interface SyncStatusResult {
     "channels": store$0.SyncChannel[] | null;
     "active": store$0.SyncChannel | null;
     "incoming": store$0.SyncIncoming[] | null;
+    "health": string;
 }
 
 export interface TextRequest {

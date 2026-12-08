@@ -329,6 +329,21 @@ func TestTextDiff(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Errorf("long compare took %s", elapsed)
 	}
+
+	composed := TextDiff.Compare("使用e\u0301检查", "使用é检查")
+	if len(composed.Rows) != 1 || composed.Rows[0].Status != StatusSame {
+		t.Errorf("canonically equivalent text should be the same: %+v", composed.Rows)
+	}
+	emoji := TextDiff.Compare("修复👨‍👩‍👧按钮", "修复👨‍👩‍👦按钮")
+	if len(emoji.Rows) != 1 || emoji.Rows[0].Status != StatusModified {
+		t.Fatalf("emoji replacement rows = %+v", emoji.Rows)
+	}
+	oldSegments := emoji.Rows[0].Old[0].Segments
+	newSegments := emoji.Rows[0].New[0].Segments
+	if len(oldSegments) != 3 || oldSegments[1].Text != "👨‍👩‍👧" || oldSegments[1].Kind != SegmentDeletion ||
+		len(newSegments) != 3 || newSegments[1].Text != "👨‍👩‍👦" || newSegments[1].Kind != SegmentInsertion {
+		t.Errorf("emoji must be highlighted as whole characters: old=%+v new=%+v", oldSegments, newSegments)
+	}
 }
 
 func itoa(value int) string {

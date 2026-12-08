@@ -347,6 +347,10 @@ func (s *Store) UpdateMetadata(promptID int64, summary, author string) error {
 	return s.db.Exec("UPDATE prompts SET summary = ?, author = ? WHERE id = ?", summary, author, promptID)
 }
 
+func (s *Store) UpdateTags(promptID int64, tags string) error {
+	return s.db.Exec("UPDATE prompts SET draft_tags = ? WHERE id = ?", tags, promptID)
+}
+
 func (s *Store) UpdateDraft(promptID int64, title, body, tags string,
 	styles []domain.PlaceholderStyle, savedAt float64) error {
 	return s.db.Exec(`UPDATE prompts SET draft_title = ?, draft_body = ?, draft_tags = ?,
@@ -546,10 +550,9 @@ func (s *Store) CheckoutDraft(promptID, revisionID int64, branchID *int64, at fl
 	return s.db.Exec(`UPDATE prompts SET base_revision_id = ?, branch_id = ?,
 		draft_title = (SELECT title FROM revisions WHERE id = ?),
 		draft_body = (SELECT body FROM revisions WHERE id = ?),
-		draft_tags = (SELECT tags FROM revisions WHERE id = ?),
 		draft_placeholder_styles = (SELECT placeholder_styles FROM revisions WHERE id = ?),
 		draft_saved_at = ? WHERE id = ?`,
-		revisionID, branchID, revisionID, revisionID, revisionID, revisionID, at, promptID)
+		revisionID, branchID, revisionID, revisionID, revisionID, at, promptID)
 }
 
 func (s *Store) SetArchived(revisionID int64, archived bool) error {

@@ -25,6 +25,7 @@ struct HistoryPane: View {
                         branches: session.branches,
                         foldGroups: session.foldGroups,
                         baseID: session.selectedPrompt?.baseID,
+                        draftNodeID: session.draftNodeID,
                         selectedID: session.revisionID,
                         mergeHighlightID: session.mergeHighlightID,
                         expandedGroups: $session.expandedGroups,

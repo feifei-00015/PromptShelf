@@ -31,6 +31,7 @@ export function errorMessage(error: unknown): string {
 export const api = {
   bootstrap: () => S.Bootstrap() as Promise<Bootstrap>,
   getLibrary: () => S.GetLibrary() as Promise<LibrarySnapshot>,
+  pollExternalChanges: () => S.PollExternalChanges() as Promise<boolean>,
   getWorkbench: () => S.GetWorkbench() as Promise<WorkbenchState>,
   getQuickBall: () => S.GetQuickBall() as Promise<QuickBallSettings>,
   getPreferences: () => S.GetPreferences() as Promise<Preferences>,
@@ -59,6 +60,8 @@ export const api = {
     S.SaveDraft({ promptID, title, body, tags, styles: styles as never }) as Promise<import('./types').SaveDraftResult>,
   saveMetadata: (promptID: string, summary: string, author: string) =>
     S.SaveMetadata({ promptID, summary, author }),
+  saveTags: (promptID: string, tags: string) =>
+    S.SaveTags({ promptID, tags }) as Promise<LibrarySnapshot>,
   movePrompt: (id: string, parentID: string | null) =>
     S.MovePrompt({ id, parentID }) as Promise<LibrarySnapshot>,
   trashPrompt: (id: string) => S.TrashPrompt({ id }) as Promise<LibrarySnapshot>,

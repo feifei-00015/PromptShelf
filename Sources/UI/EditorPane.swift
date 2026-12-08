@@ -6,6 +6,8 @@ struct EditorPane: View {
     let onActivate: () -> Void
     let onClose: () -> Void
     @FocusState private var titleFocused: Bool
+    @FocusState private var summaryFocused: Bool
+    @FocusState private var authorFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,9 +18,14 @@ struct EditorPane: View {
                     trashPreview(prompt)
                 } else if let revision = session.selectedRevision, session.isComparingRevision,
                           let parent = session.revisionParent {
-                    CompareView(old: parent, new: revision,
-                                title: session.selectedPrompt?.title ?? "") {
-                        session.isComparingRevision = false
+                    VStack(spacing: 0) {
+                        if session.tagsEditorVisible || session.summaryEditorVisible || session.authorEditorVisible {
+                            previewMetadata.padding(18)
+                        }
+                        CompareView(old: parent, new: revision,
+                                    title: session.selectedPrompt?.title ?? "") {
+                            session.isComparingRevision = false
+                        }
                     }
                 } else if let revision = session.selectedRevision, !session.isEditingDraft {
                     revisionPreview(revision)
@@ -37,15 +44,16 @@ struct EditorPane: View {
         .sheet(item: $session.sheet) { kind in
             EditorFormSheet(session: session, kind: kind)
         }
-        .confirmationDialog("草稿尚未正式提交", isPresented: $session.showRouteChoice) {
-            Button("提交后切换") {
+        .confirmationDialog("当前节点尚未提交", isPresented: $session.showRouteChoice) {
+            Button(session.baseRevision?.pending == true ? "提交暂存节点" : "提交当前修改") {
                 session.commitThenRoute = true
                 session.sheet = .commit
             }
-            Button("放弃修改并切换", role: .destructive) { session.discardRouteChanges() }
+            Button("放弃修改", role: .destructive) { session.discardRouteChanges() }
             Button("取消", role: .cancel) { session.cancelRoute() }
         } message: {
-            Text("切换工作起点会替换当前草稿。")
+            Text(Image(systemName: "pencil.circle.fill"))
+                + Text(" 当前节点有未提交修改。请先处理，再编辑其他节点。")
         }
     }
 
@@ -84,7 +92,7 @@ struct EditorPane: View {
                 }
                 .layoutPriority(1)
             }
-            if prompt.deletedAt == nil && session.isEditingDraft {
+            if prompt.deletedAt == nil {
                 HStack(spacing: 6) {
                     Spacer()
                     metadataButton("tag", help: "标签：添加或移除这条提示词的标签",
@@ -94,10 +102,18 @@ struct EditorPane: View {
                     metadataButton("quote.opening", help: "简介：写一段关于这条提示词的简短说明",
                                    active: session.summaryEditorVisible) {
                         session.summaryEditorVisible.toggle()
+                        if session.summaryEditorVisible && session.isEditingDraft
+                            && session.baseRevisionEditable && !session.baseRevisionLocked {
+                            DispatchQueue.main.async { summaryFocused = true }
+                        }
                     }
                     metadataButton("person", help: "作者：记录这条提示词的作者",
                                    active: session.authorEditorVisible) {
                         session.authorEditorVisible.toggle()
+                        if session.authorEditorVisible && session.isEditingDraft
+                            && session.baseRevisionEditable && !session.baseRevisionLocked {
+                            DispatchQueue.main.async { authorFocused = true }
+                        }
                     }
                 }
             }
@@ -171,6 +187,12 @@ struct EditorPane: View {
             }
             .buttonStyle(EditorActionButtonStyle())
             .help("复制此版本正文")
+            if session.canEditRevision(revision), revision.id != session.selectedPrompt?.baseID {
+                Button(action: activateThen { session.requestRoute(.revision(revision.id)) }) {
+                    Label("切换到此节点编辑", systemImage: "pencil")
+                }
+                .buttonStyle(EditorActionButtonStyle())
+            }
             if revision.archived {
                 Button(action: activateThen { session.unarchive(revision) }) {
                     Label("恢复灰色节点", systemImage: "arrow.uturn.backward")
@@ -265,9 +287,13 @@ struct EditorPane: View {
                     if focused { onActivate() }
                 }
 
-            if session.tagsEditorVisible { tagEditor }
-            if session.summaryEditorVisible { summaryEditor }
-            if session.authorEditorVisible { authorEditor }
+            if session.baseRevisionEditable && !session.baseRevisionLocked {
+                if session.tagsEditorVisible { tagEditor }
+                if session.summaryEditorVisible { summaryEditor }
+                if session.authorEditorVisible { authorEditor }
+            } else {
+                previewMetadata
+            }
 
             Divider()
             PlaceholderEditor(identity: .prompt(prompt.id), palette: model.placeholderPalette,
@@ -335,6 +361,7 @@ struct EditorPane: View {
                     .scrollContentBackground(.hidden)
                     .frame(height: 92)
                     .padding(.horizontal, 4)
+                    .focused($summaryFocused)
                 if session.summary.isEmpty {
                     Text("【简要介绍一下提示词】")
                         .font(.callout.weight(.semibold))
@@ -353,6 +380,7 @@ struct EditorPane: View {
                 TextField("作者", text: $session.author)
                     .textFieldStyle(.plain)
                     .font(.callout)
+                    .focused($authorFocused)
             }
             .padding(.vertical, 4)
             Divider()
@@ -377,6 +405,7 @@ struct EditorPane: View {
     private func revisionPreview(_ revision: Revision) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(revision.title).font(.title2)
+            previewMetadata
             Text("#\(revision.number)\(revision.versionName.isEmpty ? "" : " · \(revision.versionName)") · \(revision.createdAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption).foregroundStyle(.secondary)
             if revision.locked {
@@ -397,7 +426,6 @@ struct EditorPane: View {
             }
             if !revision.summary.isEmpty { Text("简要备注：\(revision.summary)").font(.subheadline) }
             if !revision.details.isEmpty { Text(revision.details).font(.subheadline).textSelection(.enabled) }
-            if !revision.tags.isEmpty { Text(revision.tags).font(.caption).foregroundStyle(.secondary) }
             Divider()
             ScrollView {
                 Text(revision.body).font(.body.monospaced()).textSelection(.enabled)
@@ -408,6 +436,33 @@ struct EditorPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    private var previewMetadata: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if session.tagsEditorVisible {
+                FlowLayout(spacing: 6) {
+                    ForEach(session.tagList, id: \.self) { tag in
+                        Text(tag)
+                            .font(.caption)
+                            .foregroundStyle(contrastColor(for: TagStyle.hex(for: tag)))
+                            .padding(.leading, 8)
+                            .padding(.trailing, 14)
+                            .padding(.vertical, 4)
+                            .background(TagStyle.color(for: tag), in: TagBadgeShape())
+                    }
+                }
+            }
+            if session.summaryEditorVisible {
+                Text(session.selectedPrompt?.summary ?? "")
+                    .font(.callout.italic())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if session.authorEditorVisible {
+                Label(session.selectedPrompt?.author ?? "", systemImage: "person")
+                    .font(.callout)
+            }
+        }
+    }
+
     private func bottomBar() -> some View {
         VStack(spacing: 0) {
             Divider()
@@ -416,7 +471,7 @@ struct EditorPane: View {
                     Label("占位符设置", systemImage: "tag")
                 }
                 .buttonStyle(EditorActionButtonStyle())
-                .popover(isPresented: $session.showPlaceholderPopover, arrowEdge: .top) {
+                .sheet(isPresented: $session.showPlaceholderPopover) {
                     PlaceholderSettingsView(model: model)
                 }
                 Spacer()
@@ -428,6 +483,7 @@ struct EditorPane: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
+            .padding(.bottom, 20)
         }
     }
 

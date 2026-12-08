@@ -47,6 +47,29 @@ func mustCommit(t *testing.T, store *Store, promptID int64, body, versionName, s
 	return id
 }
 
+func TestPromptMetadataStaysAcrossVersions(t *testing.T) {
+	store := openTestStore(t, t.TempDir())
+	id := mustDraft(t, store, nil)
+	first := mustCommit(t, store, id, "第一版", "", "初版")
+	_ = mustCommit(t, store, id, "第二版", "", "二版")
+	if err := store.SaveTags(id, "共享标签"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveMetadata(id, "共享简介", "共享作者"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Checkout(id, first, nil); err != nil {
+		t.Fatal(err)
+	}
+	prompt, ok := store.prompt(id)
+	if !ok || prompt.Tags != "共享标签" || prompt.Summary != "共享简介" || prompt.Author != "共享作者" {
+		t.Fatalf("prompt metadata changed after checkout: %+v", prompt)
+	}
+	if _, err := store.Commit(id, "", "仅修改标签", ""); err == nil {
+		t.Fatal("tags alone must not create a version")
+	}
+}
+
 func TestDraftsCommitsAndBranches(t *testing.T) {
 	dir := t.TempDir()
 	store := openTestStore(t, dir)

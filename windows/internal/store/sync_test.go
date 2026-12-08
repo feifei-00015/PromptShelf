@@ -7,6 +7,30 @@ import (
 	"testing"
 )
 
+func TestSyncFolderStatus(t *testing.T) {
+	if got := SyncFolderStatus(nil); got != "" {
+		t.Fatalf("inactive status = %q", got)
+	}
+	shared := t.TempDir()
+	s := openTestStore(t, filepath.Join(t.TempDir(), "store"))
+	channel, err := s.ConfigureSync("cloud", shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := SyncFolderStatus(channel); got != "green" {
+		t.Fatalf("configured status = %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(syncRoot(shared), "manifest.json"), []byte(`{"version":"1","channel":"wrong"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := SyncFolderStatus(channel); got != "red" {
+		t.Fatalf("mismatched manifest status = %q", got)
+	}
+	if got := SyncFolderStatus(&SyncChannel{ID: channel.ID, Path: filepath.Join(shared, "missing")}); got != "red" {
+		t.Fatalf("missing folder status = %q", got)
+	}
+}
+
 func TestSyncRoundTripConflictAndChannelSwitch(t *testing.T) {
 	root := t.TempDir()
 	a := openTestStore(t, filepath.Join(root, "a"))
@@ -65,6 +89,15 @@ func TestSyncRoundTripConflictAndChannelSwitch(t *testing.T) {
 	items, err = b.SyncIncoming()
 	if err != nil {
 		t.Fatal(err)
+	}
+	located, err := b.SyncIncomingV2()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range located {
+		if item.Kind == "prompt" && (item.FolderID == nil || *item.FolderID != fmt.Sprint(b.Folders[0].ID)) {
+			t.Fatalf("prompt location missing after folder arrived: %+v", item)
+		}
 	}
 	for _, item := range items {
 		if item.Kind == "prompt" && item.Status != "ready" {

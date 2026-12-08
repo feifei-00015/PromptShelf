@@ -49,6 +49,9 @@ type SyncIncoming struct {
 	Reason    string            `json:"reason"`
 	Title     string            `json:"title"`
 	GraphBase string            `json:"-"`
+	LocalID   string            `json:"localID,omitempty"`
+	FolderID  *string           `json:"folderID,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
 }
 
 type SyncScanResult struct {
@@ -86,6 +89,31 @@ func (s *Store) ActiveSyncChannel() (*SyncChannel, error) {
 }
 
 func syncRoot(path string) string { return filepath.Join(path, "PromptShelfSync", "v1") }
+
+func SyncFolderStatus(c *SyncChannel) string {
+	if c == nil {
+		return ""
+	}
+	info, err := os.Stat(c.Path)
+	if err != nil || !info.IsDir() {
+		return "red"
+	}
+	manifestPath := filepath.Join(syncRoot(c.Path), "manifest.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return "red"
+	}
+	var manifest map[string]string
+	if json.Unmarshal(data, &manifest) != nil || manifest["version"] != "1" || manifest["channel"] != c.ID {
+		return "red"
+	}
+	file, err := os.OpenFile(manifestPath, os.O_RDWR, 0)
+	if err != nil {
+		return "yellow"
+	}
+	file.Close()
+	return "green"
+}
 
 func (s *Store) ConfigureSync(kind, path string) (*SyncChannel, error) {
 	if kind != "tailscale" && kind != "cloud" {
@@ -693,7 +721,95 @@ func (s *Store) SyncIncomingV2() ([]SyncIncoming, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(v1, graph...), nil
+	items := append(v1, graph...)
+	for i := range items {
+		item := &items[i]
+		kind := item.Kind
+		if kind == "graph" {
+			kind = "prompt"
+		}
+		id, ok, err := s.syncLocalID(kind, item.Object)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			item.LocalID = strconv.FormatInt(id, 10)
+			if kind == "prompt" {
+				var folderID sql.NullInt64
+				if err := s.db.QueryRow("SELECT folder_id FROM prompts WHERE id = ?", id).Scan(&folderID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return nil, err
+				}
+				if folderID.Valid {
+					value := strconv.FormatInt(folderID.Int64, 10)
+					item.FolderID = &value
+				}
+			}
+		} else if kind == "prompt" && item.Remote["folder"] != "" {
+			folderID, known, err := s.syncLocalID("folder", item.Remote["folder"])
+			if err != nil {
+				return nil, err
+			}
+			if known {
+				value := strconv.FormatInt(folderID, 10)
+				item.FolderID = &value
+			}
+		}
+		if item.Kind == "graph" && len(item.Conflicts) > 0 {
+			item.Labels = map[string]string{}
+			for _, object := range item.Conflicts {
+				revisionID, known, err := s.syncLocalID("revision", object)
+				if err != nil {
+					return nil, err
+				}
+				if known {
+					var name string
+					var number int
+					err := s.db.QueryRow("SELECT COALESCE(version_name, ''), number FROM revisions WHERE id = ?", revisionID).Scan(&name, &number)
+					if err != nil && !errors.Is(err, sql.ErrNoRows) {
+						return nil, err
+					}
+					if errors.Is(err, sql.ErrNoRows) {
+						item.Labels[object] = "版本节点"
+					} else if name != "" {
+						item.Labels[object] = "版本「" + name + "」"
+					} else {
+						item.Labels[object] = fmt.Sprintf("第 %d 版", number)
+					}
+				} else {
+					item.Labels[object] = "版本节点或折叠区间"
+				}
+			}
+		} else {
+			for _, field := range []string{"folder", "parent", "trashFolder", "trashRoot"} {
+				for _, value := range []map[string]string{item.Base, item.Local, item.Remote} {
+					reference := value[field]
+					if reference == "" {
+						continue
+					}
+					folderID, known, err := s.syncLocalID("folder", reference)
+					if err != nil {
+						return nil, err
+					}
+					if !known {
+						continue
+					}
+					var name string
+					err = s.db.QueryRow("SELECT name FROM folders WHERE id = ?", folderID).Scan(&name)
+					if err != nil && !errors.Is(err, sql.ErrNoRows) {
+						return nil, err
+					}
+					if errors.Is(err, sql.ErrNoRows) {
+						continue
+					}
+					if item.Labels == nil {
+						item.Labels = map[string]string{}
+					}
+					item.Labels[reference] = name
+				}
+			}
+		}
+	}
+	return items, nil
 }
 
 func (s *Store) syncPromptContextCompatible(c *SyncChannel, object string, expected map[string]string) (bool, error) {

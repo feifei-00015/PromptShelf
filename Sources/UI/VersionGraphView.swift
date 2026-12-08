@@ -35,6 +35,7 @@ struct VersionGraphView: View {
     let branches: [PromptBranch]
     let foldGroups: [FoldGroup]
     let baseID: Int?
+    let draftNodeID: Int?
     let selectedID: Int?
     let mergeHighlightID: Int?
     @Binding var expandedGroups: Set<Int>
@@ -403,6 +404,17 @@ struct VersionGraphView: View {
                     }
                 }
 
+                if revision.id == draftNodeID {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 16, height: 16)
+                        .background(accent, in: Circle())
+                        .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                        .offset(x: nodeCenterX - diameter / 2 - 8, y: -9)
+                        .allowsHitTesting(false)
+                }
+
                 if item.showsVersionLabel {
                     Group {
                         if isPending {
@@ -617,7 +629,7 @@ struct VersionGraphView: View {
 
             Divider()
 
-            Text("简介")
+            Text("详细修改记录")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             if revision.details.isEmpty {
@@ -644,7 +656,7 @@ struct VersionGraphView: View {
             hoverCard.show(cardView(item), near: NSEvent.mouseLocation)
         }
         hoverWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + InteractionTiming.explanationDelay, execute: work)
     }
 
     private func endHover(for id: Int) {

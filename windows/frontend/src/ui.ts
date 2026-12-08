@@ -4,6 +4,7 @@ import { t } from './i18n';
 // TypeScript/CSS/SVG so the WebView2 bundle stays small.
 
 export type Child = Node | string | null | undefined | false;
+export const EXPLANATION_DELAY_MS = 500;
 
 type Attrs = Record<string, unknown> & {
   class?: string;
@@ -22,6 +23,9 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   for (const [key, value] of Object.entries(attrs)) {
     if (value === undefined || value === null || value === false) continue;
     if (key === 'class') element.className = String(value);
+    else if (tag === 'button' && key === 'title') {
+      element.dataset.tooltip = String(value);
+    }
     else if (key === 'text') element.textContent = String(value);
     else if (key === 'html') element.innerHTML = String(value);
     else if (key === 'style') element.setAttribute('style', String(value));
@@ -38,7 +42,55 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     }
   }
   append(element, children);
+  if (tag === 'button' && element.dataset.tooltip && !element.getAttribute('aria-label')) {
+    if (!element.textContent?.trim()) element.setAttribute('aria-label', element.dataset.tooltip);
+    else element.setAttribute('aria-description', element.dataset.tooltip);
+  }
   return element;
+}
+
+export function installTooltips(): void {
+  const tip = h('div', { class: 'app-tooltip', role: 'tooltip' });
+  document.body.appendChild(tip);
+  let timer: number | undefined;
+  let active: HTMLElement | null = null;
+
+  const hide = () => {
+    window.clearTimeout(timer);
+    active = null;
+    tip.classList.remove('visible');
+  };
+  const show = (target: HTMLElement) => {
+    if (!target.isConnected || !target.dataset.tooltip) return;
+    tip.textContent = target.dataset.tooltip;
+    tip.classList.add('visible');
+    const rect = target.getBoundingClientRect();
+    const top = rect.bottom + tip.offsetHeight + 8 > window.innerHeight
+      ? rect.top - tip.offsetHeight - 8 : rect.bottom + 8;
+    tip.style.top = `${Math.max(8, top)}px`;
+    tip.style.left = `${Math.max(8, Math.min(rect.left + rect.width / 2 - tip.offsetWidth / 2,
+      window.innerWidth - tip.offsetWidth - 8))}px`;
+  };
+  const buttonAt = (target: EventTarget | null) =>
+    target instanceof Element ? target.closest<HTMLElement>('button[data-tooltip]') : null;
+  document.addEventListener('mouseover', (event) => {
+    const target = buttonAt(event.target);
+    if (!target || target === active) return;
+    hide();
+    active = target;
+    timer = window.setTimeout(() => show(target), EXPLANATION_DELAY_MS);
+  });
+  document.addEventListener('mouseout', (event) => {
+    const target = buttonAt(event.target);
+    if (target && target === active && !target.contains(event.relatedTarget as Node)) hide();
+  });
+  document.addEventListener('focusin', (event) => {
+    const target = buttonAt(event.target);
+    if (target) { hide(); active = target; show(target); }
+  });
+  document.addEventListener('focusout', hide);
+  document.addEventListener('click', hide, true);
+  document.addEventListener('scroll', hide, true);
 }
 
 export function append(parent: Node, children: Child[]): void {

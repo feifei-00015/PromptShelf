@@ -2,7 +2,11 @@ module promptshelf
 
 go 1.26.0
 
-require modernc.org/sqlite v1.63.0
+require (
+	github.com/rivo/uniseg v0.4.7
+	golang.org/x/text v0.42.0
+	modernc.org/sqlite v1.63.0
+)
 
 require (
 	github.com/coder/websocket v1.8.14 // indirect

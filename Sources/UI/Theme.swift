@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+enum InteractionTiming {
+    static let explanationDelay: TimeInterval = 0.5
+}
+
 extension Color {
     init(hex: String) {
         let value = Int(hex.dropFirst(), radix: 16) ?? 0xE8A23A

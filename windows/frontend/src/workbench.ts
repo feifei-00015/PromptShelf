@@ -121,8 +121,9 @@ function groupRun(cards: WorkbenchModule[], start: number): WorkbenchModule[] {
 
 function renderGroup(groupID: string, cards: WorkbenchModule[]): HTMLElement {
   const first = cards[0];
+  const selected = cards.every((card) => state.workbenchSelection.has(card.id));
   const box = h('div', {
-    class: 'wb-group', dataset: { groupID },
+    class: `wb-group${selected ? ' selected' : ''}`, dataset: { groupID },
     oncontextmenu: (event: MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
@@ -130,7 +131,7 @@ function renderGroup(groupID: string, cards: WorkbenchModule[]): HTMLElement {
     },
   },
     h('div', {
-      class: 'wb-group-head', draggable: 'true',
+      class: 'wb-group-head', draggable: true,
       onclick: (event: MouseEvent) => {
         if ((event.target as HTMLElement).closest('button')) return;
         selectGroupCards(cards, event.ctrlKey || event.metaKey);
@@ -138,6 +139,7 @@ function renderGroup(groupID: string, cards: WorkbenchModule[]): HTMLElement {
       ondragstart: (event: DragEvent) => {
         event.dataTransfer?.setData('application/x-wb-group', groupID);
         if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+        setWorkbenchDragImage(event, t('编组 · %lld 张', cards.length), first.color);
       },
       ondragover: (event: DragEvent) => {
         if (event.dataTransfer?.types.includes('application/x-wb-group')) event.preventDefault();
@@ -149,6 +151,7 @@ function renderGroup(groupID: string, cards: WorkbenchModule[]): HTMLElement {
         void runAction(api.workbenchMoveGroup(source, first.id, false));
       },
     },
+    icon('drag', 12),
     icon('grid', 14),
     h('span', { class: 'wb-group-name' }, `${t('编组')} · ${cards.length}`),
     h('span', { class: 'spacer' }),
@@ -196,7 +199,7 @@ function renderCard(card: WorkbenchModule, index: number): HTMLElement {
     class: `wb-card${collapsed ? ' collapsed' : ''}${selected ? ' selected' : ''}` +
       `${editing ? ' editing' : ''}`,
     style: `--card-color:${card.color}`,
-    draggable: editing ? 'false' : 'true',
+    draggable: !editing,
     dataset: { cardID: card.id, index: String(index) },
     onclick: (event: MouseEvent) => {
       if (editing) return;
@@ -213,6 +216,7 @@ function renderCard(card: WorkbenchModule, index: number): HTMLElement {
       event.dataTransfer?.setData('application/x-wb-card', card.id);
       event.dataTransfer?.setData('text/plain', `workbench:${card.id}`);
       if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+      setWorkbenchDragImage(event, card.name || t('空模块'), card.color);
     },
     oncontextmenu: (event: MouseEvent) => {
       event.preventDefault();
@@ -221,7 +225,7 @@ function renderCard(card: WorkbenchModule, index: number): HTMLElement {
     },
   });
 
-  // Drag/drop placement: top/bottom quarter reorders, the middle dwells 700ms
+  // Drag/drop placement: top/bottom quarter reorders, the middle dwells 1 second
   // and then groups, matching the "hover to group" interaction.
   let dwell: number | undefined;
   element.addEventListener('dragover', (event: DragEvent) => {
@@ -343,13 +347,26 @@ function renderCard(card: WorkbenchModule, index: number): HTMLElement {
       body.appendChild(h('span', { class: 'muted' }, t('把提示词拖到这里即可填入')));
     }
     element.appendChild(body);
-    if (card.styles.length > 0 || card.body) {
+    if (card.body) {
       element.appendChild(h('div', { class: 'wb-meta' },
         h('span', {}, t('%lld 字', [...card.body].length)),
-        h('span', {}, t('%lld 个占位符', card.styles.length))));
+        h('span', {}, t('%lld 个占位符', (card.body.match(/【[^】]+】/gu) ?? []).length))));
     }
   }
   return element;
+}
+
+function setWorkbenchDragImage(event: DragEvent, title: string, color: string): void {
+  if (!event.dataTransfer) return;
+  const preview = h('div', { class: 'wb-drag-preview', style: `--card-color:${color}` },
+    h('span', { class: 'wb-dot' }),
+    h('span', { class: 'wb-drag-title' }, title),
+    icon('drag', 12));
+  preview.style.left = `${Math.max(0, Math.min(event.clientX - 72, window.innerWidth - 144))}px`;
+  preview.style.top = `${Math.max(0, Math.min(event.clientY - 14, window.innerHeight - 28))}px`;
+  document.body.appendChild(preview);
+  event.dataTransfer.setDragImage(preview, 72, 14);
+  requestAnimationFrame(() => preview.remove());
 }
 
 function showCardMenu(event: MouseEvent, card: WorkbenchModule): void {

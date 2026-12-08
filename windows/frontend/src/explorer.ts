@@ -8,6 +8,7 @@ import {
   confirmDialog, contextMenu, formatTime, h, icon, iconButton, toast,
 } from './ui';
 import type { Folder, Prompt } from './types';
+import { addPromptToFirstEmptyModule } from './workbench';
 
 export interface ExplorerCallbacks {
   onCreatePrompt: (folderID: string | null) => void;
@@ -500,8 +501,7 @@ function showPromptMenu(event: MouseEvent, prompt: Prompt): void {
     } },
     workbenchOpen
       ? { label: t('加入第一个空模块'), icon: 'grid', onClick: () => {
-        void import('./workbench').then(({ addPromptToFirstEmptyModule }) =>
-          addPromptToFirstEmptyModule(prompt));
+        void addPromptToFirstEmptyModule(prompt);
       } }
       : null,
     { label: t('在右侧新窗格打开'), icon: 'grid', onClick: () => void splitPrompt(prompt.id) },

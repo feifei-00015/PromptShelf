@@ -12,7 +12,8 @@ import (
 // the observable library data. Pure eligibility lives in domain.VersionRules;
 // all SQL lives in repository.go.
 type Store struct {
-	db *DB
+	db                  *DB
+	observedDataVersion int64
 
 	Folders        []domain.Folder
 	TrashedFolders []domain.Folder
@@ -46,6 +47,11 @@ func OpenStore(path string, seedExampleData bool) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	s.observedDataVersion, err = db.QueryInt("PRAGMA data_version")
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -54,6 +60,19 @@ func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) Database() *DB { return s.db }
 
 func (s *Store) Path() string { return s.db.Path() }
+
+// RefreshExternalChanges detects writes made through another database connection.
+func (s *Store) RefreshExternalChanges() (bool, error) {
+	version, err := s.db.QueryInt("PRAGMA data_version")
+	if err != nil || version == s.observedDataVersion {
+		return false, err
+	}
+	if err := s.Reload(); err != nil {
+		return false, err
+	}
+	s.observedDataVersion = version
+	return true, nil
+}
 
 // Reload refreshes the resource explorer data. It leaves the version graph
 // alone, which mirrors the macOS store.

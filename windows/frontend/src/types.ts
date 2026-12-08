@@ -139,6 +139,7 @@ export interface Bootstrap {
   databasePath: string;
   storageDirectory: string;
   version: string;
+  platform: string;
   storageWarning: string;
   hotkeyError: string;
   exportDirectory: string;
@@ -266,6 +267,7 @@ export interface SyncIncoming {
   id: string; kind: string; object: string; base: Record<string, string> | null;
   remote: Record<string, string> | null; local: Record<string, string> | null;
   conflicts: string[]; status: string; reason: string; title: string;
+  localID?: string; folderID?: string; labels?: Record<string, string>;
 }
-export interface SyncStatus { channels: SyncChannel[]; active: SyncChannel | null; incoming: SyncIncoming[] }
+export interface SyncStatus { channels: SyncChannel[]; active: SyncChannel | null; incoming: SyncIncoming[]; health: 'green' | 'yellow' | 'red' | '' }
 export interface SyncScanResult { sent: number; received: number }

@@ -71,13 +71,13 @@ struct WorkbenchPanel: View {
                 let id = model.addWorkbenchCard()
                 scrollTo(id)
             } label: {
-                Image(systemName: "plus").frame(width: 22, height: 22)
+                Image(systemName: "plus").frame(width: 26, height: 24)
             }
             .buttonStyle(ExplorerIconButtonStyle())
             .help("新建空模块")
 
             Button { model.undoWorkbench() } label: {
-                Image(systemName: "arrow.uturn.backward").frame(width: 22, height: 22)
+                Image(systemName: "arrow.uturn.backward").frame(width: 26, height: 24)
             }
             .buttonStyle(ExplorerIconButtonStyle())
             .disabled(model.workbenchUndo.isEmpty)
@@ -95,7 +95,7 @@ struct WorkbenchPanel: View {
                 Button("全部展开") { model.collapseAllWorkbenchCards(false) }
                 Button("全部收起") { model.collapseAllWorkbenchCards(true) }
             } label: {
-                Image(systemName: "ellipsis.circle").frame(width: 22, height: 22)
+                Image(systemName: "ellipsis.circle").frame(width: 26, height: 24)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -103,7 +103,7 @@ struct WorkbenchPanel: View {
             .help("更多操作")
 
             Button { confirmClear = true } label: {
-                Image(systemName: "trash").frame(width: 22, height: 22)
+                Image(systemName: "trash").frame(width: 26, height: 24)
             }
             .buttonStyle(ExplorerIconButtonStyle())
             .disabled(state.cards.isEmpty)
@@ -476,6 +476,7 @@ private struct WorkbenchCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             PlaceholderEditor(identity: .module(card.id),
                               palette: model.placeholderPalette,
+                              focusOnMount: true,
                               text: bodyBinding,
                               styles: stylesBinding)
                 .frame(height: 230)

@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/rivo/uniseg"
+	textnorm "golang.org/x/text/unicode/norm"
 )
 
 type CompareStatus string
@@ -495,12 +498,12 @@ func postProcess(rows []rawRow) []rawRow {
 		_, newBody, _ := splitMarkers(newLine.text, newLine.kind)
 		oldSegments, newSegments := characterSegments(oldBody, newBody)
 		stats := segmentStats(oldSegments, newSegments,
-			len([]rune(oldBody)), len([]rune(newBody)))
+			graphemeCount(oldBody), graphemeCount(newBody))
 
 		if row.status == StatusModified {
-			maxLength := len([]rune(oldBody))
-			if len([]rune(newBody)) > maxLength {
-				maxLength = len([]rune(newBody))
+			maxLength := graphemeCount(oldBody)
+			if graphemeCount(newBody) > maxLength {
+				maxLength = graphemeCount(newBody)
 			}
 			if stats.hunks > 4 || (stats.hunks >= 2 && stats.changed > int(float64(maxLength)*0.65)) {
 				result = append(result, rawRow{status: StatusRewrite, old: row.old, new: row.new, sim: row.sim, plain: true})
@@ -527,7 +530,7 @@ func isHeadingPair(oldLine, newLine diffLine) bool {
 		return false
 	}
 	text := strings.Trim(oldLine.text, " \t")
-	return (strings.HasSuffix(text, "：") || strings.HasSuffix(text, ":")) && len([]rune(text)) <= 20
+	return (strings.HasSuffix(text, "：") || strings.HasSuffix(text, ":")) && graphemeCount(text) <= 20
 }
 
 func makeRow(index int, raw rawRow) CompareRow {
@@ -564,8 +567,8 @@ func makeLine(line diffLine, status CompareStatus, plain, oldSide bool, pair raw
 }
 
 func characterSegments(oldText, newText string) ([]TextSegment, []TextSegment) {
-	a := []rune(oldText)
-	b := []rune(newText)
+	a := graphemes(oldText)
+	b := graphemes(newText)
 	if len(a) == 0 && len(b) == 0 {
 		return nil, nil
 	}
@@ -579,6 +582,13 @@ func characterSegments(oldText, newText string) ([]TextSegment, []TextSegment) {
 		return []TextSegment{{Text: oldText, Kind: SegmentEqual}},
 			[]TextSegment{{Text: newText, Kind: SegmentEqual}}
 	}
+	aKeys, bKeys := make([]string, len(a)), make([]string, len(b))
+	for i, value := range a {
+		aKeys[i] = textnorm.NFC.String(value)
+	}
+	for i, value := range b {
+		bKeys[i] = textnorm.NFC.String(value)
+	}
 
 	dp := make([][]int, len(a)+1)
 	for i := range dp {
@@ -586,7 +596,7 @@ func characterSegments(oldText, newText string) ([]TextSegment, []TextSegment) {
 	}
 	for i := 1; i <= len(a); i++ {
 		for j := 1; j <= len(b); j++ {
-			if a[i-1] == b[j-1] {
+			if aKeys[i-1] == bKeys[j-1] {
 				dp[i][j] = dp[i-1][j-1] + 1
 			} else if dp[i-1][j] > dp[i][j-1] {
 				dp[i][j] = dp[i-1][j]
@@ -597,14 +607,14 @@ func characterSegments(oldText, newText string) ([]TextSegment, []TextSegment) {
 	}
 
 	type charPair struct {
-		oldChar *rune
-		newChar *rune
+		oldChar *string
+		newChar *string
 	}
 	ops := make([]charPair, 0, len(a)+len(b))
 	i, j := len(a), len(b)
 	for i > 0 || j > 0 {
 		switch {
-		case i > 0 && j > 0 && a[i-1] == b[j-1]:
+		case i > 0 && j > 0 && aKeys[i-1] == bKeys[j-1]:
 			ac, bc := a[i-1], b[j-1]
 			ops = append(ops, charPair{oldChar: &ac, newChar: &bc})
 			i--
@@ -630,12 +640,12 @@ func characterSegments(oldText, newText string) ([]TextSegment, []TextSegment) {
 	for _, item := range ops {
 		switch {
 		case item.oldChar != nil && item.newChar != nil:
-			oldSegments = appendSegment(oldSegments, string(*item.oldChar), SegmentEqual)
-			newSegments = appendSegment(newSegments, string(*item.newChar), SegmentEqual)
+			oldSegments = appendSegment(oldSegments, *item.oldChar, SegmentEqual)
+			newSegments = appendSegment(newSegments, *item.newChar, SegmentEqual)
 		case item.oldChar != nil:
-			oldSegments = appendSegment(oldSegments, string(*item.oldChar), SegmentDeletion)
+			oldSegments = appendSegment(oldSegments, *item.oldChar, SegmentDeletion)
 		case item.newChar != nil:
-			newSegments = appendSegment(newSegments, string(*item.newChar), SegmentInsertion)
+			newSegments = appendSegment(newSegments, *item.newChar, SegmentInsertion)
 		}
 	}
 	return oldSegments, newSegments
@@ -658,18 +668,18 @@ func segmentStats(oldSegments, newSegments []TextSegment, oldLength, newLength i
 	changed := 0
 	for _, segment := range oldSegments {
 		if segment.Kind != SegmentEqual {
-			changed += len([]rune(segment.Text))
+			changed += graphemeCount(segment.Text)
 		}
 	}
 	for _, segment := range newSegments {
 		if segment.Kind != SegmentEqual {
-			changed += len([]rune(segment.Text))
+			changed += graphemeCount(segment.Text)
 		}
 	}
 	equal := 0
 	for _, segment := range oldSegments {
 		if segment.Kind == SegmentEqual {
-			equal += len([]rune(segment.Text))
+			equal += graphemeCount(segment.Text)
 		}
 	}
 	total := oldLength + newLength
@@ -702,8 +712,9 @@ func similarityWithNorm(a diffLine, normA string, b diffLine, normB string) floa
 	if normA == "" || normB == "" {
 		return 0
 	}
-	shorter := len([]rune(normA))
-	longer := len([]rune(normB))
+	aChars, bChars := graphemes(normA), graphemes(normB)
+	shorter := len(aChars)
+	longer := len(bChars)
 	if longer < shorter {
 		shorter, longer = longer, shorter
 	}
@@ -718,8 +729,8 @@ func similarityWithNorm(a diffLine, normA string, b diffLine, normB string) floa
 	if upperBound < 0.45 {
 		return upperBound
 	}
-	common := lcsLength([]rune(normA), []rune(normB))
-	ratio := float64(2*common)/float64(len([]rune(normA))+len([]rune(normB))) + bonus
+	common := lcsLength(aChars, bChars)
+	ratio := float64(2*common)/float64(len(aChars)+len(bChars)) + bonus
 	if ratio > 1 {
 		return 1
 	}
@@ -736,10 +747,21 @@ func norm(line diffLine) string {
 			builder.WriteRune(r)
 		}
 	}
-	return builder.String()
+	return textnorm.NFC.String(builder.String())
 }
 
-func lcsLength(a, b []rune) int {
+func graphemes(value string) []string {
+	result := []string{}
+	iterator := uniseg.NewGraphemes(value)
+	for iterator.Next() {
+		result = append(result, iterator.Str())
+	}
+	return result
+}
+
+func graphemeCount(value string) int { return uniseg.GraphemeClusterCount(value) }
+
+func lcsLength(a, b []string) int {
 	if len(a) == 0 || len(b) == 0 {
 		return 0
 	}

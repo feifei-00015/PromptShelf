@@ -1,30 +1,30 @@
+import { Events } from '@wailsio/runtime';
 import { api, errorMessage } from './api';
 import {
   openMergeDialog, openNewBranchDialog, openRenameRevisionDialog,
 } from './dialogs';
 import { branchColor, t } from './i18n';
 import {
-  branchDisplayName, branchOf, discardPending, loadPaneGraph, notify, promptByID,
+  branchDisplayName, branchOf, discardPending, loadPaneGraph, notify, paneDiffersFromBase, promptByID,
   revisionInPane, runGraphAction, toggleExpandedGroup, toggleFoldSelection,
-  versionLabel,
+  state, versionLabel,
 } from './state';
 import type { Branch, FoldGroup, Revision } from './types';
 import type { PaneState } from './state';
-import { confirmDialog, contextMenu, formatTime, h, icon, toast, type ContextItem } from './ui';
+import { EXPLANATION_DELAY_MS, confirmDialog, contextMenu, formatTime, h, icon, toast, type ContextItem } from './ui';
 import { selectRevision } from './editor';
 
 // Version graph: branch decides the horizontal lane, depth decides the row.
 // Folding only changes what is drawn; the database keeps every node.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const ROW_HEIGHT = 46;
-const TOP_INSET = 18;
-const START_X = 26;
-const LANE_GAP = 88;
+const ROW_HEIGHT = 40;
+const TOP_INSET = 24;
+const START_X = 20;
 
 export function renderVersionTree(pane: PaneState): HTMLElement {
   // Hover cards live outside the SVG; drop any card from the previous render.
-  document.querySelectorAll('.graph-hover').forEach((element) => element.remove());
+  removeGraphHover();
   const container = h('div', { class: 'version-tree' });
   if (!pane.graph) {
     container.appendChild(h('div', { class: 'panel-empty' }, t('正在载入版本树…')));
@@ -38,11 +38,19 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
         h('p', {}, t('还没有版本')),
         h('p', { class: 'muted small' }, t('首次提交后会在这里显示版本树。'))));
   }
+  const selectedRevision = revisionInPane(pane, pane.revisionID);
+  if (selectedRevision) {
+    const group = foldGroupFor(pane, selectedRevision);
+    if (group && group.firstID !== selectedRevision.id) pane.expandedGroups.add(group.id);
+  }
   const branches = orderedBranches(graph.branches, graph.revisions);
   const laneOf = new Map<string, number>();
   branches.forEach((branch, index) => laneOf.set(branch.id, index));
-  const maxLane = Math.max(0, branches.length - 1);
-  const width = Math.max(280, START_X + maxLane * LANE_GAP + 130);
+  const width = Math.max(240, Math.floor(document.querySelector<HTMLElement>(
+    pane.id === 'detached' ? '.detached-body' : '.function-panel')?.clientWidth ??
+    (pane.id === 'detached' ? window.innerWidth : state.right.width)) - 1);
+  const laneGap = branches.length < 2 ? 0 : Math.min(72,
+    Math.max(12, (width - START_X - 44) / (branches.length - 1)));
 
   const depths = computeDepths(graph.revisions);
   const visible = new Map<string, number>(); // revision id -> row depth
@@ -66,24 +74,25 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
     return null;
   };
 
-  const headerHeight = 30;
   const contentHeight = Math.max(...[...visible.values()].map((depth) => depth)) * ROW_HEIGHT +
-    TOP_INSET * 2 + headerHeight;
+    TOP_INSET * 2 + 20;
 
   if (pane.foldSelection.size >= 2) container.appendChild(renderFoldSelectionBar(pane));
 
   const scroller = h('div', { class: 'graph-scroll' });
   const surface = h('div', { class: 'graph-surface', style: `width:${width}px;height:${contentHeight}px` });
+  const header = h('div', { class: 'graph-branch-header' });
 
   // Branch headers
   branches.forEach((branch, index) => {
     const main = branch.originID === null;
-    surface.appendChild(h('div', {
+    header.appendChild(h('div', {
       class: 'branch-header',
-      style: `left:${START_X + index * LANE_GAP - 10}px;width:${LANE_GAP - 6}px;color:${branchColor(branch.id, main)}`,
+      style: `left:${START_X + index * laneGap - 8}px;width:${Math.max(28, laneGap - 8)}px;color:${branchColor(branch.id, main)}`,
       title: branchDisplayName(branch),
     }, branchDisplayName(branch)));
   });
+  container.appendChild(header);
 
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', 'graph-svg');
@@ -95,7 +104,7 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
     const revision = graph.revisions.find((item) => item.id === id);
     if (!revision || !visible.has(id)) return null;
     const lane = laneOf.get(revision.branchID ?? '') ?? 0;
-    return { x: START_X + lane * LANE_GAP, y: TOP_INSET + headerHeight + (visible.get(id) ?? 0) * ROW_HEIGHT };
+    return { x: START_X + lane * laneGap, y: TOP_INSET + (visible.get(id) ?? 0) * ROW_HEIGHT };
   };
 
   // Connections first so nodes sit on top.
@@ -161,7 +170,7 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
       selected: revision.id === pane.revisionID,
       foldSelected: pane.foldSelection.has(revision.id),
       group: isRepresentative ? group : undefined,
-      showLabel: branches.length === 1 || LANE_GAP >= 70,
+      showLabel: branches.length === 1 || laneGap >= 58,
       laneless: branches.length === 1,
     }, pane, graph.branches);
     svg.appendChild(node);
@@ -169,10 +178,6 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
 
   scroller.appendChild(surface);
   container.appendChild(scroller);
-
-  // Bottom detail strip
-  const selected = revisionInPane(pane, pane.revisionID);
-  if (selected) container.appendChild(renderNodeInspector(pane, selected));
 
   requestAnimationFrame(() => {
     const selectedNode = surface.querySelector('.graph-node.selected') as Element | null;
@@ -303,6 +308,25 @@ function renderNode(
     group.appendChild(lock);
   }
 
+  if (!revision.locked && (revision.pending ||
+      (revision.id === promptByID(pane.promptID)?.baseID && paneDiffersFromBase(pane)))) {
+    const badge = document.createElementNS(SVG_NS, 'g');
+    badge.setAttribute('class', 'draft-badge');
+    badge.setAttribute('transform', 'translate(-11 -11)');
+    badge.setAttribute('pointer-events', 'none');
+    const background = document.createElementNS(SVG_NS, 'circle');
+    background.setAttribute('r', '8');
+    background.setAttribute('fill', 'var(--accent)');
+    background.setAttribute('stroke', 'var(--bg)');
+    background.setAttribute('stroke-width', '1.5');
+    const pencil = icon('pencil', 12);
+    pencil.setAttribute('x', '-6');
+    pencil.setAttribute('y', '-6');
+    pencil.setAttribute('stroke', '#fff');
+    badge.append(background, pencil);
+    group.appendChild(badge);
+  }
+
   if (options.group) {
     const fold = document.createElementNS(SVG_NS, 'g');
     fold.setAttribute('class', 'fold-toggle');
@@ -347,7 +371,7 @@ function renderNode(
     label.setAttribute('x', options.group ? '34' : '14');
     label.setAttribute('y', '4');
     label.setAttribute('class', 'node-label');
-    label.textContent = versionLabel(revision);
+    label.textContent = revision.versionName.trim() || `v${revision.number}`;
     group.appendChild(label);
   }
 
@@ -358,7 +382,11 @@ function renderNode(
       void toggleFoldSelection(pane, revision.id, true);
       return;
     }
-    void selectRevision(pane, revision, false);
+    if (pane.id === 'detached') {
+      void Events.Emit('editor:request-selection', { promptID: pane.promptID, revisionID: revision.id });
+    } else {
+      void selectRevision(pane, revision, false);
+    }
   });
   group.addEventListener('contextmenu', (event) => {
     event.preventDefault();
@@ -371,7 +399,7 @@ function renderNode(
   group.addEventListener('mouseenter', (event) => {
     const rect = (event.currentTarget as SVGGElement).getBoundingClientRect();
     hoverTimer = window.setTimeout(() => {
-      document.querySelectorAll('.graph-hover').forEach((element) => element.remove());
+      removeGraphHover();
       const card = renderGraphHover(pane, revision);
       document.body.appendChild(card);
       const left = Math.min(rect.right + 12, window.innerWidth - card.offsetWidth - 10);
@@ -379,7 +407,7 @@ function renderNode(
       card.style.left = `${Math.max(8, left)}px`;
       card.style.top = `${top}px`;
       requestAnimationFrame(() => card.classList.add('visible'));
-    }, 200);
+    }, EXPLANATION_DELAY_MS);
   });
   group.addEventListener('mouseleave', () => {
     window.clearTimeout(hoverTimer);
@@ -413,7 +441,7 @@ function renderGraphHover(pane: PaneState, revision: Revision): HTMLElement {
         t('并入自 %@ · %@', branchDisplayName(branchOf(pane, source.branchID)), versionLabel(source)))
       : null,
     h('div', { class: 'gh-detail' },
-      h('span', { class: 'section-label' }, t('简介')),
+      h('span', { class: 'section-label' }, t('详细修改记录')),
       h('div', {}, revision.details || t('暂无简介'))));
 }
 
@@ -617,37 +645,4 @@ export async function selectMainTip(pane: PaneState): Promise<void> {
   const tip = revisionInPane(pane, main.tipID);
   if (!tip) return;
   await selectRevision(pane, tip, false);
-}
-
-function renderNodeInspector(pane: PaneState, revision: Revision): HTMLElement {
-  const branch = pane.graph?.branches.find((item) => item.id === revision.branchID);
-  const group = foldGroupFor(pane, revision);
-  return h('div', { class: 'node-inspector' },
-    h('div', { class: 'inspector-title' },
-      h('span', { class: 'inspector-dot', style: `background:${branchColor(revision.branchID, branch?.originID === null)}` }),
-      h('strong', {}, revision.title || t('未命名提示词')),
-      h('span', { class: 'muted' }, versionLabel(revision))),
-    h('div', { class: 'inspector-meta' },
-      h('span', {}, branchDisplayName(branch)),
-      h('span', {}, t('第 %lld 版', revision.number)),
-      revision.pending ? h('span', { class: 'chip tip' }, t('暂存')) : null,
-      revision.archived ? h('span', { class: 'chip' }, t('灰色')) : null,
-      revision.locked ? h('span', { class: 'chip' }, t('已上锁')) : null,
-      revision.mergedFromID ? h('span', { class: 'chip merge' }, t('合并')) : null,
-      group ? h('span', { class: 'chip' }, t('折叠组 %lld 个', group.count)) : null),
-    revision.summary ? h('div', { class: 'inspector-summary' }, revision.summary) : null,
-    h('div', { class: 'inspector-actions' },
-      group
-        ? h('button', {
-          class: 'link-btn', onclick: async () => {
-            try {
-              pane.graph = await api.unfold(pane.promptID, group.id);
-              pane.foldSelection.clear();
-              notify();
-            } catch (error) {
-              toast(errorMessage(error), 'error');
-            }
-          },
-        }, t('解除折叠组'))
-        : null));
 }

@@ -72,6 +72,10 @@ export interface AppState {
   workbenchSelection: Set<string>;
   workbenchEditing: Set<string>;
   paletteVersion: number;
+  editorContentVersion: number;
+  syncError: string | null;
+  syncHealth: 'green' | 'yellow' | 'red' | null;
+  syncAttention: boolean;
 }
 
 export const state: AppState = {
@@ -95,6 +99,10 @@ export const state: AppState = {
   workbenchSelection: new Set(),
   workbenchEditing: new Set(),
   paletteVersion: 0,
+  editorContentVersion: 0,
+  syncError: null,
+  syncHealth: null,
+  syncAttention: false,
 };
 
 const listeners = new Set<() => void>();
@@ -173,12 +181,13 @@ export function editableRevision(pane: PaneState, revision: Revision | undefined
 }
 
 export function isPaneEditing(pane: PaneState): boolean {
-  return editableRevision(pane, revisionInPane(pane, pane.revisionID));
+  const selected = revisionInPane(pane, pane.revisionID);
+  return !selected || (selected.id === promptByID(pane.promptID)?.baseID && editableRevision(pane, selected));
 }
 
 export function paneIsReadOnlyPreview(pane: PaneState): boolean {
   const selected = revisionInPane(pane, pane.revisionID);
-  return Boolean(selected && !editableRevision(pane, selected));
+  return Boolean(selected && !isPaneEditing(pane));
 }
 
 export function branchOf(pane: PaneState, branchID: string | null): Branch | undefined {
@@ -196,10 +205,6 @@ export function versionLabel(revision: Revision): string {
   return name ? `${name} · v${revision.number}` : `v${revision.number}`;
 }
 
-export function normalizeTags(value: string): string {
-  return value.split(',').map((tag) => tag.trim()).filter(Boolean).join(', ');
-}
-
 export function tagList(value: string): string[] {
   return value.split(',').map((tag) => tag.trim()).filter(Boolean);
 }
@@ -215,7 +220,7 @@ export function paneHasChanges(pane: PaneState): boolean {
   const prompt = promptByID(pane.promptID);
   if (!prompt) return false;
   return prompt.title !== pane.title || prompt.body !== pane.body ||
-    prompt.tags !== normalizeTags(pane.tags) || !sameStyles(prompt.placeholderStyles, pane.styles);
+    !sameStyles(prompt.placeholderStyles, pane.styles);
 }
 
 export function paneMetadataChanged(pane: PaneState): boolean {
@@ -229,11 +234,11 @@ export function paneDiffersFromBase(pane: PaneState): boolean {
   if (!prompt) return false;
   const base = baseRevision(pane);
   if (!base) {
-    return pane.title !== '未命名提示词' || pane.body !== '' || pane.tags !== '' ||
+    return pane.title !== '未命名提示词' || pane.body !== '' ||
       pane.styles.length > 0;
   }
   return base.title !== pane.title || base.body !== pane.body ||
-    normalizeTags(pane.tags) !== base.tags || !sameStyles(base.placeholderStyles, pane.styles);
+    !sameStyles(base.placeholderStyles, pane.styles);
 }
 
 export function promptTagsPresent(): string[] {
@@ -347,6 +352,7 @@ export async function saveLayout(partial: Partial<Preferences['layout']>): Promi
 // MARK: - Panes
 
 let paneCounter = 0;
+let promptChoiceSequence = 0;
 
 function createPane(promptID: string): PaneState {
   paneCounter += 1;
@@ -389,7 +395,7 @@ export async function loadPaneGraph(pane: PaneState, preserveDraft = false): Pro
     const prompt = promptByID(pane.promptID);
     if (prompt) {
       if (preserveDraft) {
-        if (prompt.baseID && !pane.revisionID) pane.revisionID = prompt.baseID;
+        if (!revisionInPane(pane, pane.revisionID)) pane.revisionID = prompt.baseID;
       } else {
         pane.revisionID = prompt.baseID;
       }
@@ -443,6 +449,7 @@ export async function createPromptNow(folderID: string | null): Promise<void> {
 }
 
 export async function choosePrompt(promptID: string): Promise<void> {
+  const choice = ++promptChoiceSequence;
   const existing = paneForPrompt(promptID);
   if (existing) {
     await activatePane(existing);
@@ -454,10 +461,12 @@ export async function choosePrompt(promptID: string): Promise<void> {
     return;
   }
   await flushPane(active);
+  if (choice !== promptChoiceSequence) return;
   const prompt = promptByID(promptID);
   if (!prompt || prompt.deletedAt !== null) return;
   const replacement = createPane(promptID);
   const index = state.panes.findIndex((pane) => pane.id === active.id);
+  if (index < 0) return;
   state.panes[index] = replacement;
   state.activePaneID = replacement.id;
   state.explorer.selectedPromptID = promptID;
@@ -492,12 +501,14 @@ export async function splitPrompt(promptID: string, index?: number): Promise<voi
 export async function activatePane(pane: PaneState): Promise<void> {
   if (state.activePaneID === pane.id) return;
   const previous = activePane();
-  if (previous) await flushPane(previous);
   state.activePaneID = pane.id;
   state.explorer.selectedPromptID = pane.promptID;
   revealFolder(promptByID(pane.promptID)?.folderID ?? null);
-  hydratePaneIfNeeded(pane);
+  if (!paneHasChanges(pane)) hydratePaneIfNeeded(pane);
+  notify();
+  if (previous) await flushPane(previous);
   if (!pane.graph) await loadPaneGraph(pane);
+  if (state.activePaneID !== pane.id) return;
   await api.setActivePrompt(pane.promptID);
   notify();
 }
@@ -545,8 +556,15 @@ export function scheduleMetadataSave(pane: PaneState): void {
 export async function saveMetadata(pane: PaneState): Promise<void> {
   if (!paneMetadataChanged(pane)) return;
   try {
+    const previous = promptByID(pane.promptID);
     const library = await api.saveMetadata(pane.promptID, pane.summary, pane.author);
     state.library = library;
+    const updated = promptByID(pane.promptID);
+    for (const other of state.panes) {
+      if (other === pane || other.promptID !== pane.promptID || !updated) continue;
+      if (other.summary === previous?.summary) other.summary = updated.summary;
+      if (other.author === previous?.author) other.author = updated.author;
+    }
     refreshPaneUI(pane.id);
     notify();
   } catch (error) {
@@ -563,7 +581,7 @@ export async function saveDraft(pane: PaneState): Promise<boolean> {
   pane.saveState = 'saving';
   notify();
   const sent = {
-    title: pane.title, body: pane.body, tags: pane.tags,
+    title: pane.title, body: pane.body, tags: promptByID(pane.promptID)?.tags ?? pane.tags,
     styles: pane.styles.map((style) => ({ ...style })),
   };
   try {
@@ -674,7 +692,9 @@ export async function purgePromptCompletely(promptID: string): Promise<void> {
 
 export async function copyPaneBody(pane: PaneState): Promise<void> {
   try {
-    const analysis = await api.analyzeText(pane.body, pane.styles, state.prefs?.placeholderPalette ?? []);
+    const revision = paneIsReadOnlyPreview(pane) ? revisionInPane(pane, pane.revisionID) : undefined;
+    const analysis = await api.analyzeText(revision?.body ?? pane.body,
+      revision?.placeholderStyles ?? pane.styles, state.prefs?.placeholderPalette ?? []);
     pane.analysis = analysis;
     await api.copyText(analysis.plainText);
     toast(t('已复制到剪贴板'), 'success', 1600);

@@ -50,6 +50,33 @@ enum FunctionPanelMetrics {
     static let defaultPanelWidth: CGFloat = minWorkbenchWidth
 }
 
+private struct SyncStatusIcon: View {
+    let status: SyncFolderStatus?
+    let hasAttention: Bool
+
+    var body: some View {
+        Image(systemName: "wifi")
+            .foregroundStyle(color)
+            .overlay(alignment: .topTrailing) {
+                if hasAttention {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.red)
+                        .offset(x: 7, y: -6)
+                }
+            }
+    }
+
+    private var color: Color {
+        switch status {
+        case .green: .green
+        case .yellow: .yellow
+        case .red: .red
+        case nil: .secondary
+        }
+    }
+}
+
 /// 把页面拖到不同位置时的结果。抽成纯规则，便于直接测试。
 enum FunctionPanelDropAction: Equatable {
     case embed
@@ -137,7 +164,11 @@ struct FunctionPanelView: View {
         let active = model.isFunctionPageActive(page)
         let windowed = model.isFunctionPageWindowed(page)
         return HStack(spacing: 4) {
-            Image(systemName: page.systemImage)
+            if page == .sync {
+                SyncStatusIcon(status: model.syncStatus, hasAttention: model.syncHasAttention)
+            } else {
+                Image(systemName: page.systemImage)
+            }
             if windowed {
                 Image(systemName: "rectangle.on.rectangle")
                     .font(.system(size: 8, weight: .semibold))
@@ -194,7 +225,13 @@ struct FunctionPanelView: View {
             ForEach(FunctionPanelPage.allCases) { page in
                 let active = model.isFunctionPageActive(page)
                 let windowed = model.isFunctionPageWindowed(page)
-                Image(systemName: page.systemImage)
+                Group {
+                    if page == .sync {
+                        SyncStatusIcon(status: model.syncStatus, hasAttention: model.syncHasAttention)
+                    } else {
+                        Image(systemName: page.systemImage)
+                    }
+                }
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(active ? accent : Color.primary)
                     .frame(width: 30, height: 30)
@@ -277,7 +314,13 @@ struct FunctionWorkspaceChooser: View {
             subtitle = page.summary
         }
         return HStack(spacing: 10) {
-            Image(systemName: page.systemImage)
+            Group {
+                if page == .sync {
+                    SyncStatusIcon(status: model.syncStatus, hasAttention: model.syncHasAttention)
+                } else {
+                    Image(systemName: page.systemImage)
+                }
+            }
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(active ? accent : Color.primary)
                 .frame(width: 24)
@@ -417,7 +460,7 @@ final class FunctionPageInteractionView: NSView {
             self.hoverPopover = popover
         }
         hoverTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: task)
+        DispatchQueue.main.asyncAfter(deadline: .now() + InteractionTiming.explanationDelay, execute: task)
     }
 
     override func mouseExited(with event: NSEvent) {

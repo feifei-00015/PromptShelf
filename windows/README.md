@@ -68,7 +68,7 @@ cd ..
 # Go：规则、SQLite、v12 迁移、服务操作、快照与跨端兼容样例
 go test ./internal/... -count=1
 
-# Go 静态检查（不要用 ./...，模板里的 build/ios 是只给 iOS 构建的占位 main）
+# Go 静态检查
 go vet ./internal/... .
 
 # 或者用 Taskfile 一次跑前端构建、Go 测试与 vet
@@ -115,8 +115,7 @@ windows/
 
 依赖方向：`frontend → Wails 调用边界 → internal/app → internal/domain/store`。
 SQLite 写入和版本规则只在 Go 中实现，TypeScript 不重复判断。Swift 文件到 Go 文件的
-对应关系、事务/UTF-16/JSON 边界等实现取舍见
-[docs/implementation-notes.md](docs/implementation-notes.md)。
+对应关系、事务/UTF-16/JSON 边界等实现以 `internal/` 中的代码和测试为准。
 
 ## 5. 数据兼容
 
@@ -209,7 +208,7 @@ SQLite 写入和版本规则只在 Go 中实现，TypeScript 不重复判断。S
   10 的透明合成和点击穿透手感需要实测。若透明失败，退化方案是不透明圆角浮层。
 - Windows 全局快捷键注册失败（被其他程序占用）会提示原因并保留旧快捷键；具体
   占用组合需在 Windows 上测试。
-- 没有自动更新、账号、服务器或 Docker。共享目录同步第一版范围和限制见 [试用说明](../docs/sync-v1.md)。
+- 没有自动更新、账号或服务器。共享目录同步的范围和限制见 [同步说明](../docs/sync.md)。
 - 只构建 x64；ARM64 待 x64 验收后评估。
 - 安装包大小、首次启动时间、空闲/典型内存、WebView2 子进程内存尚未测量。
 - 占位符编辑器使用 textarea + 同尺寸高亮镜像：原生撤销、选区、输入法由浏览器

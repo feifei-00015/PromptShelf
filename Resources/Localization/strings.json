@@ -1779,15 +1779,20 @@
     "ja": "概要",
     "ko": "요약"
   },
+  "详细修改记录": {
+    "en": "Detailed change log",
+    "ja": "詳しい変更履歴",
+    "ko": "상세 변경 기록"
+  },
   "简介：写一段关于这条提示词的简短说明": {
     "en": "Summary: a short description of this prompt",
     "ja": "概要：このプロンプトの短い説明",
     "ko": "요약: 이 프롬프트에 대한 짧은 설명"
   },
-  "简要备注（显示在版本树中）": {
-    "en": "Summary (shown in the version tree)",
-    "ja": "簡単なメモ（バージョンツリーに表示）",
-    "ko": "간단 메모(버전 트리에 표시)"
+  "简要备注（可选，显示在版本树中）": {
+    "en": "Short note (optional, shown in the version tree)",
+    "ja": "簡単なメモ（任意、バージョンツリーに表示）",
+    "ko": "간단 메모(선택 사항, 버전 트리에 표시)"
   },
   "简要备注：%@": {
     "en": "Summary: %@",

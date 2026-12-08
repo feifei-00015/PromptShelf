@@ -190,6 +190,10 @@ check(model.title == "论文润色", "选择提示词后载入草稿")
 check(model.functionPage == .versionTree, "打开提示词自动嵌入版本树页面")
 check(store.revisions.count == 5, "载入五个版本")
 check(!model.hasChanges, "刚载入时无改动")
+check(!model.commitButtonDisabled, "提交只要求标题，简要备注可留空")
+model.title = "   "
+check(model.commitButtonDisabled, "空白标题不能提交")
+model.title = "论文润色"
 
 model.draftBody = "第六稿"
 check(model.hasChanges && model.draftDiffersFromBase, "编辑后标记改动")
@@ -216,6 +220,23 @@ model.archive(middle)
 check(store.revisions.first(where: { $0.id == middle.id })?.archived == true, "移至灰色节点")
 model.unarchive(store.revisions.first(where: { $0.id == middle.id })!)
 check(store.revisions.first(where: { $0.id == middle.id })?.archived == false, "恢复灰色节点")
+
+let currentTip = store.revisions.first(where: { $0.id == model.revisionID })!
+let previousTip = store.revisions.first(where: { $0.id == currentTip.parentID })!
+model.draftBody = "未暂存的编辑"
+check(model.activeSession?.draftNodeID == currentTip.id, "真实修改正文时标记当前节点")
+model.archive(currentTip)
+check(store.revisions.first(where: { $0.id == currentTip.id })?.archived == false,
+      "有未暂存编辑时不允许变灰丢失内容")
+model.draftBody = currentTip.body
+model.archive(currentTip)
+check(store.prompts.first(where: { $0.id == id })?.baseID == previousTip.id &&
+      model.draftBody == previousTip.body && model.activeSession?.draftNodeID == nil,
+      "当前节点变灰后回到上一节点且不误标为编辑")
+model.unarchive(store.revisions.first(where: { $0.id == currentTip.id })!)
+check(store.prompts.first(where: { $0.id == id })?.baseID == currentTip.id &&
+      model.draftBody == currentTip.body && model.activeSession?.draftNodeID == nil,
+      "恢复灰色节点后草稿与工作节点保持一致")
 
 let visibleBefore = model.visiblePrompts.count
 events = 0
@@ -385,6 +406,18 @@ check(model.revisionID == navSideTip, "点击正常节点会选中并预览")
 check(store.prompts.first(where: { $0.id == navPrompt })?.baseID == navSideTip,
       "点击正常节点等于回到此版本")
 check(model.draftBody == "支线内容", "点击节点后草稿切到该版本内容")
+model.draftBody = "支线未提交"
+let mainTipNode = store.revisions.first(where: { $0.id == navTip })!
+model.chooseRevision(mainTipNode)
+check(model.revisionID == navTip && !model.isEditingDraft, "未提交时可以只读查看另一分支末端")
+check(store.prompts.first(where: { $0.id == navPrompt })?.baseID == navSideTip,
+      "查看别的节点不替换草稿工作起点")
+check(model.activeSession?.draftNodeID == navSideTip, "未提交草稿标记留在原节点")
+check(!model.showRouteChoice, "查看另一分支末节点不弹出切换确认")
+model.chooseRevision(sideNode)
+check(model.isEditingDraft && model.draftBody == "支线未提交", "返回草稿节点恢复编辑内容")
+model.draftBody = "支线内容"
+check(model.saveDraft(), "恢复原内容后清除草稿差异")
 model.showMerge(from: sideNode)
 check(model.sheet == .mergeRevision, "合并打开目标分支弹窗")
 check(model.mergeTargetBranchID == navMainID, "默认合并到主线")
@@ -418,6 +451,7 @@ model.lock(mergedNode!)
 check(model.baseRevisionLocked == true, "工作起点上锁后标记只读")
 model.draftBody = "锁后草稿"
 check(model.saveDraft(), "上锁后仍可保存草稿")
+check(model.activeSession?.draftNodeID == mergedNode?.id, "上锁节点的草稿仍标记未提交")
 check(model.commitVersion() == false, "上锁的工作起点不能提交")
 check(model.errorMessage != nil, "提交被拒绝时给出原因")
 model.errorMessage = nil
@@ -440,11 +474,18 @@ let tipRootRevision = store.revisions.first(where: { $0.id == tipRoot })!
 model.chooseRevision(tipRootRevision)
 check(model.selectedRevision?.id == tipRoot, "点击过去节点只做预览")
 check(!model.isEditingDraft, "过去节点不是编辑态")
+model.tagsEditorVisible = true
+model.summaryEditorVisible = true
+model.authorEditorVisible = true
+check(model.tagsEditorVisible && model.summaryEditorVisible && model.authorEditorVisible,
+      "旧节点仍可展开提示词级标签简介作者")
 check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == tipTip,
       "预览过去节点不切换工作起点")
 
 let tipRevision = store.revisions.first(where: { $0.id == tipTip })!
 model.chooseRevision(tipRevision)
+check(model.tagsEditorVisible && model.summaryEditorVisible && model.authorEditorVisible,
+      "返回工作节点保留元数据展示状态")
 check(model.isEditingDraft && model.selectedRevision?.id == tipTip, "分支末节点可以直接编辑")
 check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == tipTip, "末节点成为工作起点")
 
@@ -455,6 +496,7 @@ model.confirmSheet()
 let madePending = model.selectedRevision
 check(madePending?.pending == true, "新建分支后立即显示并选中虚节点")
 check(model.isEditingDraft, "虚节点处于编辑态")
+check(model.activeSession?.draftNodeID == nil, "刚创建但未修改的虚节点不显示编辑标记")
 check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == madePending?.id,
       "新建分支后工作起点在虚节点上")
 check(store.branches.first(where: { $0.id == madePending?.branchID })?.tipID == madePending?.id,
@@ -466,6 +508,19 @@ check(model.revisionID == madePending?.id, "暂存后仍选中虚节点")
 check(store.revisions.first(where: { $0.id == madePending?.id })?.body == "虚节点暂存内容" &&
       store.revisions.first(where: { $0.id == madePending?.id })?.pending == true,
       "暂存写入虚节点且保持虚化")
+check(model.activeSession?.draftNodeID == madePending?.id, "已暂存虚节点仍标记未提交")
+model.chooseRevision(tipRevision)
+check(model.selectedRevision?.id == tipTip && !model.isEditingDraft,
+      "有暂存虚节点时可只读查看另一分支末节点")
+check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == madePending?.id && !model.showRouteChoice,
+      "查看其他末节点保留虚节点且不弹窗")
+model.requestRoute(.revision(tipTip))
+check(model.showRouteChoice && store.prompts.first(where: { $0.id == tipPrompt })?.baseID == madePending?.id,
+      "明确切换工作起点才询问如何处理暂存虚节点")
+model.cancelRoute()
+check(model.revisionID == madePending?.id && model.isEditingDraft, "取消切换返回未提交节点")
+model.chooseRevision(madePending!)
+check(model.isEditingDraft && model.draftBody == "虚节点暂存内容", "返回虚节点继续编辑已暂存内容")
 
 model.commitSummary = "虚转实"
 check(model.commitVersion(), "虚节点可以正式提交")
@@ -494,6 +549,38 @@ check(model.selectedRevision?.id == tipTip, "放弃暂存回到来源分支当�
 check(model.isEditingDraft, "放弃暂存后回到可编辑的末节点")
 check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == tipTip,
       "放弃暂存后工作起点回到来源分支末节点")
+
+model.chooseRevision(tipRootRevision)
+model.showNewBranch(from: tipRoot)
+model.branchName = "切换前放弃"
+model.confirmSheet()
+let routeGhost = model.selectedRevision!
+model.draftBody = "将被放弃的暂存"
+model.requestRoute(.revision(tipTip))
+check(model.showRouteChoice, "有暂存节点时编辑其他末节点需先处理")
+model.discardRouteChanges()
+check(!store.revisions.contains { $0.id == routeGhost.id }, "放弃修改会删除暂存节点")
+check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == tipTip &&
+      model.draftBody == "第二版" && !model.showRouteChoice,
+      "放弃后切到目标节点并恢复其内容")
+
+model.draftBody = "普通未提交修改"
+model.requestRoute(.revision(madePending!.id))
+model.discardRouteChanges()
+check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == madePending?.id &&
+      model.draftBody == "虚节点暂存内容", "放弃普通草稿后切换并恢复目标版本")
+
+model.draftBody = "提交前修改"
+model.requestRoute(.revision(tipTip))
+model.commitThenRoute = true
+model.sheet = .commit
+model.commitSummary = "提交后切换测试"
+model.confirmSheet()
+check(store.revisions.contains { $0.body == "提交前修改" && !$0.pending },
+      "提交当前修改生成正式版本")
+check(store.prompts.first(where: { $0.id == tipPrompt })?.baseID == tipTip &&
+      model.draftBody == "第二版" && !model.showRouteChoice && model.pendingRoute == nil && !model.commitThenRoute,
+      "提交成功后切换到目标节点")
 
 // MARK: - 多窗格编辑
 
@@ -655,5 +742,64 @@ check(settings.pendingStorageSourcePath == nil, "启动迁移完成后清除标�
 settings.storageFolderPath = nil
 try? FileManager.default.removeItem(at: storageRoot)
 UserDefaults.standard.removePersistentDomain(forName: settingsSuite)
+
+// 同步接收新版本后，已打开的草稿窗格要跟随新的工作节点。
+let refreshSyncRoot = dir.appendingPathComponent("editor-sync", isDirectory: true)
+try FileManager.default.createDirectory(at: refreshSyncRoot, withIntermediateDirectories: true)
+let refreshSender = try LibraryStore(databaseURL: dir.appendingPathComponent("editor-sync-a.sqlite"))
+let refreshReceiver = try LibraryStore(databaseURL: dir.appendingPathComponent("editor-sync-b.sqlite"))
+let refreshSenderEngine = SyncEngine(store: refreshSender)
+_ = try refreshSenderEngine.configure(kind: "cloud", path: refreshSyncRoot.path)
+_ = try SyncEngine(store: refreshReceiver).configure(kind: "cloud", path: refreshSyncRoot.path)
+let refreshPromptID = try refreshSender.createDraftPrompt(folderID: nil)
+try refreshSender.saveDraft(promptID: refreshPromptID, title: "同步编辑器", body: "旧正文", tags: "")
+_ = try refreshSender.commit(promptID: refreshPromptID, versionName: "", summary: "初版", details: "")
+_ = try refreshSenderEngine.scanV2()
+let refreshModel = LibraryViewModel(store: refreshReceiver)
+refreshModel.autoSyncTick()
+let refreshLocalID = refreshReceiver.prompts.first!.id
+refreshModel.openPrompt(refreshLocalID)
+let refreshSession = refreshModel.activeSession!
+refreshSession.revisionID = refreshReceiver.prompts.first!.baseID
+check(refreshSession.isEditingDraft, "同步前窗格正在编辑工作草稿")
+try refreshSender.saveDraft(promptID: refreshPromptID, title: "同步编辑器", body: "新正文", tags: "")
+_ = try refreshSender.commit(promptID: refreshPromptID, versionName: "", summary: "新版", details: "")
+_ = try refreshSenderEngine.scanV2()
+refreshModel.autoSyncTick()
+check(refreshSession.draftBody == "新正文", "同步后当前编辑器正文自动刷新")
+check(refreshSession.revisionID == refreshReceiver.prompts.first!.baseID && refreshSession.isEditingDraft,
+      "同步后当前编辑器跟随新的工作节点")
+let previewID = refreshSession.revisions.first { $0.id != refreshSession.revisionID }!.id
+refreshSession.revisionID = previewID
+try refreshSender.saveDraft(promptID: refreshPromptID, title: "同步编辑器", body: "第三版正文", tags: "")
+_ = try refreshSender.commit(promptID: refreshPromptID, versionName: "", summary: "第三版", details: "")
+_ = try refreshSenderEngine.scanV2()
+refreshModel.autoSyncTick()
+check(refreshSession.revisionID == previewID && refreshSession.draftBody == "第三版正文",
+      "同步刷新保留用户主动查看的旧版本")
+
+// Mac 与 Go 在 macOS 上可直接打开同一个数据库；另一进程的写入没有同步事件。
+let sharedURL = dir.appendingPathComponent("shared-process.sqlite")
+let sharedWriter = try LibraryStore(databaseURL: sharedURL)
+let sharedID = try sharedWriter.createDraftPrompt(folderID: nil)
+try sharedWriter.saveDraft(promptID: sharedID, title: "跨进程刷新", body: "初始内容", tags: "")
+_ = try sharedWriter.commit(promptID: sharedID, versionName: "", summary: "", details: "")
+let sharedReader = try LibraryStore(databaseURL: sharedURL)
+let sharedModel = LibraryViewModel(store: sharedReader)
+sharedModel.openPrompt(sharedID)
+let sharedSession = sharedModel.activeSession!
+try sharedWriter.saveDraft(promptID: sharedID, title: "跨进程刷新", body: "另一进程更新", tags: "")
+_ = try sharedWriter.commit(promptID: sharedID, versionName: "", summary: "", details: "")
+sharedModel.autoSyncTick()
+check(sharedSession.draftBody == "另一进程更新", "共享数据库变化后无需切换提示词即刷新")
+check(sharedSession.revisions.count == 2 && sharedSession.revisionID == sharedReader.prompts.first?.baseID,
+      "共享数据库的新版本自动显示在当前编辑窗格")
+sharedSession.draftBody = "本机未保存输入"
+try sharedWriter.saveDraft(promptID: sharedID, title: "跨进程刷新", body: "再次更新", tags: "")
+sharedModel.autoSyncTick()
+check(sharedSession.draftBody == "本机未保存输入", "共享数据库刷新不覆盖未保存输入")
+sharedSession.draftBody = "另一进程更新"
+sharedModel.autoSyncTick()
+check(sharedSession.draftBody == "再次更新", "结束编辑后接收待刷新的数据库变化")
 
 print("View model tests passed")

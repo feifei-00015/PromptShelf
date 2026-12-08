@@ -205,6 +205,13 @@ export function OpenPanel(page: string): $CancellablePromise<void> {
 }
 
 /**
+ * PollExternalChanges refreshes the library when the other app writes the shared database.
+ */
+export function PollExternalChanges(): $CancellablePromise<boolean> {
+    return $Call.ByID(927344327);
+}
+
+/**
  * PreviewWorkbench builds the generated output for the preview window: cards
  * joined by a blank line, colour suffixes stripped, edits applied inside the
  * brackets. The same Go rules are used by copy and save-as-prompt.
@@ -292,6 +299,10 @@ export function SaveMetadata(req: $models.SaveMetadataRequest): $CancellableProm
 
 export function SaveQuickBall(req: $models.SaveQuickBallRequest): $CancellablePromise<domain$0.QuickBallSettings> {
     return $Call.ByID(4292160881, req);
+}
+
+export function SaveTags(req: $models.SaveTagsRequest): $CancellablePromise<$models.LibrarySnapshot> {
+    return $Call.ByID(1873834224, req);
 }
 
 export function SaveWorkbench(state: domain$0.WorkbenchState): $CancellablePromise<domain$0.WorkbenchState> {

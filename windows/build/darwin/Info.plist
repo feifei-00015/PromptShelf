@@ -3,7 +3,7 @@
 <plist version="1.0">
 	<dict>
 		<key>CFBundleExecutable</key>
-		<string>promptshelfwin</string>
+		<string>promptshelf</string>
 		<key>CFBundleGetInfoString</key>
 		<string>PromptShelf for Windows</string>
 		<key>CFBundleIconFile</key>

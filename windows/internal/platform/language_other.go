@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package platform
 
@@ -7,8 +7,7 @@ import (
 	"strings"
 )
 
-// SystemLanguage uses the POSIX locale environment on non-Windows hosts. This
-// is only used for development builds and tests.
+// SystemLanguage uses the POSIX locale environment on non-Windows hosts.
 func SystemLanguage() string {
 	value := os.Getenv("LC_ALL")
 	if value == "" {

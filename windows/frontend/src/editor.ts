@@ -1,22 +1,25 @@
 import { api, errorMessage } from './api';
 import {
   openCommitDialog, openMergeDialog, openNewBranchDialog, openPlaceholderSettings,
-  openRouteChoice, renderCompareContent,
+  renderCompareContent,
 } from './dialogs';
-import { tagColor, t } from './i18n';
+import { contrastColor, tagColor, t } from './i18n';
 import { createPlaceholderEditor, renderPlaceholderContent, type PlaceholderEditor } from './placeholder';
 import {
   activatePane, baseRevision, branchDisplayName, branchOf, checkoutRevision, closePane,
   copyPaneBody, createPromptNow, editableRevision, movePane, notify, paneDiffersFromBase,
   paneHasChanges, paneIsReadOnlyPreview, prepareDraftForNavigation, promptByID,
   purgePromptCompletely, revisionInPane, setPaneRefreshHandler,
-  runGraphAction, saveDraft, scheduleMetadataSave, state, tagList, versionLabel,
+  runGraphAction, saveDraft, scheduleMetadataSave, splitPrompt, state, tagList,
+  toggleFoldSelection, versionLabel, openPrompt,
 } from './state';
 import type { Revision } from './types';
 import type { PaneState } from './state';
 import {
   button, confirmDialog, formatTime, h, icon, mount, toast,
 } from './ui';
+
+const selectionSequence = new WeakMap<PaneState, number>();
 
 // Editor behaviour mirrors the macOS EditorPane: a read-only revision preview
 // keeps its own actions, compare replaces the pane in place, and a dirty draft
@@ -31,7 +34,7 @@ export function renderEditors(): HTMLElement {
   state.panes.forEach((pane, index) => {
     const wrapper = h('div', {
       class: `pane-wrap${pane.id === state.activePaneID ? ' active' : ''}`,
-      dataset: { paneIndex: String(index) },
+      dataset: { paneIndex: String(index), paneId: pane.id },
       ondragover: (event: DragEvent) => {
         if (event.dataTransfer?.types.includes('application/x-promptshelf-pane')) {
           event.preventDefault();
@@ -69,7 +72,7 @@ function renderGutter(index: number, trailing = false): HTMLElement {
       const payload = event.dataTransfer?.getData('application/x-promptshelf') ||
         event.dataTransfer?.getData('text/plain') || '';
       if (payload.startsWith('prompt:')) {
-        void import('./state').then(({ splitPrompt }) => splitPrompt(payload.slice(7), index));
+        void splitPrompt(payload.slice(7), index);
       }
     },
   }, h('span', { class: 'gutter-handle' }));
@@ -95,18 +98,19 @@ function renderEmptyState(): HTMLElement {
       recent.length ? h('div', { class: 'recent-list' },
         h('div', { class: 'section-label' }, t('最近编辑')),
         ...recent.map((prompt) => h('button', {
-          class: 'recent-item', onclick: () => void import('./state').then(({ openPrompt }) => openPrompt(prompt.id)),
+          class: 'recent-item', onclick: () => void openPrompt(prompt.id),
         }, icon('file', 14), h('span', {}, prompt.title || t('未命名提示词')),
         h('span', { class: 'muted small' }, formatTime(prompt.updatedAt))))) : null));
 }
 
 function iconAction(
-  name: string, title: string, disabled: boolean, onClick: () => void, active = false,
+  name: string, title: string, disabled: boolean, onClick: () => void,
+  label: string, active = false,
 ): HTMLButtonElement {
   return h('button', {
-    class: `icon-btn${active ? ' active' : ''}`, title, type: 'button', disabled,
+    class: `icon-btn text-action${active ? ' active' : ''}`, title, type: 'button', disabled,
     onclick: onClick,
-  }, icon(name, 16));
+  }, icon(name, 16), h('span', {}, label));
 }
 
 function renderPane(pane: PaneState, index: number): HTMLElement {
@@ -135,8 +139,6 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
       if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
     },
   }, icon('drag', 14));
-  const headTitle = h('div', { class: 'pane-title' }, pane.title || prompt.title || t('未命名提示词'));
-
   const actions = h('div', { class: 'pane-head-actions' });
   let saveBtn: HTMLButtonElement | null = null;
   let commitBtn: HTMLButtonElement | null = null;
@@ -149,44 +151,57 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
       compareParent ? (pane.comparing ? t('退出对照') : t('与上一版对照')) : t('首个版本没有上一版'),
       !compareParent,
       () => toggleCompare(pane, selected),
+      pane.comparing ? t('退出对照') : t('对照'),
       pane.comparing,
     );
     compareButton.dataset.action = 'compare';
     actions.appendChild(compareButton);
   }
   if (prompt.deletedAt === null) {
-    copyBtn = iconAction('copy', t('复制正文'), pane.body.length === 0, () => void copyPaneBody(pane));
+    copyBtn = iconAction('copy', t('复制正文'), (readOnly ? selected?.body : pane.body)?.length === 0,
+      () => void copyPaneBody(pane), t('复制'));
     actions.appendChild(copyBtn);
   }
   if (prompt.deletedAt === null && !readOnly) {
-    saveBtn = iconAction('save', t('暂存（Ctrl+S）'), !paneHasChanges(pane), () => void persist());
+    saveBtn = iconAction('save', t('暂存（Ctrl+S）'), !paneHasChanges(pane),
+      () => void persist(), t('暂存'));
     saveBtn.dataset.action = 'stage';
     actions.appendChild(saveBtn);
     commitBtn = iconAction('commit', commitTitle(pane), Boolean(commitBlockedReason(pane)), () => {
       openCommitDialog(pane);
-    });
+    }, t('提交'));
     actions.appendChild(commitBtn);
+  }
+  if (prompt.deletedAt === null && readOnly && selected && !pane.comparing) {
+    if (selected.archived) {
+      actions.appendChild(iconAction('restore', t('恢复灰色节点'), false,
+        () => { void runGraphAction(pane, api.unarchiveRevision, selected.id); }, t('恢复灰色节点')));
+    } else if (selected.locked) {
+      actions.appendChild(iconAction('unlock', t('解锁节点'), false,
+        () => { void runGraphAction(pane, api.unlockRevision, selected.id); }, t('解锁节点')));
+    } else {
+      actions.appendChild(iconAction('branch', t('新建分支'), false,
+        () => openNewBranchDialog(pane, selected), t('新建分支')));
+      actions.appendChild(iconAction('merge', t('合并分支'), false,
+        () => { void openMergeDialog(pane, selected); }, t('合并分支')));
+    }
   }
 
   const head = h('header', { class: 'pane-head' },
+    h('div', { class: 'pane-head-main' },
     h('div', { class: 'pane-head-left' },
       h('button', {
         class: 'icon-btn', title: t('关闭此提示词窗格'),
         onclick: () => void closePane(pane),
       }, icon('close', 14)),
-      handle,
-      h('div', { class: 'pane-title-block' },
-        headTitle,
-        h('div', { class: 'pane-subtitle' },
-          selected && !readOnly
-            ? h('span', { class: 'chip tip' }, icon(selected.pending ? 'sparkle' : 'pencil', 11),
-              selected.pending ? t('虚节点 · 暂存中') :
-                t('正在编辑「%@」的末节点', branchDisplayName(branchOf(pane, selected.branchID))))
-            : readOnly && selected
-              ? h('span', { class: 'chip preview' }, icon('eye', 11), t('只读预览 · %@', versionLabel(selected)))
-              : h('span', { class: 'chip' }, t('草稿')),
-          prompt.version > 0 ? h('span', { class: 'chip muted' }, `v${prompt.version}`) : null))),
-    actions);
+      handle),
+    actions));
+  if (prompt.deletedAt === null) {
+    head.appendChild(h('div', { class: 'metadata-bar' },
+      metadataButton('tag', t('标签'), pane.showTags, () => { pane.showTags = !pane.showTags; notify(); }),
+      metadataButton('quote', t('简介'), pane.showSummary, () => { pane.showSummary = !pane.showSummary; notify(); }),
+      metadataButton('person', t('作者'), pane.showAuthor, () => { pane.showAuthor = !pane.showAuthor; notify(); })));
+  }
   paneElement.appendChild(head);
 
   if (prompt.deletedAt !== null) {
@@ -208,9 +223,6 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
   const content = h('div', { class: 'pane-content' });
   if (selected?.pending) {
     content.appendChild(banner('sparkle', t('虚节点 · 暂存中；提交后才会变为正式节点'), 'info'));
-  } else if (selected) {
-    content.appendChild(banner('pencil', t('正在编辑「%@」的末节点；提交后会新增一个正式节点',
-      branchDisplayName(branchOf(pane, selected.branchID))), 'neutral'));
   }
   if (base && !editableRevision(pane, base) && !base.locked) {
     content.appendChild(banner('lock', t('当前工作起点不是分支末端。过去节点只能只读查看，请点击末节点或新建分支再修改。'), 'warn'));
@@ -222,43 +234,17 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
   const titleInput = h('input', {
     class: 'title-input', value: pane.title, placeholder: t('标题'),
     oninput: (event: Event) => {
+      const hadDraft = paneDiffersFromBase(pane);
       pane.title = (event.target as HTMLInputElement).value;
-      headTitle.textContent = pane.title || t('未命名提示词');
       refreshActions();
+      if (hadDraft !== paneDiffersFromBase(pane)) notify();
     },
     onfocus: () => { if (state.activePaneID !== pane.id) void activatePane(pane); },
   });
   content.appendChild(titleInput);
 
-  content.appendChild(h('div', { class: 'metadata-bar' },
-    metadataButton('tag', t('标签'), pane.showTags, () => { pane.showTags = !pane.showTags; notify(); }),
-    metadataButton('quote', t('简介'), pane.showSummary, () => { pane.showSummary = !pane.showSummary; notify(); }),
-    metadataButton('person', t('作者'), pane.showAuthor, () => { pane.showAuthor = !pane.showAuthor; notify(); })));
-
-  if (pane.showTags) content.appendChild(renderTagEditor(pane, () => refreshActions()));
-  if (pane.showSummary) {
-    content.appendChild(h('label', { class: 'field inline' },
-      h('span', {}, t('简介')),
-      h('textarea', {
-        class: 'text-area summary-input', rows: '2', value: pane.summary,
-        placeholder: t('【简要介绍一下提示词】'),
-        oninput: (event: Event) => {
-          pane.summary = (event.target as HTMLTextAreaElement).value;
-          scheduleMetadataSave(pane);
-        },
-      })));
-  }
-  if (pane.showAuthor) {
-    content.appendChild(h('label', { class: 'field inline' },
-      h('span', {}, t('作者')),
-      h('input', {
-        class: 'text-input', value: pane.author, placeholder: t('未填写作者'),
-        oninput: (event: Event) => {
-          pane.author = (event.target as HTMLInputElement).value;
-          scheduleMetadataSave(pane);
-        },
-      })));
-  }
+  content.appendChild(renderSharedMetadata(pane, editableRevision(pane, base)));
+  content.appendChild(h('hr', { class: 'editor-divider' }));
 
   // Body editor
   const editorHost = h('div', { class: 'editor-host' });
@@ -269,9 +255,11 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
     placeholder: t('在这里写提示词。用【名称】标出需要填写的位置。'),
     label: t('提示词正文'),
     onChange: (value, styles) => {
+      const hadDraft = paneDiffersFromBase(pane);
       pane.body = value;
       pane.styles = styles;
       refreshActions();
+      if (hadDraft !== paneDiffersFromBase(pane)) notify();
     },
     onFocus: () => { if (state.activePaneID !== pane.id) void activatePane(pane); },
   });
@@ -285,18 +273,11 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
   status = h('div', { class: 'editor-status' });
   function updateStatus(): void {
     if (!status) return;
-    const parent = branchOf(pane, base?.branchID ?? null);
     const dirty = paneHasChanges(pane);
     const label = pane.saveState === 'saving' ? t('正在保存…')
       : selected?.pending ? (dirty ? t('虚节点有未暂存修改') : t('虚节点已暂存'))
         : dirty ? t('有未暂存修改') : t('已暂存');
-    mount(status,
-      h('span', { class: `status-dot ${dirty || pane.saveState === 'saving' ? 'dirty' : 'clean'}` }),
-      h('span', {}, label),
-      h('span', { class: 'spacer' }),
-      h('span', { class: 'muted' }, t('分支：%@', branchDisplayName(parent))),
-      h('span', { class: 'muted' }, t('%lld 字 · %lld 行',
-        [...pane.body].length, pane.body.split('\n').length)));
+    mount(status, h('span', {}, label));
   }
 
   async function persist(): Promise<void> {
@@ -347,12 +328,62 @@ function commitTitle(pane: PaneState): string {
 
 function metadataButton(name: string, label: string, active: boolean, onClick: () => void): HTMLElement {
   return h('button', {
-    class: `meta-btn${active ? ' active' : ''}`, title: label, onclick: onClick,
-  }, icon(name, 14), h('span', {}, label));
+    class: `meta-btn${active ? ' active' : ''}`, title: label,
+    'aria-label': label, onclick: onClick,
+  }, icon(name, 14));
 }
 
-function renderTagEditor(pane: PaneState, onChange: () => void): HTMLElement {
-  const tags = tagList(pane.tags);
+function renderSharedMetadata(pane: PaneState, editable: boolean): HTMLElement {
+  const prompt = promptByID(pane.promptID);
+  const fields = h('div', { class: 'shared-metadata' });
+  if (pane.showTags) {
+    fields.appendChild(editable ? renderTagEditor(pane) : h('div', { class: 'tag-editor' },
+      ...tagList(prompt?.tags ?? pane.tags).map((tag) =>
+        h('span', { class: 'tag-pill', style: tagStyle(tag) }, tag))));
+  }
+  if (pane.showSummary) {
+    fields.appendChild(h('div', { class: 'metadata-summary' }, editable
+      ? h('textarea', {
+        class: 'summary-input', value: pane.summary,
+        placeholder: t('【简要介绍一下提示词】'),
+        oninput: (event: Event) => {
+          pane.summary = (event.target as HTMLTextAreaElement).value;
+          scheduleMetadataSave(pane);
+        },
+      })
+      : h('p', {}, prompt?.summary || t('【简要介绍一下提示词】'))));
+  }
+  if (pane.showAuthor) {
+    fields.appendChild(h('div', { class: 'metadata-author' },
+      icon('person', 14), editable
+        ? h('input', {
+          class: 'text-input metadata-author-input', value: pane.author, placeholder: t('作者'),
+          oninput: (event: Event) => {
+            pane.author = (event.target as HTMLInputElement).value;
+            scheduleMetadataSave(pane);
+          },
+        })
+        : h('span', {}, prompt?.author || t('作者'))));
+  }
+  return fields;
+}
+
+function renderTagEditor(pane: PaneState): HTMLElement {
+  const tags = tagList(promptByID(pane.promptID)?.tags ?? pane.tags);
+  const update = (next: string) => {
+    pane.tags = next;
+    void api.saveTags(pane.promptID, next).then((library) => {
+      state.library = library;
+      for (const other of state.panes) {
+        if (other.promptID === pane.promptID) other.tags = promptByID(pane.promptID)?.tags ?? next;
+      }
+      notify();
+    }).catch((error) => {
+      pane.tags = promptByID(pane.promptID)?.tags ?? '';
+      toast(errorMessage(error), 'error');
+      notify();
+    });
+  };
   const input = h('input', {
     class: 'tag-input', placeholder: t('输入标签后按回车'),
     onkeydown: (event: KeyboardEvent) => {
@@ -360,31 +391,39 @@ function renderTagEditor(pane: PaneState, onChange: () => void): HTMLElement {
       event.preventDefault();
       const value = input.value.trim().replaceAll(',', '，');
       if (!value || tags.includes(value)) { input.value = ''; return; }
-      pane.tags = [...tags, value].join(', ');
       input.value = '';
-      void saveDraft(pane).then(() => { onChange(); notify(); });
+      update([...tags, value].join(', '));
     },
   });
   return h('div', { class: 'tag-editor' },
-    ...tags.map((tag) => h('span', { class: 'tag-pill', style: `--tag-color:${tagColor(tag)}` },
+    ...tags.map((tag) => h('span', { class: 'tag-pill', style: tagStyle(tag) },
       tag,
       h('button', {
         class: 'tag-remove', title: t('移除'), onclick: () => {
-          pane.tags = tags.filter((item) => item !== tag).join(', ');
-          void saveDraft(pane).then(() => { onChange(); notify(); });
+          update(tags.filter((item) => item !== tag).join(', '));
         },
       }, icon('close', 10)))),
     h('label', { class: 'tag-add' }, icon('plus', 12), input));
 }
 
+function tagStyle(tag: string): string {
+  const color = tagColor(tag);
+  return `--tag-color:${color};--tag-ink:${contrastColor(color)}`;
+}
+
 function renderComparePane(pane: PaneState, revision: Revision): HTMLElement {
   const parent = revisionInPane(pane, revision.parentID);
   if (!parent) return h('div', { class: 'pane-content' }, t('首个版本没有上一版'));
-  if (!pane.compare || pane.compareFor !== revision.id) {
+  const compareKey = JSON.stringify([revision.id, parent.body, revision.body]);
+  if (pane.compareFor !== compareKey) {
+    pane.compare = null;
+    pane.compareFor = compareKey;
+    pane.compareLoading = false;
+  }
+  if (!pane.compare) {
     if (!pane.compareLoading) {
       pane.compareLoading = true;
-      pane.compareFor = revision.id;
-      void loadPaneCompare(pane, revision, parent.body);
+      void loadPaneCompare(pane, parent.body, revision.body, compareKey);
     }
     return h('div', { class: 'pane-content' }, h('div', { class: 'compare-loading' }, t('正在对照…')));
   }
@@ -396,19 +435,26 @@ function renderComparePane(pane: PaneState, revision: Revision): HTMLElement {
       h('button', {
         class: 'link-btn', onclick: () => { pane.comparing = false; notify(); },
       }, t('退出对照'))),
-    renderCompareContent(pane.compare));
+    renderSharedMetadata(pane, false),
+    renderCompareContent(pane.compare,
+      t('旧 #%lld%@', parent.number, parent.versionName ? ` · ${parent.versionName}` : ''),
+      t('新 #%lld%@', revision.number, revision.versionName ? ` · ${revision.versionName}` : '')));
 }
 
-async function loadPaneCompare(pane: PaneState, revision: Revision, oldBody: string): Promise<void> {
+async function loadPaneCompare(pane: PaneState, oldBody: string, newBody: string, compareKey: string): Promise<void> {
   try {
-    const result = await api.compare(oldBody, revision.body);
-    if (pane.compareFor === revision.id) pane.compare = result;
+    const result = await api.compare(oldBody, newBody);
+    if (pane.comparing && pane.compareFor === compareKey) pane.compare = result;
   } catch (error) {
-    toast(errorMessage(error), 'error');
-    pane.comparing = false;
+    if (pane.compareFor === compareKey) {
+      toast(errorMessage(error), 'error');
+      pane.comparing = false;
+    }
   } finally {
-    pane.compareLoading = false;
-    notify();
+    if (pane.compareFor === compareKey) {
+      pane.compareLoading = false;
+      notify();
+    }
   }
 }
 
@@ -423,72 +469,39 @@ function toggleCompare(pane: PaneState, revision: Revision): void {
 }
 
 function renderRevisionPreview(pane: PaneState, revision: Revision): HTMLElement {
+  const editing = baseRevision(pane);
+  const returnID = promptByID(pane.promptID)?.baseID ?? null;
+  const draftNotice = editing && paneDiffersFromBase(pane)
+    ? t('正在编辑「%@」的末节点；如需更改当前节点，需先提交「%@」的末节点',
+      branchDisplayName(branchOf(pane, editing.branchID)),
+      branchDisplayName(branchOf(pane, editing.branchID)))
+    : '';
   const content = h('div', { class: 'pane-content preview-content' },
-    h('div', { class: 'preview-banner' },
-      icon('eye', 15),
-      h('span', {}, revision.archived ? t('灰色节点') : revision.locked ? t('已上锁的节点') : t('只读预览')),
+    returnID && returnID !== revision.id ? h('div', { class: 'preview-banner' },
+      icon(draftNotice ? 'pencil' : 'eye', 15),
+      draftNotice ? h('span', {}, draftNotice) : null,
       h('span', { class: 'spacer' }),
       h('button', {
         class: 'link-btn', onclick: () => {
-          pane.revisionID = null;
+          selectionSequence.set(pane, (selectionSequence.get(pane) ?? 0) + 1);
+          pane.revisionID = returnID;
           notify();
         },
-      }, t('返回草稿'))),
+      }, t('返回正在编辑的节点'))) : null,
     h('h1', { class: 'preview-title' }, revision.title || t('未命名提示词')),
+    renderSharedMetadata(pane, false),
     h('div', { class: 'preview-meta' },
       h('span', {}, versionLabel(revision)),
       h('span', {}, branchDisplayName(branchOf(pane, revision.branchID))),
       h('span', {}, formatTime(revision.createdAt))),
-    h('div', { class: 'preview-body' }, renderPlaceholderContent(revision.body, revision.placeholderStyles,
-      state.prefs?.placeholderPalette ?? [])),
-    revision.summary ? h('div', { class: 'preview-note' }, h('strong', {}, t('简介')), revision.summary) : null,
+    h('div', { class: 'preview-readonly' }, icon('lock', 13),
+      t(revision.locked ? '已上锁 · 只读' : '过去节点只读；要修改请先新建分支')),
+    revision.summary ? h('div', { class: 'preview-note' }, h('strong', {}, t('简要备注')), revision.summary) : null,
     revision.details ? h('div', { class: 'preview-note' }, h('strong', {}, t('详细修改记录')), revision.details) : null,
-    h('div', { class: 'preview-actions' },
-      button(t('复制正文'), { icon: 'copy', disabled: revision.body.length === 0, onClick: () => {
-        void api.analyzeText(revision.body, revision.placeholderStyles, state.prefs?.placeholderPalette ?? [])
-          .then((analysis) => api.copyText(analysis.plainText))
-          .then(() => toast(t('已复制到剪贴板'), 'success', 1600))
-          .catch((error) => toast(errorMessage(error), 'error'));
-      } }),
-      revision.archived
-        ? button(t('恢复灰色节点'), { icon: 'restore', onClick: () => {
-          void runGraphAction(pane, api.unarchiveRevision, revision.id);
-        } })
-        : null,
-      revision.locked
-        ? button(t('解锁节点'), { icon: 'unlock', variant: 'soft', onClick: () => {
-          void runGraphAction(pane, api.unlockRevision, revision.id);
-        } })
-        : null,
-      !revision.archived && !revision.locked
-        ? button(t('在此新建分支'), { icon: 'branch', onClick: () => openNewBranchDialog(pane, revision) })
-        : null,
-      !revision.archived && !revision.locked
-        ? button(t('合并分支'), { icon: 'merge', onClick: () => { void openMergeDialog(pane, revision); } })
-        : null,
-      revision.archived
-        ? button(t('彻底删除'), { icon: 'trash', variant: 'danger', onClick: () => {
-          void (async () => {
-            if (!await confirmDialog(t('彻底删除这个灰色节点？'),
-              t('子版本和分支起点会接回父节点，删除后无法恢复。'), t('彻底删除'), true)) return;
-            try {
-              pane.graph = await api.purgeArchivedRevision(pane.promptID, revision.id);
-              await loadGraphPreservingSelection(pane);
-              notify();
-            } catch (error) {
-              toast(errorMessage(error), 'error');
-            }
-          })();
-        } })
-        : null));
+    h('hr', { class: 'editor-divider' }),
+    h('div', { class: 'preview-body' }, renderPlaceholderContent(revision.body, revision.placeholderStyles,
+      state.prefs?.placeholderPalette ?? [])));
   return content;
-}
-
-async function loadGraphPreservingSelection(pane: PaneState): Promise<void> {
-  pane.graph = await api.loadGraph(pane.promptID);
-  if (!revisionInPane(pane, pane.revisionID)) {
-    pane.revisionID = promptByID(pane.promptID)?.baseID ?? null;
-  }
 }
 
 function renderTrashPreview(pane: PaneState, prompt: NonNullable<ReturnType<typeof promptByID>>): HTMLElement {
@@ -531,17 +544,18 @@ function banner(name: string, text: string, kind: 'info' | 'warn' | 'neutral'): 
 }
 
 // Called by the version graph when a node is clicked. Clicking an older node
-// previews it read-only; clicking a branch tip previews it or moves the working
-// base after saving / discarding the current draft.
+// previews it read-only; a saved draft stays on its original base when
+// browsing another branch tip.
 export async function selectRevision(
   pane: PaneState, revision: Revision, extend: boolean,
 ): Promise<void> {
   if (extend) {
-    await import('./state').then(({ toggleFoldSelection }) =>
-      toggleFoldSelection(pane, revision.id, true));
+    await toggleFoldSelection(pane, revision.id, true);
     return;
   }
-  const prompt = promptByID(pane.promptID);
+  const sequence = (selectionSequence.get(pane) ?? 0) + 1;
+  selectionSequence.set(pane, sequence);
+  let prompt = promptByID(pane.promptID);
   if (!prompt) return;
   pane.foldSelection.clear();
   pane.comparing = false;
@@ -554,21 +568,17 @@ export async function selectRevision(
     notify();
     return;
   }
+  if (selectionSequence.get(pane) !== sequence) return;
+  prompt = promptByID(pane.promptID);
+  if (!prompt) return;
   if (revision.id === prompt.baseID) {
     pane.revisionID = revision.id;
     notify();
     return;
   }
-  if (!editableRevision(pane, revision)) {
+  if (!editableRevision(pane, revision) || paneDiffersFromBase(pane)) {
     pane.revisionID = revision.id;
     notify();
-    return;
-  }
-  if (paneDiffersFromBase(pane)) {
-    openRouteChoice(pane, {
-      onCommit: () => checkoutRevision(pane, revision.id),
-      onDiscard: () => checkoutRevision(pane, revision.id),
-    });
     return;
   }
   await checkoutRevision(pane, revision.id);

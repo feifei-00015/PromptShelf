@@ -4,7 +4,7 @@ import (
 	"embed"
 	"errors"
 	"log"
-	"math"
+	"runtime"
 	"sync"
 	"time"
 
@@ -120,10 +120,9 @@ func (h *wailsHost) ShowQuickBall() {
 	if h.quickBall == nil {
 		return
 	}
-	// macOS toggles the ball with the same shortcut; pressing it while the
-	// ball is open hides it instead of re-centering the window.
+	// Let the frontend clear its transparent frame before hiding the window.
 	if h.quickBall.IsVisible() {
-		h.HideQuickBall()
+		h.app.Event.Emit("quickball:close-requested", nil)
 		return
 	}
 	items, err := h.service.QuickBallItems()
@@ -139,73 +138,41 @@ func (h *wailsHost) ShowQuickBall() {
 	h.focusMu.Lock()
 	h.previousForeground = platform.ForegroundWindow()
 	h.focusMu.Unlock()
-	radius := 170.0
-	if len(items.Items) > 2 {
-		radius = math.Max(radius, 67/math.Sin(math.Pi/float64(len(items.Items))))
-	}
-	side := max(360, int(math.Ceil((radius+112)*2+40)))
-	width, height := side, side
 	x, y := platform.CursorPosition()
-
-	// Wails window coordinates are DIPs; the cursor is in physical pixels.
-	scale := 1.0
-	var workArea *application.Rect
+	// Use the current screen as a transparent canvas. macOS constrains normal
+	// window frames to the work area, which otherwise shifts the ring off the pointer.
+	var currentScreen *application.Screen
 	for _, screen := range h.app.Screen.GetAll() {
-		physical := screen.PhysicalBounds
-		if x >= physical.X && x <= physical.X+physical.Width &&
-			y >= physical.Y && y <= physical.Y+physical.Height {
-			if screen.ScaleFactor > 0 {
-				scale = float64(screen.ScaleFactor)
-			}
-			area := screen.WorkArea
-			workArea = &area
+		bounds := screen.PhysicalBounds
+		if runtime.GOOS == "darwin" {
+			bounds = screen.Bounds
+		}
+		if x >= bounds.X && x <= bounds.X+bounds.Width &&
+			y >= bounds.Y && y <= bounds.Y+bounds.Height {
+			currentScreen = screen
 			break
 		}
 	}
-	if workArea == nil {
-		if primary := h.app.Screen.GetPrimary(); primary != nil {
-			area := primary.WorkArea
-			workArea = &area
-			if primary.ScaleFactor > 0 {
-				scale = float64(primary.ScaleFactor)
+	if currentScreen == nil {
+		currentScreen = h.app.Screen.GetPrimary()
+	}
+	area := application.Rect{Width: quickBallSize, Height: quickBallSize}
+	if currentScreen != nil {
+		area = currentScreen.WorkArea
+		if runtime.GOOS == "windows" {
+			scale := float64(currentScreen.ScaleFactor)
+			if scale <= 0 {
+				scale = 1
 			}
+			x = currentScreen.Bounds.X + int(float64(x-currentScreen.PhysicalBounds.X)/scale)
+			y = currentScreen.Bounds.Y + int(float64(y-currentScreen.PhysicalBounds.Y)/scale)
 		}
 	}
-	if workArea != nil {
-		// Keep the ring within the work area; the frontend scales its stage.
-		limit := workArea.Width
-		if workArea.Height < limit {
-			limit = workArea.Height
-		}
-		limit -= 24
-		if limit < 400 {
-			limit = 400
-		}
-		if width > limit || height > limit {
-			width, height = limit, limit
-		}
-	}
-	h.quickBall.SetSize(width, height)
-	left := int(float64(x)/scale) - width/2
-	top := int(float64(y)/scale) - height/2
-	if workArea != nil {
-		if left < workArea.X {
-			left = workArea.X
-		}
-		if top < workArea.Y {
-			top = workArea.Y
-		}
-		if left+width > workArea.X+workArea.Width {
-			left = workArea.X + workArea.Width - width
-		}
-		if top+height > workArea.Y+workArea.Height {
-			top = workArea.Y + workArea.Height - height
-		}
-	}
-	h.quickBall.SetPosition(left, top)
+	h.quickBall.SetSize(area.Width, area.Height)
+	h.quickBall.SetPosition(area.X, area.Y)
 	h.quickBall.Show()
 	h.quickBall.Focus()
-	h.app.Event.Emit("quickball:opened", nil)
+	h.app.Event.Emit("quickball:opened", map[string]int{"x": x - area.X, "y": y - area.Y})
 }
 
 func (h *wailsHost) HideQuickBall() {
@@ -386,6 +353,7 @@ func main() {
 		Hidden:           true,
 		BackgroundType:   application.BackgroundTypeTransparent,
 		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+		Mac:              application.MacWindow{Backdrop: application.MacBackdropTransparent},
 		URL:              "/?window=quickball",
 		Windows: application.WindowsWindow{
 			HiddenOnTaskbar:                   true,

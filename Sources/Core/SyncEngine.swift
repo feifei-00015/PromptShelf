@@ -9,6 +9,10 @@ struct SyncChannel: Identifiable, Codable {
     let path: String
 }
 
+enum SyncFolderStatus {
+    case green, yellow, red
+}
+
 struct SyncEvent: Codable {
     let version: Int
     let channel: String
@@ -90,6 +94,19 @@ final class SyncEngine {
 
     func deactivate() throws { try db.execute("UPDATE sync_channels SET active = 0") }
 
+    func folderStatus(_ channel: SyncChannel) -> SyncFolderStatus {
+        let root = URL(fileURLWithPath: channel.path, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            return .red
+        }
+        let manifest = root.appendingPathComponent("PromptShelfSync/v1/manifest.json")
+        guard let data = try? Data(contentsOf: manifest),
+              let value = try? decoder.decode([String: String].self, from: data),
+              value["version"] == "1", value["channel"] == channel.id else { return .red }
+        return FileManager.default.isWritableFile(atPath: manifest.deletingLastPathComponent().path) ? .green : .yellow
+    }
+
     func scan() throws -> (sent: Int, received: Int) {
         guard let channel = try activeChannel() else { throw StoreError.invalidInput("请先选择同步目录") }
         let root = URL(fileURLWithPath: channel.path, isDirectory: true)
@@ -100,6 +117,7 @@ final class SyncEngine {
         let device = try deviceID()
         let events = root.appendingPathComponent("events", isDirectory: true)
         try FileManager.default.createDirectory(at: events, withIntermediateDirectories: true)
+        try db.execute("DELETE FROM sync_inbox WHERE channel_id = ? AND status = 'error' AND event_id LIKE 'invalid:%'", [channel.id])
         var received = 0
         let deviceDirs = try FileManager.default.contentsOfDirectory(at: events, includingPropertiesForKeys: nil)
         for dir in deviceDirs where dir.lastPathComponent != device {

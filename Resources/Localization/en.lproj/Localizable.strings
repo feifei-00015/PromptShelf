@@ -357,7 +357,7 @@
 "筛选标签：%@" = "Filter by tag: %@";
 "简介" = "Summary";
 "简介：写一段关于这条提示词的简短说明" = "Summary: a short description of this prompt";
-"简要备注（显示在版本树中）" = "Summary (shown in the version tree)";
+"简要备注（可选，显示在版本树中）" = "Short note (optional, shown in the version tree)";
 "简要备注：%@" = "Summary: %@";
 "纯文本" = "Plain Text";
 "继续编辑工作台" = "Keep Editing Workbench";
@@ -384,6 +384,7 @@
 "设置" = "Settings";
 "设置快捷键，在鼠标旁快速复制提示词" = "Set a shortcut to copy prompts next to the pointer";
 "该文件夹已有 prompts.sqlite，将直接使用它，当前数据不会合并到其中。退出并重新打开应用后生效。" = "This folder already contains prompts.sqlite and will be used as-is. Quit and reopen the app to apply.";
+"详细修改记录" = "Detailed change log";
 "详细备注：按 1、2、3 等条目记录具体修改" = "Details: list specific changes as 1, 2, 3…";
 "语言" = "Language";
 "请先在垃圾桶中恢复它所在的文件夹" = "Restore its folder from the trash first";

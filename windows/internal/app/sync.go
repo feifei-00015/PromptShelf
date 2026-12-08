@@ -16,6 +16,7 @@ type SyncStatusResult struct {
 	Channels []store.SyncChannel  `json:"channels"`
 	Active   *store.SyncChannel   `json:"active"`
 	Incoming []store.SyncIncoming `json:"incoming"`
+	Health   string               `json:"health"`
 }
 
 func (s *Service) SyncStatus() (SyncStatusResult, error) {
@@ -35,6 +36,7 @@ func (s *Service) syncStatusLocked() (SyncStatusResult, error) {
 	if err != nil {
 		return result, err
 	}
+	result.Health = store.SyncFolderStatus(result.Active)
 	result.Incoming, err = s.store.SyncIncomingV2()
 	return result, err
 }
@@ -78,7 +80,7 @@ func (s *Service) SyncApply(req SyncApplyRequest) (SyncStatusResult, error) {
 	if err := s.store.ApplySync(req.EventID, req.RemoteFields); err != nil {
 		return SyncStatusResult{}, err
 	}
-	s.emit("library:changed", nil)
+	s.emit("library:changed", "sync")
 	return s.syncStatusLocked()
 }
 

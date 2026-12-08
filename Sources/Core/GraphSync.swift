@@ -185,6 +185,7 @@ final class GraphSync {
         var received = 0
         let eventsURL = base.appendingPathComponent("events", isDirectory: true)
         try FileManager.default.createDirectory(at: eventsURL, withIntermediateDirectories: true)
+        try db.execute("DELETE FROM sync_graph_inbox WHERE channel_id = ? AND status = 'error' AND event_id LIKE 'invalid:%'", [channel.id])
         for dir in try FileManager.default.contentsOfDirectory(at: eventsURL, includingPropertiesForKeys: nil) where dir.lastPathComponent != device {
             for file in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
                 do {

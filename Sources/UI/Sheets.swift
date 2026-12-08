@@ -10,7 +10,7 @@ struct FormSheet: View {
             Text(LocalizedStringKey(kind.title)).font(.headline)
             switch kind {
             case .commit:
-                TextField("简要备注（显示在版本树中）", text: $model.commitSummary)
+                TextField("简要备注（可选，显示在版本树中）", text: $model.commitSummary)
                 Text("详细备注：按 1、2、3 等条目记录具体修改")
                     .font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $model.commitDetails)
@@ -119,7 +119,7 @@ struct EditorFormSheet: View {
             Text(LocalizedStringKey(kind.title)).font(.headline)
             switch kind {
             case .commit:
-                TextField("简要备注（显示在版本树中）", text: $session.commitSummary)
+                TextField("简要备注（可选，显示在版本树中）", text: $session.commitSummary)
                 Text("详细备注：按 1、2、3 等条目记录具体修改")
                     .font(.caption).foregroundStyle(.secondary)
                 TextEditor(text: $session.commitDetails)

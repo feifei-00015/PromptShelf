@@ -41,6 +41,7 @@ export type {
     SaveDraftResult,
     SaveMetadataRequest,
     SaveQuickBallRequest,
+    SaveTagsRequest,
     SaveWorkbenchAsPromptRequest,
     SyncApplyRequest,
     SyncConfigureRequest,

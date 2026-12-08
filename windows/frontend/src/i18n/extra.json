@@ -24,25 +24,30 @@
     "ja": "%lld 件",
     "ko": "%lld개 결과"
   },
+  "%lld/10 已设置": {
+    "en": "%lld/10 set",
+    "ja": "%lld/10 設定済み",
+    "ko": "%lld/10 설정됨"
+  },
+  "Esc 或点空白处关闭；复制后切回原来的应用，直接粘贴。": {
+    "en": "Press Esc or click outside to close. After copying, switch back to the other app and paste.",
+    "ja": "Esc または余白をクリックして閉じます。コピー後、元のアプリに戻って貼り付けます。",
+    "ko": "Esc를 누르거나 바깥을 클릭해 닫습니다. 복사 후 원래 앱으로 돌아가 붙여넣으세요."
+  },
   "PromptShelf 无法启动": {
     "en": "PromptShelf could not start",
     "ja": "PromptShelf を起動できません",
     "ko": "PromptShelf를 시작할 수 없습니다"
-  },
-  "Windows 上按这个组合键在鼠标旁唤出；再按一次或 Esc 关闭。": {
-    "en": "Press this shortcut on Windows to open the ball at the pointer; press it again or Esc to close.",
-    "ja": "Windows ではこのショートカットでマウス位置に表示します。もう一度押すか Esc で閉じます。",
-    "ko": "Windows에서 이 단축키로 마우스 위치에 표시합니다. 다시 누르거나 Esc로 닫습니다."
   },
   "Windows 版 · Go + Wails · WebView2": {
     "en": "Windows build · Go + Wails · WebView2",
     "ja": "Windows 版 · Go + Wails · WebView2",
     "ko": "Windows 버전 · Go + Wails · WebView2"
   },
-  "「跟随系统」会随 Windows 的浅色／深色模式自动切换。": {
-    "en": "Follow System switches automatically with Windows light/dark mode.",
-    "ja": "「システムに従う」は Windows のライト／ダークモードに合わせて自動で切り替わります。",
-    "ko": "\"시스템 설정 따르기\"는 Windows 라이트/다크 모드에 따라 자동으로 전환됩니다."
+  "「跟随系统」会随系统的浅色／深色模式自动切换。": {
+    "en": "Follow System switches with the system light/dark mode.",
+    "ja": "「システムに従う」はシステムのライト／ダークモードに合わせて切り替わります。",
+    "ko": "시스템 설정 따르기는 시스템의 라이트/다크 모드에 맞춰 전환됩니다."
   },
   "上锁节点": {
     "en": "Lock node",
@@ -64,6 +69,11 @@
     "ja": "プロンプトから",
     "ko": "프롬프트에서"
   },
+  "从提示词添加": {
+    "en": "Add from prompt",
+    "ja": "プロンプトから追加",
+    "ko": "프롬프트에서 추가"
+  },
   "从提示词添加卡片": {
     "en": "Add card from prompt",
     "ja": "プロンプトからカードを追加",
@@ -79,10 +89,30 @@
     "ja": "ブランチ末端に未提交の仮ノードが作成され、保存はこのノードだけを更新します。",
     "ko": "브랜치 끝에 미제출 가상 노드가 생기며, 저장은 이 노드만 갱신합니다."
   },
+  "位置": {
+    "en": "Location",
+    "ja": "場所",
+    "ko": "위치"
+  },
   "保存草稿（Ctrl+S）": {
     "en": "Save draft (Ctrl+S)",
     "ja": "下書きを保存（Ctrl+S）",
     "ko": "초안 저장(Ctrl+S)"
+  },
+  "保留": {
+    "en": "Keep",
+    "ja": "保持",
+    "ko": "유지"
+  },
+  "保留本机，忽略这次变更": {
+    "en": "Keep local copy and ignore this change",
+    "ja": "ローカルを保持し、この変更を無視",
+    "ko": "로컬 유지, 이번 변경 무시"
+  },
+  "修改前": {
+    "en": "Before change",
+    "ja": "変更前",
+    "ko": "변경 전"
   },
   "全局快捷键": {
     "en": "Global shortcut",
@@ -118,6 +148,11 @@
     "en": "Branch: %@",
     "ja": "ブランチ：%@",
     "ko": "브랜치: %@"
+  },
+  "切换到": {
+    "en": "Switch to",
+    "ja": "切り替え先",
+    "ko": "전환 대상"
   },
   "切换前可以提交当前修改，也可以放弃后切换。": {
     "en": "You can commit the current changes or discard them before switching.",
@@ -179,6 +214,11 @@
     "ja": "設定を開く",
     "ko": "설정 열기"
   },
+  "另一台设备": {
+    "en": "Another device",
+    "ja": "別のデバイス",
+    "ko": "다른 기기"
+  },
   "另存为提示词": {
     "en": "Save as prompt",
     "ja": "プロンプトとして保存",
@@ -199,6 +239,21 @@
     "ja": "読み取り専用 · %@",
     "ko": "읽기 전용 · %@"
   },
+  "召唤后：悬停选中，点卡片复制；Tab / Shift+Tab 切换，Enter 复制，数字键直接复制对应栏位。": {
+    "en": "Once open: hover to select, click a card to copy; use Tab / Shift+Tab to switch, Enter to copy, or a number key to copy that slot.",
+    "ja": "表示後：ホバーで選択、カードをクリックしてコピー。Tab / Shift+Tab で切り替え、Enter でコピー、数字キーで対応する欄をコピーします。",
+    "ko": "열린 뒤: 마우스를 올려 선택하고 카드를 클릭해 복사하세요. Tab / Shift+Tab으로 이동, Enter로 복사, 숫자 키로 해당 슬롯을 복사합니다."
+  },
+  "可配合同步文件夹使用的网盘": {
+    "en": "Cloud drives compatible with a sync folder",
+    "ja": "同期フォルダーと併用できるクラウドドライブ",
+    "ko": "동기화 폴더와 함께 쓸 수 있는 클라우드 드라이브"
+  },
+  "右侧功能区可以放版本树、工作台、快捷球或同步设置。": {
+    "en": "The right panel can show the version tree, workbench, quick ball, or sync settings.",
+    "ja": "右側のパネルにはバージョンツリー、ワークベンチ、クイックボール、同期設定を表示できます。",
+    "ko": "오른쪽 패널에 버전 트리, 워크벤치, 퀵볼 또는 동기화 설정을 표시할 수 있습니다."
+  },
   "右侧功能区可以放版本树、工作台或快捷球设置。": {
     "en": "The right panel can host the version tree, workbench or quick ball settings.",
     "ja": "右パネルにはバージョン履歴、ワークベンチ、クイックボール設定を表示できます。",
@@ -214,10 +269,35 @@
     "ja": "ブランチをマージ…",
     "ko": "브랜치 병합…"
   },
+  "同步文件夹": {
+    "en": "Sync folder",
+    "ja": "同期フォルダー",
+    "ko": "동기화 폴더"
+  },
+  "同步文件夹 → 变更文件": {
+    "en": "Sync folder → change file",
+    "ja": "同期フォルダー → 変更ファイル",
+    "ko": "동기화 폴더 → 변경 파일"
+  },
+  "同步方式": {
+    "en": "Sync method",
+    "ja": "同期方法",
+    "ko": "동기화 방식"
+  },
+  "同步目录或协议无效": {
+    "en": "Sync folder or protocol is invalid",
+    "ja": "同期フォルダーまたはプロトコルが無効です",
+    "ko": "동기화 폴더 또는 프로토콜이 올바르지 않습니다"
+  },
   "名称": {
     "en": "Name",
     "ja": "名前",
     "ko": "이름"
+  },
+  "启用此目录": {
+    "en": "Enable this folder",
+    "ja": "このフォルダーを有効にする",
+    "ko": "이 폴더 사용"
   },
   "唤出快捷球": {
     "en": "Open quick ball",
@@ -243,6 +323,11 @@
     "en": "New prompt in folder",
     "ja": "フォルダー内に新しいプロンプト",
     "ko": "폴더에 새 프롬프트"
+  },
+  "在文件管理器中显示": {
+    "en": "Show in file manager",
+    "ja": "ファイルマネージャーで表示",
+    "ko": "파일 관리자에서 보기"
   },
   "在此新建分支": {
     "en": "New branch here",
@@ -309,6 +394,11 @@
     "ja": "完全カバー",
     "ko": "전체 포함"
   },
+  "对应提示词尚未同步 → 版本树": {
+    "en": "Prompt has not synced → version tree",
+    "ja": "該当プロンプトは未同期 → バージョンツリー",
+    "ko": "해당 프롬프트가 동기화되지 않음 → 버전 트리"
+  },
   "导入并替换": {
     "en": "Import and replace",
     "ja": "インポートして置換",
@@ -328,6 +418,16 @@
     "en": "Export this folder",
     "ja": "このフォルダーをエクスポート",
     "ko": "이 폴더 내보내기"
+  },
+  "尚未同步的文件夹": {
+    "en": "Folder has not synced",
+    "ja": "未同期のフォルダー",
+    "ko": "동기화되지 않은 폴더"
+  },
+  "尚未选择目录": {
+    "en": "No folder selected",
+    "ja": "フォルダー未選択",
+    "ko": "폴더를 선택하지 않음"
   },
   "展开功能区": {
     "en": "Expand function panel",
@@ -369,6 +469,16 @@
     "ja": "新しい下書きとして保存しました",
     "ko": "새 초안으로 저장됨"
   },
+  "已删除": {
+    "en": "Deleted",
+    "ja": "削除済み",
+    "ko": "삭제됨"
+  },
+  "已发布": {
+    "en": "Published",
+    "ja": "公開済み",
+    "ko": "게시됨"
+  },
   "已合并到目标分支": {
     "en": "Merged into the target branch",
     "ja": "対象ブランチにマージしました",
@@ -389,6 +499,11 @@
     "ja": "既定の場所に戻しました",
     "ko": "기본 위치로 복원됨"
   },
+  "已移入垃圾桶": {
+    "en": "Moved to Trash",
+    "ja": "ゴミ箱に移動済み",
+    "ko": "휴지통으로 이동됨"
+  },
   "当前": {
     "en": "Current",
     "ja": "現在",
@@ -398,6 +513,11 @@
     "en": "Permanently delete gray node",
     "ja": "グレーノードを完全削除",
     "ko": "회색 노드 영구 삭제"
+  },
+  "待处理与异常": {
+    "en": "Pending and issues",
+    "ja": "保留中と問題",
+    "ko": "대기 중 및 문제"
   },
   "快捷球还没有设置提示词": {
     "en": "No prompts in the quick ball yet",
@@ -434,6 +554,11 @@
     "ja": "完成品はプレースホルダーと色を保ったまま新しい下書きとして保存されます。",
     "ko": "결과는 자리표시자와 색을 유지한 채 새 초안으로 저장됩니다."
   },
+  "所属文件夹尚未同步": {
+    "en": "Containing folder has not synced",
+    "ja": "所属フォルダーは未同期です",
+    "ko": "상위 폴더가 동기화되지 않았습니다"
+  },
   "所有提示词共用这套颜色；（cN）序号对应这里的第 N 个颜色，最多 20 色。": {
     "en": "All prompts share this palette; (cN) refers to the Nth color here, up to 20.",
     "ja": "全プロンプトでこの色を共有します。（cN）はここの N 番目の色（最大 20）です。",
@@ -453,6 +578,11 @@
     "en": "Open in a separate window",
     "ja": "独立ウィンドウで開く",
     "ko": "별도 창으로 열기"
+  },
+  "技术详情": {
+    "en": "Technical details",
+    "ja": "技術的な詳細",
+    "ko": "기술 세부정보"
   },
   "把左侧提示词拖进栏位，或点击栏位选择。复制时会去掉占位符标记。": {
     "en": "Drag prompts from the left into a slot, or click a slot to choose. Copying strips placeholder brackets.",
@@ -503,6 +633,16 @@
     "en": "Drag to reorder panes",
     "ja": "ドラッグでペイン順を変更",
     "ko": "끌어서 창 순서 변경"
+  },
+  "拖动调整高度": {
+    "en": "Drag to resize height",
+    "ja": "ドラッグして高さを調整",
+    "ko": "드래그하여 높이 조절"
+  },
+  "按这个组合键在鼠标旁唤出；再按一次或 Esc 关闭。": {
+    "en": "Press this shortcut to open by the pointer; press it again or Esc to close.",
+    "ja": "このショートカットでポインターのそばに表示します。もう一度押すか Esc で閉じます。",
+    "ko": "이 단축키로 마우스 옆에 표시합니다. 다시 누르거나 Esc로 닫습니다."
   },
   "提交会保存当前草稿并生成一个不可变的版本快照。": {
     "en": "Committing saves the current draft and creates an immutable version snapshot.",
@@ -564,6 +704,11 @@
     "ja": "フォルダー、サブフォルダー、プロンプトは完全に削除されます。",
     "ko": "폴더, 하위 폴더, 프롬프트가 영구 삭제됩니다."
   },
+  "文件夹已修改": {
+    "en": "Folder changed",
+    "ja": "フォルダーを変更しました",
+    "ko": "폴더가 변경됨"
+  },
   "新建子文件夹": {
     "en": "New subfolder",
     "ja": "新しいサブフォルダー",
@@ -574,10 +719,20 @@
     "ja": "空のカードを作成するか、左のプロンプトをドラッグします。",
     "ko": "빈 카드를 만들거나 왼쪽 프롬프트를 끌어오세요."
   },
+  "无附加信息": {
+    "en": "No additional details",
+    "ja": "追加情報なし",
+    "ko": "추가 정보 없음"
+  },
   "显示颜色": {
     "en": "Show colours",
     "ja": "色を表示",
     "ko": "색상 표시"
+  },
+  "暂停": {
+    "en": "Pause",
+    "ja": "一時停止",
+    "ko": "일시 중지"
   },
   "暂存草稿": {
     "en": "Stage draft",
@@ -588,6 +743,11 @@
     "en": "Stage (Ctrl+S)",
     "ja": "一時保存 (Ctrl+S)",
     "ko": "임시 저장 (Ctrl+S)"
+  },
+  "暂无": {
+    "en": "None yet",
+    "ja": "まだありません",
+    "ko": "아직 없음"
   },
   "更多": {
     "en": "More",
@@ -604,6 +764,11 @@
     "ja": "最近の編集",
     "ko": "최근 편집"
   },
+  "有待处理的同步异常": {
+    "en": "Sync issues need attention",
+    "ja": "対処が必要な同期の問題があります",
+    "ko": "처리가 필요한 동기화 문제가 있습니다"
+  },
   "有未保存的修改": {
     "en": "Unsaved changes",
     "ja": "未保存の変更",
@@ -613,6 +778,11 @@
     "en": "No author",
     "ja": "作者未設定",
     "ko": "작성자 없음"
+  },
+  "未移入垃圾桶": {
+    "en": "Not in Trash",
+    "ja": "ゴミ箱にはありません",
+    "ko": "휴지통에 없음"
   },
   "末端 %@": {
     "en": "Tip %@",
@@ -624,10 +794,25 @@
     "ja": "ローカルプロンプトライブラリ",
     "ko": "로컬 프롬프트 라이브러리"
   },
+  "本机": {
+    "en": "This device",
+    "ja": "このデバイス",
+    "ko": "이 기기"
+  },
+  "本机目录可读写，同步检查正常；未验证远端状态": {
+    "en": "Local folder is readable and writable; sync check passed. Remote status is unverified.",
+    "ja": "ローカルフォルダーは読み書き可能で、同期チェックに成功しました。リモートの状態は未確認です。",
+    "ko": "로컬 폴더를 읽고 쓸 수 있으며 동기화 검사를 통과했습니다. 원격 상태는 확인되지 않았습니다."
+  },
   "来源：%@": {
     "en": "Source: %@",
     "ja": "ソース：%@",
     "ko": "원본: %@"
+  },
+  "查看完整内容": {
+    "en": "View full content",
+    "ja": "全文を見る",
+    "ko": "전체 내용 보기"
   },
   "标签": {
     "en": "Tags",
@@ -673,6 +858,11 @@
     "en": "Editing the tip of “%@”",
     "ja": "「%@」の末端を編集中",
     "ko": "“%@”의 끝 노드 편집 중"
+  },
+  "正在编辑「%@」的末节点；如需更改当前节点，需先提交「%@」的末节点": {
+    "en": "Editing the tip of “%@”; to change this node, first commit the tip of “%@”.",
+    "ja": "「%@」の末端ノードを編集中です。このノードを変更するには、まず「%@」の末端ノードをコミットしてください。",
+    "ko": "“%@”의 마지막 노드를 편집 중입니다. 이 노드를 변경하려면 먼저 “%@”의 마지막 노드를 커밋하세요."
   },
   "正在载入版本树…": {
     "en": "Loading version tree…",
@@ -744,6 +934,16 @@
     "ja": "バージョンをコミットしました",
     "ko": "버전이 커밋됨"
   },
+  "版本树已修改": {
+    "en": "Version tree changed",
+    "ja": "バージョンツリーを変更しました",
+    "ko": "버전 트리가 변경됨"
+  },
+  "版本节点": {
+    "en": "Version node",
+    "ja": "バージョンノード",
+    "ko": "버전 노드"
+  },
   "生成一条新的草稿，不会提交版本，也不会修改工作台里的卡片。": {
     "en": "Creates a new draft without committing or changing the workbench cards.",
     "ja": "新しい下書きを作成します。コミットやカードの変更は行いません。",
@@ -758,6 +958,11 @@
     "en": "Language",
     "ja": "表示言語",
     "ko": "인터페이스 언어"
+  },
+  "目录可访问，同步尚未就绪": {
+    "en": "Folder is accessible; sync is not ready",
+    "ja": "フォルダーにはアクセスできますが、同期の準備ができていません",
+    "ko": "폴더에 접근할 수 있지만 동기화가 준비되지 않았습니다"
   },
   "确定": {
     "en": "OK",
@@ -783,6 +988,11 @@
     "en": "Empty slot",
     "ja": "空きスロット",
     "ko": "빈 슬롯"
+  },
+  "立即检查": {
+    "en": "Check now",
+    "ja": "今すぐ確認",
+    "ko": "지금 확인"
   },
   "第 %lld 版": {
     "en": "Version %lld",
@@ -829,6 +1039,11 @@
     "ja": "パレットを編集",
     "ko": "팔레트 편집"
   },
+  "网盘": {
+    "en": "Cloud drive",
+    "ja": "クラウドドライブ",
+    "ko": "클라우드 드라이브"
+  },
   "草稿": {
     "en": "Draft",
     "ja": "下書き",
@@ -859,6 +1074,16 @@
     "ja": "詳細な変更履歴（任意）",
     "ko": "상세 변경 기록(선택)"
   },
+  "请先关闭编辑窗格，再确认另一台设备的删除": {
+    "en": "Close the editing pane before confirming deletion from another device",
+    "ja": "別のデバイスでの削除を確認する前に、編集ペインを閉じてください",
+    "ko": "다른 기기의 삭제를 확인하기 전에 편집 창을 닫으세요"
+  },
+  "请先暂存或关闭正在编辑的提示词，再确认另一台设备的变更": {
+    "en": "Save or close the prompt you are editing before confirming the change from another device",
+    "ja": "別のデバイスからの変更を確認する前に、編集中のプロンプトを保存するか閉じてください",
+    "ko": "다른 기기의 변경을 확인하기 전에 편집 중인 프롬프트를 저장하거나 닫으세요"
+  },
   "请按下新的组合键…": {
     "en": "Press the new shortcut…",
     "ja": "新しいショートカットを押してください…",
@@ -878,6 +1103,11 @@
     "en": "Type a tag and press Enter",
     "ja": "タグを入力して Enter",
     "ko": "태그 입력 후 Enter"
+  },
+  "返回正在编辑的节点": {
+    "en": "Return to editing node",
+    "ja": "編集中のノードに戻る",
+    "ko": "편집 중인 노드로 돌아가기"
   },
   "返回草稿": {
     "en": "Back to draft",
@@ -929,6 +1159,11 @@
     "ja": "データベースを選択",
     "ko": "데이터베이스 선택"
   },
+  "选择本地目录": {
+    "en": "Choose local folder",
+    "ja": "ローカルフォルダーを選択",
+    "ko": "로컬 폴더 선택"
+  },
   "选择栏位 %lld 的提示词": {
     "en": "Choose a prompt for slot %lld",
     "ja": "スロット %lld のプロンプトを選択",
@@ -954,6 +1189,21 @@
     "ja": "プロンプト名を変更",
     "ko": "프롬프트 이름 바꾸기"
   },
+  "重新检查": {
+    "en": "Check again",
+    "ja": "再確認",
+    "ko": "다시 확인"
+  },
+  "项": {
+    "en": "items",
+    "ja": "件",
+    "ko": "개"
+  },
+  "项，收到": {
+    "en": "items, received",
+    "ja": "件、受信",
+    "ko": "개, 수신"
+  },
   "预览": {
     "en": "Preview",
     "ja": "プレビュー",
@@ -978,5 +1228,10 @@
     "en": "Invalid accent color",
     "ja": "ハイライト色の形式が正しくありません",
     "ko": "강조 색상 형식이 올바르지 않습니다"
+  },
+  "（空）": {
+    "en": "(empty)",
+    "ja": "（空）",
+    "ko": "(비어 있음)"
   }
 }

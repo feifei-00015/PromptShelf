@@ -22,6 +22,9 @@ export interface SyncIncoming {
     "status": string;
     "reason": string;
     "title": string;
+    "localID"?: string;
+    "folderID"?: string | null;
+    "labels"?: { [_ in string]?: string } | null;
 }
 
 export interface SyncScanResult {

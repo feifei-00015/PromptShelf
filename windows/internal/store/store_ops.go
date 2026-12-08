@@ -267,6 +267,16 @@ func (s *Store) SaveMetadata(promptID int64, summary, author string) error {
 	return s.Reload()
 }
 
+func (s *Store) SaveTags(promptID int64, tags string) error {
+	if _, ok := s.prompt(promptID); !ok {
+		return domain.InvalidInput("提示词不存在")
+	}
+	if err := s.UpdateTags(promptID, domain.NormalizeTags(tags)); err != nil {
+		return err
+	}
+	return s.Reload()
+}
+
 func (s *Store) MovePrompt(promptID int64, folderID *int64) error {
 	if err := s.MovePromptRecord(promptID, folderID); err != nil {
 		return err
@@ -379,7 +389,7 @@ func (s *Store) Commit(promptID int64, versionName, summary, details string) (in
 	}
 
 	if base != nil && base.Title == title && base.Body == prompt.Body &&
-		base.Tags == prompt.Tags && domain.SameStyles(base.PlaceholderStyles, prompt.PlaceholderStyles) {
+		domain.SameStyles(base.PlaceholderStyles, prompt.PlaceholderStyles) {
 		return 0, domain.InvalidInput("内容与工作起点相同，无需提交")
 	}
 

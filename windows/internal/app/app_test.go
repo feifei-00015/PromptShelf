@@ -58,6 +58,47 @@ func newTestService(t *testing.T, host *fakeHost) *Service {
 	return service
 }
 
+func TestPollExternalChanges(t *testing.T) {
+	service := newTestService(t, &fakeHost{})
+	other, err := store.OpenStore(service.store.Path(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	changed, err := service.PollExternalChanges()
+	if err != nil || changed {
+		t.Fatalf("initial poll: changed=%v err=%v", changed, err)
+	}
+	id, err := other.CreateDraftPrompt(nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.SaveDraft(id, "跨进程刷新", "另一进程更新", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	changed, err = service.PollExternalChanges()
+	if err != nil || !changed {
+		t.Fatalf("external poll: changed=%v err=%v", changed, err)
+	}
+	library, err := service.GetLibrary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, prompt := range library.Prompts {
+		if prompt.ID == id && prompt.Body == "另一进程更新" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("external draft change was not loaded")
+	}
+	changed, err = service.PollExternalChanges()
+	if err != nil || changed {
+		t.Fatalf("unchanged poll: changed=%v err=%v", changed, err)
+	}
+}
+
 func TestQuitAppForwardsToHost(t *testing.T) {
 	host := &fakeHost{}
 	service := newTestService(t, host)

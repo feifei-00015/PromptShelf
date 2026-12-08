@@ -87,12 +87,12 @@ final class EditorSession: ObservableObject, Identifiable {
         isLoadingPrompt = true
         defer { isLoadingPrompt = false }
         if let prompt = selectedPrompt {
-            title = prompt.title
-            draftBody = prompt.body
-            tags = prompt.tags
-            summary = prompt.summary
-            author = prompt.author
-            placeholderStyles = prompt.placeholderStyles
+            if title != prompt.title { title = prompt.title }
+            if draftBody != prompt.body { draftBody = prompt.body }
+            if tags != prompt.tags { tags = prompt.tags }
+            if summary != prompt.summary { summary = prompt.summary }
+            if author != prompt.author { author = prompt.author }
+            if placeholderStyles != prompt.placeholderStyles { placeholderStyles = prompt.placeholderStyles }
         } else {
             title = ""
             draftBody = ""
@@ -100,6 +100,14 @@ final class EditorSession: ObservableObject, Identifiable {
             summary = ""
             author = ""
             placeholderStyles = []
+        }
+    }
+
+    func refreshAfterSync(wasEditingDraft: Bool) throws {
+        refreshDraftFields()
+        try loadGraph()
+        if wasEditingDraft || (revisionID != nil && selectedRevision == nil) {
+            revisionID = selectedPrompt?.baseID
         }
     }
 
@@ -112,9 +120,9 @@ final class EditorSession: ObservableObject, Identifiable {
     /// 只刷新版本树数据，不动用户正在编辑的草稿。
     func loadGraph() throws {
         try store.loadRevisions(for: promptID)
-        revisions = store.revisions
-        branches = store.branches
-        foldGroups = store.foldGroups
+        if revisions != store.revisions { revisions = store.revisions }
+        if branches != store.branches { branches = store.branches }
+        if foldGroups != store.foldGroups { foldGroups = store.foldGroups }
     }
 
     /// 激活窗格时调用。若没有未保存改动，也同步一次草稿，避免外部数据变化后显示旧内容。
@@ -156,7 +164,17 @@ final class EditorSession: ObservableObject, Identifiable {
 
     var isEditingDraft: Bool {
         guard let revision = selectedRevision else { return true }
-        return canEditRevision(revision)
+        return revision.id == selectedPrompt?.baseID && canEditRevision(revision)
+    }
+
+    var draftNodeID: Int? {
+        let editedPending = baseRevision.map { base in
+            guard base.pending,
+                  let parent = revisions.first(where: { $0.id == base.parentID }) else { return false }
+            return base.title != parent.title || base.body != parent.body ||
+                base.placeholderStyles != parent.placeholderStyles
+        } ?? false
+        return (draftDiffersFromBase || editedPending) ? selectedPrompt?.baseID : nil
     }
 
     var baseRevisionEditable: Bool {
@@ -172,7 +190,6 @@ final class EditorSession: ObservableObject, Identifiable {
     var hasChanges: Bool {
         guard let prompt = selectedPrompt else { return false }
         return prompt.title != title || prompt.body != draftBody
-            || prompt.tags != TagText.normalized(tags)
             || prompt.placeholderStyles != placeholderStyles
     }
 
@@ -185,17 +202,17 @@ final class EditorSession: ObservableObject, Identifiable {
     var draftDiffersFromBase: Bool {
         guard let prompt = selectedPrompt else { return false }
         guard let base = revisions.first(where: { $0.id == prompt.baseID }) else {
-            return title != "未命名提示词" || !draftBody.isEmpty || !tags.isEmpty || !placeholderStyles.isEmpty
+            return title != "未命名提示词" || !draftBody.isEmpty || !placeholderStyles.isEmpty
         }
         return title != base.title || draftBody != base.body
-            || TagText.normalized(tags) != base.tags || placeholderStyles != base.placeholderStyles
+            || placeholderStyles != base.placeholderStyles
     }
 
     var commitButtonDisabled: Bool {
-        commitSummary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    var tagList: [String] { TagText.list(tags) }
+    var tagList: [String] { TagText.list(selectedPrompt?.tags ?? tags) }
 
     var graph: VersionGraph {
         VersionGraph(promptID: promptID, baseID: selectedPrompt?.baseID,
@@ -293,6 +310,8 @@ final class EditorSession: ObservableObject, Identifiable {
     // MARK: - 选择与草稿
 
     func chooseRevision(_ revision: Revision) {
+        let hasUncommittedDraft = draftDiffersFromBase || baseRevision?.pending == true
+        if metadataChanged { saveMetadataNow() }
         if hasChanges && !saveDraft() { return }
         selectedFoldIDs.removeAll()
         if revision.id == selectedPrompt?.baseID {
@@ -300,7 +319,8 @@ final class EditorSession: ObservableObject, Identifiable {
             isComparingRevision = false
             return
         }
-        guard canEditRevision(revision) else {
+        // A node click can browse another branch without replacing the saved draft.
+        guard canEditRevision(revision), !hasUncommittedDraft else {
             revisionID = revision.id
             isComparingRevision = false
             return
@@ -318,7 +338,7 @@ final class EditorSession: ObservableObject, Identifiable {
         do {
             try prepare()
             let pendingID = try store.saveDraft(promptID: promptID, title: title, body: draftBody,
-                                                tags: tags, styles: placeholderStyles)
+                                                tags: selectedPrompt?.tags ?? tags, styles: placeholderStyles)
             if let pendingID, revisionID != pendingID {
                 revisionID = pendingID
                 isComparingRevision = false
@@ -368,7 +388,7 @@ final class EditorSession: ObservableObject, Identifiable {
     func requestRoute(_ route: PendingRoute) {
         if hasChanges && !saveDraft() { return }
         pendingRoute = route
-        if draftDiffersFromBase {
+        if draftDiffersFromBase || baseRevision?.pending == true {
             showRouteChoice = true
         } else {
             completeRoute()
@@ -395,6 +415,7 @@ final class EditorSession: ObservableObject, Identifiable {
             }
             pendingRoute = nil
             showRouteChoice = false
+            commitThenRoute = false
             refreshDraftFields()
             try loadGraph()
             if let selectedID {
@@ -407,12 +428,24 @@ final class EditorSession: ObservableObject, Identifiable {
     }
 
     func discardRouteChanges() {
+        guard pendingRoute != nil else { return }
+        do {
+            try prepare()
+            if let base = baseRevision, base.pending {
+                _ = try store.discardPending(promptID: promptID, revisionID: base.id)
+            }
+        } catch {
+            reportError(error.localizedDescription)
+            return
+        }
         completeRoute()
     }
 
     func cancelRoute() {
         pendingRoute = nil
         showRouteChoice = false
+        revisionID = selectedPrompt?.baseID
+        isComparingRevision = false
     }
 
     /// 回到主线：选中主线最后一个节点；正常节点会同时把工作起点切回主线。
@@ -537,11 +570,29 @@ final class EditorSession: ObservableObject, Identifiable {
     }
 
     func archive(_ node: Revision) {
-        perform { try prepare(); try store.archive(node.id, promptID: promptID); try loadGraph() }
+        perform {
+            if node.id == selectedPrompt?.baseID, hasChanges {
+                throw StoreError.invalidInput("请先暂存当前编辑，再将节点变为灰色")
+            }
+            try prepare()
+            let previousBaseID = selectedPrompt?.baseID
+            try store.archive(node.id, promptID: promptID)
+            if selectedPrompt?.baseID != previousBaseID { refreshDraftFields() }
+            try loadGraph()
+        }
     }
 
     func unarchive(_ node: Revision) {
-        perform { try prepare(); try store.unarchive(node.id, promptID: promptID); try loadGraph() }
+        perform {
+            if hasChanges {
+                throw StoreError.invalidInput("请先暂存当前编辑，再恢复灰色节点")
+            }
+            try prepare()
+            let previousBaseID = selectedPrompt?.baseID
+            try store.unarchive(node.id, promptID: promptID)
+            if selectedPrompt?.baseID != previousBaseID { refreshDraftFields() }
+            try loadGraph()
+        }
     }
 
     func requestPurgeArchived(_ node: Revision) {
@@ -623,13 +674,11 @@ final class EditorSession: ObservableObject, Identifiable {
         let tag = value.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: "，")
         guard !tag.isEmpty, !tagList.contains(tag) else { return }
-        tags = (tagList + [tag]).joined(separator: ", ")
-        _ = saveDraft()
+        perform { try store.saveTags(promptID: promptID, tags: (tagList + [tag]).joined(separator: ", ")) }
     }
 
     func removeTag(_ tag: String) {
-        tags = tagList.filter { $0 != tag }.joined(separator: ", ")
-        _ = saveDraft()
+        perform { try store.saveTags(promptID: promptID, tags: tagList.filter { $0 != tag }.joined(separator: ", ")) }
     }
 
     func scheduleMetadataSave() {

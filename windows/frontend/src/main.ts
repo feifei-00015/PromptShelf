@@ -7,6 +7,7 @@ import { mountApp } from './app';
 import { mountDetachedWindow } from './panels';
 import { mountQuickBallWindow } from './quickball';
 import { runSelfTest } from './selftest';
+import { installTooltips } from './ui';
 
 const params = new URLSearchParams(window.location.search);
 const windowKind = params.get('window');
@@ -28,6 +29,7 @@ window.addEventListener('unhandledrejection', (event) => {
 });
 
 async function boot(): Promise<void> {
+  installTooltips();
   if (windowKind === 'quickball') {
     // The overlay still needs the prompt library so cards can show titles.
     const bootstrap = await api.bootstrap();

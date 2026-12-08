@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -167,6 +168,7 @@ func (s *Service) Bootstrap() (Bootstrap, error) {
 		DatabasePath:     s.store.Path(),
 		StorageDirectory: filepath.Dir(s.store.Path()),
 		Version:          Version,
+		Platform:         runtime.GOOS,
 		StorageWarning:   s.storageWarning,
 		HotkeyError:      s.hotkeyError,
 		ExportDirectory:  s.exportDirectory(),
@@ -189,6 +191,13 @@ func (s *Service) GetLibrary() (LibrarySnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.libraryLocked(), nil
+}
+
+// PollExternalChanges refreshes the library when the other app writes the shared database.
+func (s *Service) PollExternalChanges() (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.store.RefreshExternalChanges()
 }
 
 // GetWorkbench returns the current workbench; detached windows reload with it.
@@ -370,6 +379,7 @@ func (s *Service) bootstrapLocked() (Bootstrap, error) {
 		DatabasePath:     s.store.Path(),
 		StorageDirectory: filepath.Dir(s.store.Path()),
 		Version:          Version,
+		Platform:         runtime.GOOS,
 		StorageWarning:   s.storageWarning,
 		HotkeyError:      s.hotkeyError,
 		ExportDirectory:  s.exportDirectory(),

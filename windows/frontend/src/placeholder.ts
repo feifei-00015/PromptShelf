@@ -4,8 +4,8 @@ import type { PlaceholderAnalysis, PlaceholderStyle } from './types';
 
 // The editor keeps the database string as the only source of truth: a native
 // textarea handles IME composition, selection and undo, while an identical,
-// pointer-transparent mirror behind it paints placeholder colours and hides the
-// `（cN）` suffix unless the caret is inside that placeholder.
+// pointer-transparent mirror behind it paints placeholder colours. Suffixes
+// are collapsed when idle and shown while editing so the caret stays aligned.
 //
 // During IME composition the textarea's own text becomes visible and the mirror
 // is hidden. That keeps Chinese/Japanese/Korean input predictable instead of
@@ -80,8 +80,10 @@ export function createPlaceholderEditor(options: PlaceholderEditorOptions): Plac
         const suffixSpan = document.createElement('span');
         suffixSpan.className = 'pe-suffix';
         suffixSpan.textContent = suffix;
+        const editing = document.activeElement === textarea;
         const caretInside = caret >= start && caret <= end;
-        suffixSpan.style.visibility = caretInside ? 'visible' : 'hidden';
+        suffixSpan.style.display = editing ? 'inline' : 'none';
+        suffixSpan.style.opacity = caretInside ? '0.9' : '0.45';
         tokenSpan.appendChild(suffixSpan);
         tokenSpan.appendChild(document.createTextNode('】'));
         fragment.appendChild(tokenSpan);
@@ -150,7 +152,9 @@ export function createPlaceholderEditor(options: PlaceholderEditorOptions): Plac
   textarea.addEventListener('focus', () => {
     options.onFocus?.();
     updateCaret();
+    render();
   });
+  textarea.addEventListener('blur', render);
 
   // First render, then resolve colours through Go.
   render();

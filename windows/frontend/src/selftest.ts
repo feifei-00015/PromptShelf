@@ -1,12 +1,16 @@
 import { api, errorMessage } from './api';
 import {
-  activePane, closePane, notify, openPrompt, splitPrompt, state, toggleFoldSelection,
+  activatePane, activePane, closePane, notify, openPrompt, splitPrompt, state, toggleFoldSelection,
   saveDraft, flushPane, updatePreferences,
 } from './state';
 import { openSettings } from './settings';
 import { QUICK_BALL_COLORS } from './quickball';
 import { renderVersionTree } from './graph';
+import { selectRevision } from './editor';
+import { t } from './i18n';
 import { wait, toast } from './ui';
+import { openCompareDialog, renderCompareContent } from './dialogs';
+import { addPromptToFirstEmptyModule } from './workbench';
 
 // A scripted smoke test of the real WebView UI. It runs only when the binary is
 // started with PROMPTSHELF_SELFTEST=1 and an isolated data directory, so it
@@ -41,13 +45,28 @@ export async function runSelfTest(): Promise<void> {
       `${document.documentElement.scrollWidth}/${window.innerWidth}`);
     check('graph rendered', document.querySelectorAll('.graph-node').length > 0,
       String(document.querySelectorAll('.graph-node').length));
+    const graphScroller = document.querySelector<HTMLElement>('.graph-scroll');
+    check('version tree fits panel without fixed inspector',
+      !document.querySelector('.node-inspector') &&
+      (graphScroller?.scrollWidth ?? 0) <= (graphScroller?.clientWidth ?? 0) + 1);
+    const namedNode = [...document.querySelectorAll<SVGGElement>('.graph-node')]
+      .find((node) => node.querySelector('.node-label') && pane?.graph?.revisions.some((revision) =>
+        revision.id === node.dataset.revisionID && revision.versionName.trim()));
+    const namedRevision = pane?.graph?.revisions.find((revision) => revision.id === namedNode?.dataset.revisionID);
+    if (namedRevision && namedNode) {
+      check('named graph node omits numeric suffix',
+        namedNode?.querySelector('.node-label')?.textContent === namedRevision.versionName.trim());
+    }
     check('placeholder editor', document.querySelectorAll('.pe-input').length >= 1);
     check('placeholder colours', document.querySelectorAll('.pe-token').length >= 3,
       String(document.querySelectorAll('.pe-token').length));
+    check('editor actions have Chinese labels', [...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
+      .every((button) => Boolean(button.querySelector('span')?.textContent)));
 
-    // Suffix visibility follows the caret: hidden outside a token, visible
-    // inside it. The suffix still occupies space so the mirror stays aligned.
+    // Suffixes collapse when idle and become visible while editing so the
+    // textarea caret and coloured mirror use the same character widths.
     const tokenSuffix = document.querySelector<HTMLElement>('.pe-suffix');
+    const suffixDisplay = () => document.querySelector<HTMLElement>('.pe-suffix')?.style.display;
     const tokenInput = document.querySelector<HTMLTextAreaElement>('.pe-input');
     if (tokenSuffix && tokenInput && pane?.analysis?.tokens.length) {
       const token = [...pane.analysis.tokens].sort((a, b) => a.range.location - b.range.location)[0];
@@ -55,13 +74,13 @@ export async function runSelfTest(): Promise<void> {
       tokenInput.setSelectionRange(token.range.location + 1, token.range.location + 1);
       tokenInput.dispatchEvent(new Event('select', { bubbles: true }));
       await waitFor(80);
-      check('suffix visible inside token', tokenSuffix.style.visibility === 'visible',
-        tokenSuffix.style.visibility);
+      check('suffix visible while editing', suffixDisplay() === 'inline', suffixDisplay());
       tokenInput.setSelectionRange(0, 0);
       tokenInput.dispatchEvent(new Event('select', { bubbles: true }));
       await waitFor(80);
-      check('suffix hidden outside token', tokenSuffix.style.visibility === 'hidden',
-        tokenSuffix.style.visibility);
+      check('suffix stays visible for caret alignment', suffixDisplay() === 'inline', suffixDisplay());
+      tokenInput.blur();
+      check('suffix leaves no idle gap', suffixDisplay() === 'none', suffixDisplay());
       // IME composition must not be swallowed by the highlight mirror.
       tokenInput.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
       const composing = tokenInput.closest('.pe')?.classList.contains('composing') ?? false;
@@ -83,16 +102,86 @@ export async function runSelfTest(): Promise<void> {
         check('typing stays unstaged', !(saved?.body.endsWith('自检追加一行。') ?? true));
         const stageButton = document.querySelector<HTMLButtonElement>('[data-action="stage"]');
         check('stage button enabled while dirty', Boolean(stageButton && !stageButton.disabled));
+        const draftNode = () => [...document.querySelectorAll<SVGGElement>('.graph-node')]
+          .find((node) => node.dataset.revisionID === saved?.baseID);
+        check('dirty base shows edit badge', Boolean(draftNode()?.querySelector('.draft-badge')));
         const staged = await saveDraft(pane);
         library = await api.getLibrary();
         saved = library.prompts.find((prompt) => prompt.id === weekly.id);
         check('explicit stage saves draft', staged && (saved?.body.endsWith('自检追加一行。') ?? false));
+        check('staged node shows edit badge', Boolean(draftNode()?.querySelector('.draft-badge')));
+        const older = pane.graph?.revisions.find((revision) =>
+          revision.id !== saved?.baseID && !revision.pending);
+        if (older && saved?.baseID) {
+          await selectRevision(pane, older, false);
+          await waitFor(120);
+          pane.showTags = true;
+          pane.showSummary = true;
+          pane.showAuthor = true;
+          notify();
+          await waitFor(120);
+          check('metadata controls remain on old versions',
+            document.querySelectorAll('.pane-head .metadata-bar .meta-btn').length === 3 &&
+            Boolean(document.querySelector('.preview-content .metadata-summary')) &&
+            Boolean(document.querySelector('.preview-content .metadata-author')));
+          check('old version metadata is read only',
+            !document.querySelector('.preview-content .shared-metadata input, .preview-content .shared-metadata textarea'));
+          check('old version read-only reason is visible',
+            document.querySelector('.preview-readonly')?.textContent?.includes(t('过去节点只读；要修改请先新建分支')) ?? false);
+          check('old version actions stay in header',
+            Boolean([...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
+              .find((action) => action.title === t('复制正文'))) &&
+            !document.querySelector('.preview-content .preview-actions'));
+          const previousMetadata = state.library.prompts.find((prompt) => prompt.id === pane.promptID);
+          if (previousMetadata) {
+            state.library = await api.saveMetadata(pane.promptID, '跨版本简介', previousMetadata.author);
+            state.library = await api.saveTags(pane.promptID, '跨版本标签');
+            notify();
+            await waitFor(120);
+            check('old version shows current prompt metadata',
+              document.querySelector('.preview-content .metadata-summary')?.textContent === '跨版本简介' &&
+              document.querySelector('.preview-content .tag-pill')?.textContent === '跨版本标签');
+            state.library = await api.saveMetadata(pane.promptID, previousMetadata.summary, previousMetadata.author);
+            state.library = await api.saveTags(pane.promptID, previousMetadata.tags);
+            pane.tags = previousMetadata.tags;
+            notify();
+          }
+          check('preview shows draft notice', Boolean(document.querySelector('.preview-banner')?.textContent
+            ?.includes('如需更改当前节点，需先提交')));
+          check('preview selects exactly its node', document.querySelectorAll('.graph-node.selected').length === 1 &&
+            document.querySelector<SVGGElement>('.graph-node.selected')?.dataset.revisionID === older.id);
+          check('preview omits old label', !document.querySelector('.pane')?.textContent?.includes('只读预览'));
+          document.querySelector<HTMLButtonElement>('.preview-banner button')?.click();
+          await waitFor(120);
+          check('return selects editing node', pane.revisionID === saved.baseID &&
+            document.querySelectorAll('.graph-node.selected').length === 1);
+          check('editing node has no notice', !document.querySelector('.pane-content > .banner.neutral'));
+        }
         await flushPane(pane);
         const compareButton = document.querySelector<HTMLButtonElement>('[data-action="compare"]');
         compareButton?.click();
         await waitFor(500);
         check('inline compare rows', document.querySelectorAll('.pane .compare-row').length > 0,
           String(document.querySelectorAll('.pane .compare-row').length));
+        const compareColumns = document.querySelector('.pane .compare-columns');
+        check('inline compare labels', Boolean(compareColumns?.children[1]?.textContent?.includes('#') &&
+          compareColumns.children[2]?.textContent?.includes('#')));
+        check('inline compare row IDs', Boolean(document.querySelector('.pane .compare-status small')?.textContent));
+        const compared = pane.graph?.revisions.find((revision) => revision.id === pane.revisionID);
+        if (compared && pane.comparing) {
+          const body = compared.body;
+          const key = pane.compareFor;
+          compared.body = `${body} 自检比对更新`;
+          state.editorContentVersion++;
+          notify();
+          await waitFor(500);
+          check('compare refreshes after version body changes', pane.compareFor !== key &&
+            (document.querySelector('.pane .compare-table')?.textContent?.includes('自检比对更新') ?? false));
+          compared.body = body;
+          state.editorContentVersion++;
+          notify();
+          await waitFor(500);
+        }
         const exitCompare = document.querySelector<HTMLButtonElement>('[data-action="compare"]');
         exitCompare?.click();
         await waitFor(250);
@@ -106,6 +195,22 @@ export async function runSelfTest(): Promise<void> {
         check('commit creates revision', commit.graph.revisions.length === before + 1,
           `${before} -> ${commit.graph.revisions.length}`);
         check('commit selection', commit.revisionID !== '');
+        notify();
+        check('committed node clears edit badge', !document.querySelector('.graph-node .draft-badge'));
+        const other = state.library.prompts.find((prompt) => prompt.id !== pane.promptID && prompt.baseID);
+        if (other) {
+          await splitPrompt(other.id);
+          check('split pane selects its graph', activePane()?.promptID === other.id &&
+            document.querySelectorAll('.graph-node.selected').length === 1 &&
+            document.querySelector<SVGGElement>('.graph-node.selected')?.dataset.revisionID === other.baseID);
+          const switching = activatePane(pane);
+          check('pane switch selects graph immediately', activePane()?.id === pane.id &&
+            document.querySelectorAll('.graph-node.selected').length === 1 &&
+            document.querySelector<SVGGElement>('.graph-node.selected')?.dataset.revisionID === pane.revisionID);
+          await switching;
+          const otherPane = state.panes.find((item) => item.promptID === other.id);
+          if (otherPane) await closePane(otherPane);
+        }
       }
     }
 
@@ -185,8 +290,15 @@ export async function runSelfTest(): Promise<void> {
             await waitFor(50);
             check('fold first node opens revision', pane.revisionID === group.firstID &&
               !pane.expandedGroups.has(group.id));
+            pane.revisionID = group.lastID;
+            pane.expandedGroups.delete(group.id);
+            const selectedFold = renderVersionTree(pane);
+            check('selected folded node stays visible', pane.expandedGroups.has(group.id) &&
+              selectedFold.querySelectorAll('.graph-node.selected').length === 1 &&
+              selectedFold.querySelector<SVGGElement>('.graph-node.selected')?.dataset.revisionID === group.lastID);
             if (prompt) prompt.baseID = previousBaseID ?? null;
             pane.revisionID = previousRevisionID;
+            pane.expandedGroups.delete(group.id);
             foldToggle?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
             check('fold toggle expands separately', pane.expandedGroups.has(group.id));
             pane.expandedGroups.delete(group.id);
@@ -201,11 +313,18 @@ export async function runSelfTest(): Promise<void> {
     }
 
     // Compare view renders through the Go diff.
-    const compareDialogDispatcher = (await import('./dialogs'));
-    compareDialogDispatcher.openCompareDialog('自检对照', '第一行\n第二行', '第一行\n改过的第二行');
+    openCompareDialog('自检对照', '第一行\n第二行', '第一行\n改过的第二行');
     await waitFor(500);
     check('compare dialog rows', document.querySelectorAll('.compare-row').length > 0,
       String(document.querySelectorAll('.compare-row').length));
+    const compareLine = (id: string) => ({ id, block: 1, kind: 'text', marker: '',
+      segments: [{ text: id, kind: 'equal' as const }], trailing: '' });
+    const grouped = renderCompareContent({
+      rows: [{ id: 1, status: '⇄', old: [compareLine('A01'), compareLine('A02')], new: [compareLine('B01')] }],
+      oldLineCount: 2, newLineCount: 1, complete: true,
+    });
+    check('grouped compare counts lines', Boolean(grouped.querySelector('.compare-head')?.textContent?.includes('A 2/2') &&
+      grouped.querySelector('.compare-head')?.textContent?.includes('B 1/1')));
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await waitFor(250);
 
@@ -219,6 +338,14 @@ export async function runSelfTest(): Promise<void> {
       `${document.querySelectorAll('.wb-card').length}/${initialCards}`);
     check('workbench source badges', document.querySelectorAll('.wb-source').length === initialCards,
       String(document.querySelectorAll('.wb-source').length));
+    const plainCard = state.workbench.cards.find((card) => card.body && !card.styles.length);
+    if (plainCard) {
+      const renderedCard = [...document.querySelectorAll<HTMLElement>('.wb-card')]
+        .find((card) => card.querySelector('.wb-title')?.textContent === plainCard.name);
+      check('workbench placeholder count follows body',
+        renderedCard?.querySelector('.wb-meta')?.textContent?.includes(
+          t('%lld 个占位符', (plainCard.body.match(/【[^】]+】/gu) ?? []).length)) ?? false);
+    }
     const added = await api.addWorkbenchCard('自检卡片');
     state.workbench = added;
     notify();
@@ -232,8 +359,7 @@ export async function runSelfTest(): Promise<void> {
     state.workbench = await api.addWorkbenchCard('自检空模块');
     notify();
     const emptyCard = state.workbench.cards[state.workbench.cards.length - 1];
-    const workbenchModule = await import('./workbench');
-    workbenchModule.addPromptToFirstEmptyModule(weekly);
+    addPromptToFirstEmptyModule(weekly);
     await waitFor(500);
     const filledCard = state.workbench.cards.find((card) => card.id === emptyCard.id);
     check('workbench fills first empty module', filledCard?.sourceID !== null &&

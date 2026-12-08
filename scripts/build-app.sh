@@ -65,5 +65,6 @@ if [[ -f Resources/PromptShelf.icns ]]; then
 else
     echo "warning: Resources/PromptShelf.icns 不存在，图标会被系统用默认样式；运行 scripts/make-icon.py 生成" >&2
 fi
+cp Resources/Sync*.png "$RESOURCES/"
 codesign --force --sign - "$APP" >/dev/null
 echo "$APP"

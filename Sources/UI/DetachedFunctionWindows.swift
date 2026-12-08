@@ -206,7 +206,7 @@ private struct DetachedSyncPage: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("同步", systemImage: "wifi").font(.headline)
+                Image(systemName: "wifi").font(.headline)
                 Spacer()
                 Button("重新嵌入") { model.reembedFunctionPage(.sync) }
                     .buttonStyle(EditorActionButtonStyle())

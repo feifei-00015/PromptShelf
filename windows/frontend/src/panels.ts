@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime';
 import { api, errorMessage } from './api';
-import { loadPaneGraph, notify, promptByID, saveLayout, state } from './state';
+import { notify, promptByID, saveLayout, state } from './state';
 import { t } from './i18n';
 import type { FunctionPage } from './types';
 import type { PaneState } from './state';
@@ -8,7 +8,7 @@ import { h, icon, toast } from './ui';
 import { renderVersionTree, selectMainTip } from './graph';
 import { renderWorkbenchPanel } from './workbench';
 import { renderQuickBallSettings } from './quickball';
-import { renderSyncSettings } from './sync';
+import { renderSyncSettings, resetSyncDraft } from './sync';
 
 const PAGE_META: Record<FunctionPage, { icon: string; label: string; hint: string }> = {
   versionTree: {
@@ -50,7 +50,7 @@ export function renderFunctionPanel(): HTMLElement {
         onclick: () => togglePage(page),
         ondragstart: (event: DragEvent) => event.dataTransfer?.setData('text/plain', page),
         ondragend: (event: DragEvent) => detachOnDragEnd(event, page, panel),
-      }, icon(PAGE_META[page].icon, 18)));
+      }, pageIcon(page, 18)));
     }
     panel.appendChild(rail);
     return panel;
@@ -66,7 +66,7 @@ export function renderFunctionPanel(): HTMLElement {
       onclick: () => togglePage(page),
       ondragstart: (event: DragEvent) => event.dataTransfer?.setData('text/plain', page),
       ondragend: (event: DragEvent) => detachOnDragEnd(event, page, panel),
-    }, icon(PAGE_META[page].icon, 17)));
+    }, pageIcon(page, 17)));
   }
   head.append(tabs,
     h('button', {
@@ -119,6 +119,12 @@ function tLabel(page: FunctionPage): string {
   return t(PAGE_META[page].label);
 }
 
+function pageIcon(page: FunctionPage, size: number): Node {
+  if (page !== 'sync') return icon(PAGE_META[page].icon, size);
+  return h('span', { class: `sync-wifi ${state.syncHealth ?? ''}` }, icon('wifi', size),
+    state.syncAttention ? h('span', { class: 'sync-attention', 'aria-label': t('有待处理的同步异常') }, '!') : null);
+}
+
 function isPageActive(page: FunctionPage): boolean {
   return state.right.page === page || state.right.detached.has(page);
 }
@@ -145,6 +151,7 @@ function togglePage(page: FunctionPage): void {
   }
   state.right.page = page;
   state.right.collapsed = false;
+  if (page === 'sync') resetSyncDraft();
   if (page === 'quickBall') {
     void api.setActivePrompt(state.panes.find((pane) =>
       pane.id === state.activePaneID)?.promptID ?? '');
@@ -154,6 +161,7 @@ function togglePage(page: FunctionPage): void {
 
 async function openDetachedPage(page: FunctionPage): Promise<void> {
   try {
+    if (page === 'sync') resetSyncDraft();
     await api.openPanel(page);
     state.right.detached.add(page);
     if (state.right.page === page) state.right.page = null;
@@ -183,7 +191,7 @@ function renderWorkspaceChooser(): HTMLElement {
     chooser.appendChild(h('button', {
       class: 'workspace-card',
       onclick: () => togglePage(page),
-    }, h('span', { class: 'workspace-icon' }, icon(PAGE_META[page].icon, 20)),
+    }, h('span', { class: 'workspace-icon' }, pageIcon(page, 20)),
     h('span', { class: 'workspace-text' },
       h('strong', {}, tLabel(page)), h('span', { class: 'muted small' }, t(PAGE_META[page].hint)))));
   }
@@ -210,7 +218,7 @@ export function mountDetachedWindow(page: string): void {
   const shell = h('div', { class: 'detached-shell' });
   const title = page === 'versionTree' ? '版本树' : page === 'workbench' ? '工作台' : page === 'quickBall' ? '快捷球' : '同步';
   shell.appendChild(h('header', { class: 'detached-head' },
-    h('div', { class: 'brand-mini' }, icon(PAGE_META[page as FunctionPage]?.icon ?? 'wifi', 16),
+    h('div', { class: 'brand-mini' }, pageIcon(page as FunctionPage, 16),
       h('strong', {}, title)),
     h('span', { class: 'spacer' }),
     h('span', { class: 'muted small' }, t('关闭此窗口会把页面恢复为嵌入右侧'))));
@@ -239,20 +247,9 @@ export function mountDetachedWindow(page: string): void {
         ...state.library.prompts.filter((prompt) => prompt.deletedAt === null).map((prompt) =>
           h('button', {
             class: 'picker-row',
-            onclick: async () => {
-              pane = {
-                id: 'detached', promptID: prompt.id, title: prompt.title, body: prompt.body,
-                tags: prompt.tags, summary: prompt.summary, author: prompt.author,
-                styles: prompt.placeholderStyles, revisionID: prompt.baseID, graph: null,
-                analysis: null, foldSelection: new Set(), expandedGroups: new Set(),
-                showTags: false, showSummary: false, showAuthor: false,
-                saveState: 'idle', savedAt: 0, metadataTimer: null, scrollTop: 0,
-                comparing: false, compare: null, compareFor: null, compareLoading: false,
-                focusTitle: false,
-              };
-              if (pane) await loadPaneGraph(pane);
-              render();
-            },
+            onclick: () => void Events.Emit('editor:request-selection', {
+              promptID: prompt.id, revisionID: prompt.baseID,
+            }),
           }, icon('file', 14), h('span', {}, prompt.title || t('未命名提示词')))));
       body.replaceChildren(list);
       return;
@@ -260,22 +257,37 @@ export function mountDetachedWindow(page: string): void {
     body.replaceChildren(renderVersionTree(pane));
   };
 
+  let selectionSerial = 0;
+  let selectionSeen = false;
+  let selectedPromptID: string | null = null;
+  let selectedRevisionID: string | null = null;
+  const followSelection = async (promptID: string | null, revisionID: string | null) => {
+    const serial = ++selectionSerial;
+    try {
+      state.library = await api.getLibrary();
+      if (serial !== selectionSerial) return;
+      const prompt = promptByID(promptID);
+      if (!prompt || prompt.deletedAt !== null) { pane = null; render(); return; }
+      const next = pane?.promptID === prompt.id ? pane : emptyPane(prompt.id);
+      next.graph = await api.loadGraph(prompt.id);
+      if (serial !== selectionSerial) return;
+      next.revisionID = next.graph.revisions.some((revision) => revision.id === revisionID)
+        ? revisionID : prompt.baseID;
+      pane = next;
+      render();
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
+  };
   const sync = async () => {
     try {
       state.library = await api.getLibrary();
       if (page === 'versionTree') {
-        const active = await api.activePrompt();
-        const activePrompt = active ? promptByID(active) : undefined;
-        if (!active || !activePrompt || activePrompt.deletedAt !== null) {
-          // The last editor pane was closed or the prompt was trashed; show
-          // the picker again like macOS's "选择提示词" state.
-          pane = null;
-        } else if (!pane || pane.promptID !== active) {
-          pane = pane ?? emptyPane(active);
-          pane.promptID = activePrompt.id;
-          await loadPaneGraph(pane);
+        if (!selectionSeen) {
+          const active = await api.activePrompt();
+          if (!selectionSeen) await followSelection(active, null);
         } else {
-          await loadPaneGraph(pane);
+          await followSelection(selectedPromptID, selectedRevisionID);
         }
       }
       if (page === 'workbench') state.workbench = await api.getWorkbench();
@@ -286,6 +298,13 @@ export function mountDetachedWindow(page: string): void {
     }
   };
 
+  Events.On('editor:selection', (event: { data?: { promptID: string | null; revisionID: string | null } }) => {
+    if (page !== 'versionTree' || !event.data) return;
+    selectionSeen = true;
+    selectedPromptID = event.data.promptID;
+    selectedRevisionID = event.data.revisionID;
+    void followSelection(selectedPromptID, selectedRevisionID);
+  });
   Events.On('library:changed', () => void sync());
   Events.On('workbench:changed', async () => {
     state.workbench = await api.getWorkbench();

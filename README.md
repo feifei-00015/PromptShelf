@@ -2,7 +2,7 @@
 
 跨平台提示词管理器。macOS 版使用原生 SwiftUI + AppKit（系统 SQLite3，无第三方依赖）；Windows 版使用 Go + Wails v3 + WebView2，源码独立放在 `windows/`。
 
-版本更新见 [CHANGELOG.md](CHANGELOG.md)，源码提交和发布步骤见 [发布流程](docs/release-process.md)。[项目结构说明](docs/project-overview.md)、[同步第一版试用说明](docs/sync-v1.md)与[多端同步后续方案](docs/multi-device-sync-plan.md)放在 `docs/` 中。
+版本更新见 [CHANGELOG.md](CHANGELOG.md)，源码提交和发布步骤见 [发布流程](docs/release-process.md)，共享目录同步见 [同步说明](docs/sync.md)。
 
 ## Windows 版
 

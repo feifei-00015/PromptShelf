@@ -74,6 +74,8 @@ function buildSettings(session: SettingsSession, rerender: () => void): HTMLElem
 
   const storageDirectory = bootstrap.storageDirectory;
   const hasCustomStorage = Boolean(prefs.storageFolder);
+  const revealLabel = bootstrap.platform === 'darwin' ? t('在 Finder 中显示')
+    : bootstrap.platform === 'windows' ? t('在资源管理器中显示') : t('在文件管理器中显示');
 
   const chooseStorage = async () => {
     try {
@@ -119,7 +121,7 @@ function buildSettings(session: SettingsSession, rerender: () => void): HTMLElem
       icon('drive', 15),
       h('span', { class: 'settings-path', title: storageDirectory }, storageDirectory),
       h('button', { class: 'link-btn', type: 'button', onclick: revealStorage },
-        t('在资源管理器中显示'))),
+        revealLabel)),
     h('div', { class: 'settings-row' },
       button(t('选择文件夹…'), { icon: 'folder', onClick: chooseStorage }),
       hasCustomStorage
@@ -163,7 +165,7 @@ function buildSettings(session: SettingsSession, rerender: () => void): HTMLElem
       icon('download', 15),
       h('span', { class: 'settings-path', title: exportDirectory }, exportDirectory),
       h('button', { class: 'link-btn', type: 'button', onclick: revealExport },
-        t('在资源管理器中显示'))),
+        revealLabel)),
     h('div', { class: 'settings-row' },
       button(session.exporting ? t('正在导出…') : t('下载全部提示词'), {
         disabled: session.exporting,
@@ -210,7 +212,7 @@ function buildSettings(session: SettingsSession, rerender: () => void): HTMLElem
 
   const themeSection = section(t('主题'), [
     h('div', { class: 'settings-row' }, themeRow),
-    hint(t('「跟随系统」会随 Windows 的浅色／深色模式自动切换。')),
+    hint(t('「跟随系统」会随系统的浅色／深色模式自动切换。')),
   ]);
 
   // MARK: - Accent color

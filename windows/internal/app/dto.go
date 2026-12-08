@@ -31,6 +31,7 @@ type Bootstrap struct {
 	DatabasePath     string                   `json:"databasePath"`
 	StorageDirectory string                   `json:"storageDirectory"`
 	Version          string                   `json:"version"`
+	Platform         string                   `json:"platform"`
 	StorageWarning   string                   `json:"storageWarning"`
 	HotkeyError      string                   `json:"hotkeyError"`
 	ExportDirectory  string                   `json:"exportDirectory"`
@@ -87,6 +88,11 @@ type SaveMetadataRequest struct {
 	PromptID string `json:"promptID"`
 	Summary  string `json:"summary"`
 	Author   string `json:"author"`
+}
+
+type SaveTagsRequest struct {
+	PromptID string `json:"promptID"`
+	Tags     string `json:"tags"`
 }
 
 type CommitRequest struct {

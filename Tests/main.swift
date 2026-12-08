@@ -478,6 +478,19 @@ check(store.prompts.first(where: { $0.id == metaID })?.author == "某人", "作�
 let metaStore = try LibraryStore(databaseURL: url)
 check(metaStore.prompts.first(where: { $0.id == metaID })?.summary == "一句简介", "简介持久化")
 check(metaStore.prompts.first(where: { $0.id == metaID })?.author == "某人", "作者持久化")
+try store.saveTags(promptID: metaID, tags: "初始标签")
+let metaFirst = try store.commit(promptID: metaID, versionName: "", note: "初版")
+try store.saveDraft(promptID: metaID, title: "元数据", body: "第二版正文", tags: "初始标签")
+_ = try store.commit(promptID: metaID, versionName: "", note: "二版")
+try store.saveTags(promptID: metaID, tags: "共享标签")
+try store.saveMetadata(promptID: metaID, summary: "共享简介", author: "共享作者")
+try store.checkout(promptID: metaID, revisionID: metaFirst)
+check(store.prompts.first(where: { $0.id == metaID })?.tags == "共享标签" &&
+      store.prompts.first(where: { $0.id == metaID })?.summary == "共享简介" &&
+      store.prompts.first(where: { $0.id == metaID })?.author == "共享作者",
+      "查看旧版不回退提示词级标签简介作者")
+do { _ = try store.commit(promptID: metaID, versionName: "", note: "仅修改标签"); fatalError("tags must not create a version") }
+catch StoreError.invalidInput { }
 
 // MARK: - 文件夹垃圾桶
 
@@ -759,8 +772,22 @@ let syncA = try LibraryStore(databaseURL: dir.appendingPathComponent("sync-a.sql
 let syncB = try LibraryStore(databaseURL: dir.appendingPathComponent("sync-b.sqlite"))
 let engineA = SyncEngine(store: syncA)
 let engineB = SyncEngine(store: syncB)
-_ = try engineA.configure(kind: "cloud", path: syncDir.path)
+let syncChannel = try engineA.configure(kind: "cloud", path: syncDir.path)
 _ = try engineB.configure(kind: "tailscale", path: syncDir.path)
+check(engineA.folderStatus(syncChannel) == .green, "有效同步目录显示绿色")
+check(engineA.folderStatus(SyncChannel(id: syncChannel.id, kind: "cloud", path: dir.appendingPathComponent("missing-sync").path)) == .red,
+      "丢失的同步目录显示红色")
+let brokenV1Dir = syncDir.appendingPathComponent("PromptShelfSync/v1/events/test-peer", isDirectory: true)
+try FileManager.default.createDirectory(at: brokenV1Dir, withIntermediateDirectories: true)
+let brokenV1File = brokenV1Dir.appendingPathComponent("broken.json")
+try Data("{".utf8).write(to: brokenV1File)
+_ = try engineA.scan()
+let brokenV1Items = try engineA.incoming()
+check(brokenV1Items.contains { $0.status == "error" }, "损坏的同步文件显示异常")
+try FileManager.default.removeItem(at: brokenV1File)
+_ = try engineA.scan()
+let repairedV1Items = try engineA.incoming()
+check(!repairedV1Items.contains { $0.status == "error" }, "修复后重新检查会清除异常")
 let sharedFolderID = try syncA.addFolder(name: "同步文件夹", parentID: nil)
 let sharedPromptID = try syncA.createDraftPrompt(folderID: sharedFolderID)
 _ = try syncA.saveDraft(promptID: sharedPromptID, title: "同步标题", body: "第一版正文", tags: "tag")
@@ -820,6 +847,17 @@ let v2B = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-b.sqlite"
 let graphA = SyncEngine(store: v2A), graphB = SyncEngine(store: v2B)
 _ = try graphA.configure(kind: "cloud", path: v2Dir.path)
 _ = try graphB.configure(kind: "cloud", path: v2Dir.path)
+let brokenV2Dir = v2Dir.appendingPathComponent("PromptShelfSync/v2/events/test-peer", isDirectory: true)
+try FileManager.default.createDirectory(at: brokenV2Dir, withIntermediateDirectories: true)
+let brokenV2File = brokenV2Dir.appendingPathComponent("broken.json")
+try Data("{".utf8).write(to: brokenV2File)
+_ = try graphA.scanV2()
+let brokenV2Items = try graphA.incomingV2()
+check(brokenV2Items.contains { $0.kind == "graph" && $0.status == "error" }, "损坏的版本树文件显示异常")
+try FileManager.default.removeItem(at: brokenV2File)
+_ = try graphA.scanV2()
+let repairedV2Items = try graphA.incomingV2()
+check(!repairedV2Items.contains { $0.kind == "graph" && $0.status == "error" }, "版本树文件修复后清除异常")
 let graphPrompt = try v2A.createDraftPrompt(folderID: nil)
 for number in 1...3 {
     _ = try v2A.saveDraft(promptID: graphPrompt, title: "版本对象", body: "正文 \(number)", tags: "")
