@@ -394,6 +394,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 .pane-head-actions { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-left: auto; }
 .pane-head-actions .text-action { height: var(--height-action); padding: 0 8px; background: var(--surface-2); color: var(--fg); font-size: 13px; }
 .pane-head-actions .text-action.active { background: var(--accent-soft); color: var(--accent); }
+.pane-head-actions .text-action.destructive { background: var(--danger); color: #fff; }
+.pane-head-actions .text-action.destructive:hover:not(:disabled) { filter: brightness(1.08); }
 .pane-handle { color: var(--muted); cursor: grab; display: grid; place-items: center; height: 24px; }
 
 .chip {

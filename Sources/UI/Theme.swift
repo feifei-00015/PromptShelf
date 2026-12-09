@@ -121,6 +121,7 @@ struct ExplorerIconButtonStyle: ButtonStyle {
 /// 编辑页与版本预览顶部的操作按钮，和「对照」保持同一套底色、圆角与高度。
 struct EditorActionButtonStyle: ButtonStyle {
     var active = false
+    var destructive = false
     /// 传 nil 时使用全局高亮色；暂存、上锁等语义按钮可以显式覆盖。
     var tint: Color?
     @Environment(\.appAccent) private var accent
@@ -134,10 +135,11 @@ struct EditorActionButtonStyle: ButtonStyle {
             .lineLimit(1)
             .minimumScaleFactor(0.72)
             .allowsTightening(true)
-            .foregroundStyle(active ? resolvedTint : Color.primary)
+            .foregroundStyle(destructive ? Color.white : active ? resolvedTint : Color.primary)
             .padding(.horizontal, 8)
             .frame(height: 24)
-            .background(active ? resolvedTint.opacity(0.18)
+            .background(destructive ? Color.red.opacity(configuration.isPressed ? 0.78 : 1)
+                        : active ? resolvedTint.opacity(0.18)
                         : configuration.isPressed ? Color.primary.opacity(0.14)
                         : Color.primary.opacity(0.06),
                         in: RoundedRectangle(cornerRadius: 6))

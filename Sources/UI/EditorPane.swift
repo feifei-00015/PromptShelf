@@ -180,7 +180,7 @@ struct EditorPane: View {
             Button(action: activateThen { showDiscardConfirmation = true }) {
                 Label("放弃修改", systemImage: "arrow.uturn.backward")
             }
-            .buttonStyle(EditorActionButtonStyle())
+            .buttonStyle(EditorActionButtonStyle(destructive: true))
             .disabled(!session.canDiscardCurrentChanges)
             Button(action: activateThen {
                 session.commitThenRoute = false

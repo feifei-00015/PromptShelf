@@ -181,6 +181,7 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
         if (confirmed) void discardCurrentChanges(pane);
       });
     }, t('放弃修改'));
+    discardBtn.classList.add('destructive');
     actions.appendChild(discardBtn);
     commitBtn = iconAction('commit', commitTitle(pane), Boolean(commitBlockedReason(pane)), () => {
       openCommitDialog(pane);

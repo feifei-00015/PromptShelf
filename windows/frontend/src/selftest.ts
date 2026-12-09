@@ -73,6 +73,12 @@ export async function runSelfTest(): Promise<void> {
       const discard = [...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
         .find((button) => button.textContent?.includes(t('放弃修改')));
       check('discard action available while editing', Boolean(discard && !discard.disabled));
+      const dangerSample = document.createElement('span');
+      dangerSample.style.backgroundColor = 'var(--danger)';
+      document.body.appendChild(dangerSample);
+      check('discard action is red', Boolean(discard &&
+        getComputedStyle(discard).backgroundColor === getComputedStyle(dangerSample).backgroundColor));
+      dangerSample.remove();
       discard?.click();
       await waitFor(80);
       check('discard asks for confirmation',
