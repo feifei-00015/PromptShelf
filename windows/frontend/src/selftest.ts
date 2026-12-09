@@ -64,6 +64,9 @@ export async function runSelfTest(): Promise<void> {
       .every((button) => Boolean(button.querySelector('span')?.textContent)));
     if (pane) {
       const committedBody = pane.body;
+      check('clean tip hides discard action',
+        ![...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
+          .some((button) => button.textContent?.includes(t('放弃修改'))));
       const discardInput = document.querySelector<HTMLTextAreaElement>('.pe-input');
       if (discardInput) {
         discardInput.value = `${committedBody}\n误输入`;
@@ -94,7 +97,11 @@ export async function runSelfTest(): Promise<void> {
       confirm?.click();
       await waitFor(400);
       check('discard restores committed draft', pane.body === committedBody &&
-        state.library.prompts.find((prompt) => prompt.id === pane.promptID)?.body === committedBody);
+        state.library.prompts.find((prompt) => prompt.id === pane.promptID)?.body === committedBody &&
+        document.querySelector<HTMLTextAreaElement>('.pe-input')?.value === committedBody);
+      check('discard action disappears after restore',
+        ![...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
+          .some((button) => button.textContent?.includes(t('放弃修改'))));
     }
 
     // Suffixes collapse when idle and become visible while editing so the

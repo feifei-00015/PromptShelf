@@ -209,7 +209,7 @@ final class EditorSession: ObservableObject, Identifiable {
     }
 
     var canDiscardCurrentChanges: Bool {
-        isEditingDraft && (hasChanges || draftDiffersFromBase || baseRevision?.pending == true)
+        isEditingDraft && (hasChanges || draftDiffersFromBase || draftNodeID != nil)
     }
 
     var commitButtonDisabled: Bool {

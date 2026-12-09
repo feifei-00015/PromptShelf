@@ -177,11 +177,12 @@ struct EditorPane: View {
             .keyboardShortcut("s", modifiers: .command)
             .help(Text(LocalizedStringKey(session.selectedRevision?.pending == true
                   ? "把修改暂存到这个虚节点" : "暂存当前草稿，不生成正式版本")))
-            Button(action: activateThen { showDiscardConfirmation = true }) {
-                Label("放弃修改", systemImage: "arrow.uturn.backward")
+            if session.canDiscardCurrentChanges {
+                Button(action: activateThen { showDiscardConfirmation = true }) {
+                    Label("放弃修改", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(EditorActionButtonStyle(destructive: true))
             }
-            .buttonStyle(EditorActionButtonStyle(destructive: true))
-            .disabled(!session.canDiscardCurrentChanges)
             Button(action: activateThen {
                 session.commitThenRoute = false
                 session.sheet = .commit

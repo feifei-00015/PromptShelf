@@ -808,6 +808,7 @@ try store.loadRevisions(for: discardID)
 try store.saveDraft(promptID: discardID, title: "已提交标题", body: "已提交正文", tags: "保留标签")
 let discardRoot = try store.commit(promptID: discardID, versionName: "", summary: "", details: "")
 let discardSession = EditorSession(store: store, promptID: discardID) { error in fatalError(error) }
+check(!discardSession.canDiscardCurrentChanges, "未修改的末节点不显示放弃修改")
 discardSession.title = "误改标题"
 discardSession.draftBody = "误改正文"
 check(discardSession.canDiscardCurrentChanges, "未暂存的误改可放弃")
@@ -823,12 +824,16 @@ check(discardSession.draftBody == "已提交正文" &&
       discardSession.revisionID == discardRoot, "放弃后数据库和当前窗格都回到提交快照")
 check(store.prompts.first(where: { $0.id == discardID })?.tags == "保留标签",
       "放弃版本正文不清除提示词级标签")
+check(!discardSession.canDiscardCurrentChanges, "放弃后按钮再次隐藏")
 _ = try store.newBranch(promptID: discardID, from: discardRoot, name: "待放弃分支")
 discardSession.refreshDraftFields()
 try discardSession.loadGraph()
 discardSession.revisionID = store.prompts.first(where: { $0.id == discardID })?.baseID
 let discardPendingID = discardSession.revisionID!
-check(discardSession.canDiscardCurrentChanges, "未修改的虚节点也可放弃")
+check(!discardSession.canDiscardCurrentChanges, "未修改的虚节点不显示放弃修改")
+discardSession.draftBody = "虚节点误改"
+check(discardSession.saveDraft(), "虚节点误改可以暂存")
+check(discardSession.canDiscardCurrentChanges, "已暂存的虚节点误改可放弃")
 discardSession.discardCurrentChanges()
 check(!store.revisions.contains(where: { $0.id == discardPendingID }) &&
       discardSession.revisionID == discardRoot && discardSession.draftBody == "已提交正文",

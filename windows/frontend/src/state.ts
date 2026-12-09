@@ -242,8 +242,11 @@ export function paneDiffersFromBase(pane: PaneState): boolean {
 }
 
 export function paneCanDiscardChanges(pane: PaneState): boolean {
-  return isPaneEditing(pane) &&
-    (paneHasChanges(pane) || paneDiffersFromBase(pane) || baseRevision(pane)?.pending === true);
+  const base = baseRevision(pane);
+  const parent = base?.pending ? revisionInPane(pane, base.parentID) : undefined;
+  const pendingEdited = Boolean(base && parent && (base.title !== parent.title ||
+    base.body !== parent.body || !sameStyles(base.placeholderStyles, parent.placeholderStyles)));
+  return isPaneEditing(pane) && (paneHasChanges(pane) || paneDiffersFromBase(pane) || pendingEdited);
 }
 
 export function promptTagsPresent(): string[] {
@@ -792,6 +795,8 @@ export async function discardCurrentChanges(pane: PaneState): Promise<void> {
       toast(errorMessage(error), 'error');
     }
   }
+  state.editorContentVersion++;
+  notify();
 }
 
 export async function runGraphAction(

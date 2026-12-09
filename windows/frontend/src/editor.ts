@@ -169,7 +169,7 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
       () => void persist(), t('暂存'));
     saveBtn.dataset.action = 'stage';
     actions.appendChild(saveBtn);
-    discardBtn = iconAction('restore', t('放弃修改'), !paneCanDiscardChanges(pane), () => {
+    discardBtn = iconAction('restore', t('放弃修改'), false, () => {
       const message = !base
         ? '放弃修改会清空当前尚未提交的草稿，是否继续？'
         : base.pending
@@ -182,10 +182,10 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
       });
     }, t('放弃修改'));
     discardBtn.classList.add('destructive');
-    actions.appendChild(discardBtn);
     commitBtn = iconAction('commit', commitTitle(pane), Boolean(commitBlockedReason(pane)), () => {
       openCommitDialog(pane);
     }, t('提交'));
+    if (paneCanDiscardChanges(pane)) actions.appendChild(discardBtn);
     actions.appendChild(commitBtn);
   }
   if (prompt.deletedAt === null && readOnly && selected && !pane.comparing) {
@@ -307,7 +307,13 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
     if (!status?.isConnected) return;
     updateStatus();
     if (saveBtn) saveBtn.disabled = !paneHasChanges(pane);
-    if (discardBtn) discardBtn.disabled = !paneCanDiscardChanges(pane);
+    if (discardBtn) {
+      if (paneCanDiscardChanges(pane)) {
+        if (discardBtn.parentElement !== actions) actions.insertBefore(discardBtn, commitBtn);
+      } else {
+        discardBtn.remove();
+      }
+    }
     const blocked = commitBlockedReason(pane);
     if (commitBtn) {
       commitBtn.disabled = Boolean(blocked);
