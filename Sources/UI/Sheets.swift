@@ -51,6 +51,7 @@ struct FormSheet: View {
             HStack {
                 Spacer()
                 Button("取消") { model.cancelFolderSheet() }
+                    .keyboardShortcut(.cancelAction)
                 Button(confirmLabel) { model.confirmFolderSheet() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.folderSheetConfirmDisabled(kind))
@@ -151,6 +152,7 @@ struct EditorFormSheet: View {
             HStack {
                 Spacer()
                 Button("取消") { session.cancelSheet() }
+                    .keyboardShortcut(.cancelAction)
                 Button(confirmLabel) { session.confirmSheet() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(session.sheetConfirmDisabled(kind))
@@ -222,7 +224,9 @@ struct SaveWorkbenchSheet: View {
             HStack {
                 Spacer()
                 Button("取消") { model.showSaveWorkbench = false }
+                    .keyboardShortcut(.cancelAction)
                 Button("保存草稿") { model.saveWorkbenchAsPrompt() }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(model.workbenchTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.padding(20).frame(width: 380)

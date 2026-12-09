@@ -61,6 +61,7 @@ struct PlaceholderSettingsView: View {
             HStack {
                 Spacer()
                 Button("关闭") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
         }
         .padding(20)

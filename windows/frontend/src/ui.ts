@@ -230,6 +230,7 @@ export interface ModalAction {
   label: string;
   variant?: 'primary' | 'ghost' | 'soft' | 'danger';
   onClick?: (close: () => void) => unknown;
+  defaultAction?: boolean;
   /** A disabled confirm matches macOS sheets that grey out 确认提交. */
   disabled?: boolean | (() => boolean);
 }
@@ -268,21 +269,21 @@ export function showModal(options: ModalOptions): { close: () => void; element: 
     if (!isTop()) return;
     if (event.key === 'Escape' && options.dismissable !== false) {
       event.preventDefault();
+      event.stopPropagation();
       close();
       return;
     }
-    // macOS sheets confirm on Return from a text field. Do the same for the
-    // primary action, except inside textareas where Return inserts a newline.
-    const target = event.target as HTMLElement | null;
-    if (event.key === 'Enter' && target?.matches(
-      'input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="url"], input[type="email"]',
-    )) {
-      const primary = dialog.querySelector<HTMLButtonElement>('.modal-foot .btn.primary');
-      if (primary && !primary.disabled) {
-        event.preventDefault();
-        primary.click();
-      }
-    }
+    if (event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('button, textarea, select, [contenteditable="true"]')) return;
+    if (target instanceof HTMLInputElement && !['text', 'search', 'number', 'url', 'email', 'password'].includes(target.type)) return;
+    const defaultButton = actionButtons.find(({ action }) => action.defaultAction)?.element
+      ?? actionButtons.find(({ action }) => action.variant === 'primary')?.element
+      ?? (actionButtons.length === 1 ? actionButtons[0].element : null);
+    if (!defaultButton || defaultButton.disabled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    defaultButton.click();
   };
   modalStack.push(close);
   document.addEventListener('keydown', onKey, true);
@@ -332,7 +333,10 @@ export function showModal(options: ModalOptions): { close: () => void; element: 
   dialog.addEventListener('change', refreshActionStates);
   refreshActionStates();
   requestAnimationFrame(() => overlay.classList.add('visible'));
-  const firstInput = dialog.querySelector<HTMLElement>('input, textarea, select, button.primary');
+  const firstInput = dialog.querySelector<HTMLElement>('input, textarea, select')
+    ?? actionButtons.find(({ action }) => action.defaultAction)?.element
+    ?? actionButtons.find(({ action }) => action.variant === 'primary')?.element
+    ?? (actionButtons.length === 1 ? actionButtons[0].element : null);
   firstInput?.focus();
   return { close, element: dialog };
 }
@@ -352,7 +356,8 @@ export function confirmDialog(
       body: h('p', { class: 'dialog-message' }, message),
       actions: [
         { label: t('取消'), variant: 'ghost', onClick: () => finish(false) },
-        { label: confirmLabel, variant: danger ? 'danger' : 'primary', onClick: () => finish(true) },
+        { label: confirmLabel, variant: danger ? 'danger' : 'primary', defaultAction: true,
+          onClick: () => finish(true) },
       ],
       onClose: () => finish(false),
     });

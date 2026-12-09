@@ -10,7 +10,7 @@ import { h, icon, showModal, toast } from './ui';
 
 export function openCommitDialog(pane: PaneState, afterCommit?: () => void): void {
   const summaryInput = h('input', {
-    class: 'text-input', placeholder: t('简要说明这次修改（必填）'), maxlength: '120',
+    class: 'text-input', placeholder: t('简要备注（可选，显示在版本树中）'), maxlength: '120',
   });
   const detailsInput = h('textarea', {
     class: 'text-area', rows: '4', placeholder: t('详细修改记录（可选）'),
@@ -34,13 +34,11 @@ export function openCommitDialog(pane: PaneState, afterCommit?: () => void): voi
       { label: t('取消'), variant: 'ghost', onClick: (close) => close() },
       {
         label: t('确认提交'), variant: 'primary',
-        disabled: () => summaryInput.value.trim().length === 0,
         onClick: async (close) => {
           const summary = summaryInput.value.trim();
-          if (!summary) {
-            error.textContent = t('提交前请填写简要备注');
+          if (!pane.title.trim()) {
+            error.textContent = t('提交前请填写标题');
             error.classList.remove('hidden');
-            summaryInput.focus();
             return false;
           }
           try {

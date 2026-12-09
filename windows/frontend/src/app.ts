@@ -332,6 +332,7 @@ function installResizers(
 
 function installShortcuts(): void {
   document.addEventListener('keydown', (event) => {
+    if (document.querySelector('.modal-overlay.visible')) return;
     const target = event.target as HTMLElement | null;
     const inField = target?.matches?.('input, textarea, [contenteditable="true"]') ?? false;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {

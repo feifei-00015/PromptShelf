@@ -8,8 +8,8 @@ import { QUICK_BALL_COLORS } from './quickball';
 import { renderVersionTree } from './graph';
 import { selectRevision } from './editor';
 import { t } from './i18n';
-import { wait, toast } from './ui';
-import { openCompareDialog, renderCompareContent } from './dialogs';
+import { confirmDialog, h, showModal, wait, toast } from './ui';
+import { openCommitDialog, openCompareDialog, renderCompareContent } from './dialogs';
 import { addPromptToFirstEmptyModule } from './workbench';
 
 // A scripted smoke test of the real WebView UI. It runs only when the binary is
@@ -130,7 +130,7 @@ export async function runSelfTest(): Promise<void> {
             document.querySelector('.preview-readonly')?.textContent?.includes(t('过去节点只读；要修改请先新建分支')) ?? false);
           check('old version actions stay in header',
             Boolean([...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
-              .find((action) => action.title === t('复制正文'))) &&
+              .find((action) => action.dataset.tooltip === t('复制正文'))) &&
             !document.querySelector('.preview-content .preview-actions'));
           const previousMetadata = state.library.prompts.find((prompt) => prompt.id === pane.promptID);
           if (previousMetadata) {
@@ -397,6 +397,31 @@ export async function runSelfTest(): Promise<void> {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await waitFor(300);
     check('settings closes', document.querySelectorAll('.modal').length === 0);
+
+    const confirmWithEnter = confirmDialog('键盘确认', '按 Enter 确认', '确定', true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    check('danger confirmation accepts Enter', await confirmWithEnter);
+    await waitFor(250);
+    const cancelWithEscape = confirmDialog('键盘取消', '按 Escape 取消');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    check('confirmation cancels with Escape', !(await cancelWithEscape));
+    await waitFor(250);
+    let submittedFromTextarea = false;
+    const textarea = h('textarea');
+    showModal({ title: '多行输入', body: textarea,
+      actions: [{ label: '确定', variant: 'primary', onClick: () => { submittedFromTextarea = true; } }] });
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    check('Enter in multiline input stays in the field', !submittedFromTextarea);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await waitFor(250);
+    const editablePane = activePane();
+    if (editablePane?.title.trim()) {
+      openCommitDialog(editablePane);
+      check('commit note is optional',
+        document.querySelector<HTMLButtonElement>('.modal-foot .btn.primary')?.disabled === false);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await waitFor(250);
+    }
 
     // Multiple panes: splitting must keep independent state and close cleanly.
     const second = state.library.prompts.find((prompt) => prompt.id !== weekly.id);
