@@ -6,6 +6,7 @@ set -euo pipefail
 
 WINDOWS_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$WINDOWS_DIR/.." && pwd)"
+MACOS_DIR="$ROOT/macos"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/promptshelf-cross.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 cd "$WINDOWS_DIR"
@@ -14,17 +15,17 @@ echo "== Go creates v11 fixture =="
 go run ./cmd/psfixture create "$TMP/cross.sqlite"
 
 echo "== macOS opens it and commits =="
-mkdir -p "$ROOT/build/vfs" "$ROOT/build/module-cache"
+mkdir -p "$MACOS_DIR/build/vfs" "$MACOS_DIR/build/module-cache"
 FLAGS=(-target "$(uname -m)-apple-macos14.0")
 STRAY=/Library/Developer/CommandLineTools/usr/include/swift/module.modulemap
 if [[ -f "$STRAY" ]]; then
-  : > "$ROOT/build/vfs/empty.modulemap"
+  : > "$MACOS_DIR/build/vfs/empty.modulemap"
   printf '{ "version": 0, "case-sensitive": "false", "roots": [ { "type": "file", "name": "%s", "external-contents": "%s/build/vfs/empty.modulemap" } ] }\n' \
-    "$STRAY" "$ROOT" > "$ROOT/build/vfs/overlay.yaml"
-  FLAGS+=(-vfsoverlay "$ROOT/build/vfs/overlay.yaml" -Xcc -ivfsoverlay -Xcc "$ROOT/build/vfs/overlay.yaml")
+    "$STRAY" "$MACOS_DIR" > "$MACOS_DIR/build/vfs/overlay.yaml"
+  FLAGS+=(-vfsoverlay "$MACOS_DIR/build/vfs/overlay.yaml" -Xcc -ivfsoverlay -Xcc "$MACOS_DIR/build/vfs/overlay.yaml")
 fi
-SOURCES=($(find "$ROOT/Sources/Core" -name '*.swift' | sort))
-xcrun swiftc "${FLAGS[@]}" -module-cache-path "$ROOT/build/module-cache" \
+SOURCES=($(find "$MACOS_DIR/Sources/Core" -name '*.swift' | sort))
+xcrun swiftc "${FLAGS[@]}" -module-cache-path "$MACOS_DIR/build/module-cache" \
   "${SOURCES[@]}" "$WINDOWS_DIR/scripts/macos-check/main.swift" -o "$TMP/macos-check"
 "$TMP/macos-check" "$TMP/cross.sqlite" commit | tee "$TMP/mac-commit.txt"
 grep -q "MAC integrity ok" "$TMP/mac-commit.txt"

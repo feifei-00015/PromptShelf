@@ -1,12 +1,12 @@
 # PromptShelf Windows（Go + Wails v3）
 
-这是 PromptShelf 的 Windows 客户端，独立放在 `windows/` 下，不修改 `Sources/`、
-`Tests/`、`scripts/` 中的 macOS 源码与构建脚本。业务规则、SQLite 和系统操作在 Go
+这是 PromptShelf 的 Windows 客户端，独立放在 `windows/` 下；macOS 客户端位于
+[`macos/`](../macos/README.md)。业务规则、SQLite 和系统操作在 Go
 里实现，界面用 TypeScript + CSS + SVG，由 Wails v3 承载于 Windows WebView2。
 
-当前状态：**Go 规则/存储/服务测试与前端脚本化冒烟测试已通过；Windows 实机安装、
-输入法、多显示器 / DPI、快捷球透明窗口与安装包体积仍需在 Windows 10/11 上实测。**
-在没有实测数据前，不声称安装包大小或内存优势。
+当前状态：**Go 测试、前端自检和 Windows x64 构建已通过；NSIS 安装包已在 Windows
+电脑上启动。输入法、多显示器 / DPI、快捷球透明窗口和完整安装流程仍需实机验收。**
+在没有实测数据前，不声称内存优势。
 
 ## 1. 环境要求
 
@@ -95,8 +95,8 @@ $env:PROMPTSHELF_SELFTEST = "1"
 %LOCALAPPDATA%\PromptShelf\client.log
 ```
 
-搜索 `SELFTEST SUMMARY`。2026-12-01 在 macOS WebKit 上运行的结果为
-`50/50 passed`；这不是 Windows WebView2 的验收结果。
+搜索 `SELFTEST SUMMARY`。2026-12-09 在 macOS WebKit 上运行的结果为
+`96/96 passed`；这不是 Windows WebView2 的验收结果。
 
 ## 4. 目录
 
@@ -141,7 +141,7 @@ SQLite 写入和版本规则只在 Go 中实现，TypeScript 不重复判断。S
 ./windows/scripts/cross-check-macos.sh
 ```
 
-脚本用真实的 `Sources/Core` 编译验证器，依次走 Go 建库 → macOS 打开并提交 → Go
+脚本用真实的 `macos/Sources/Core` 编译验证器，依次走 Go 建库 → macOS 打开并提交 → Go
 重新打开并提交 → macOS 再打开，并核对占位符样式、工作台编组和快捷球 JSON。2026-11-30
 的结果为 `cross-platform check passed`。具体步骤：
 
@@ -169,7 +169,7 @@ SQLite 写入和版本规则只在 Go 中实现，TypeScript 不重复判断。S
 
 ### 6.1 与 macOS 操作逻辑的对应
 
-这一轮按 macOS `Sources/UI` 的交互逐项对照，Windows 端已与 macOS 对齐的行为：
+这一轮按 macOS `macos/Sources/UI` 的交互逐项对照，Windows 端已与 macOS 对齐的行为：
 
 - **新建提示词**：点 `+` 立即创建并打开编辑器，标题自动聚焦；不再先弹“输入标题”对话框。
 - **草稿与暂存**：输入只改本地草稿；`Ctrl+S` 暂存，每 5 分钟自动暂存一次；切换窗格、
@@ -233,19 +233,18 @@ SQLite 写入和版本规则只在 Go 中实现，TypeScript 不重复判断。S
 9. 记录安装包字节数、安装后磁盘占用、首次启动时间、空闲内存、大版本树内存。
 10. 断开网络启动一次，确认无 CDN / 同步依赖。
 
-## 9. 本机构建与测试记录（2026-12-01，非 Windows 实机验收）
+## 9. 构建与验证状态（2026-12-09）
 
 | 项目 | 结果 |
 | --- | --- |
 | Go 测试 | `go test ./internal/... -count=1` 全部通过（domain / store / app） |
 | Go 静态检查 | `go vet ./internal/... .` 通过 |
 | 前端类型检查 | `tsc --noEmit` 通过 |
-| 前端生产构建 | Vite 8 构建通过，JS 269.57 KB（gzip 83.22 KB），CSS 36.89 KB（gzip 7.67 KB） |
-| 界面自检 | `PROMPTSHELF_SELFTEST=1`，macOS WebKit：50/50 通过 |
-| Wails 官方构建（macOS arm64） | `wails3 build` 通过，`bin/promptshelf` 13,747,986 字节 |
-| Windows x64 交叉构建 | `GOOS=windows GOARCH=amd64 wails3 task windows:build ARCH=amd64` 通过，`bin/promptshelf.exe` 15,471,616 字节，PE32+ GUI |
-| Windows 安装包 | **未构建**（需要 Windows + NSIS；当前环境没有 Windows 实机） |
-| Windows 实机运行 | **未执行** |
+| 前端生产构建 | Vite 8 构建通过 |
+| 界面自检 | `PROMPTSHELF_SELFTEST=1`，macOS WebKit：96/96 通过 |
+| Windows x64 交叉构建 | `wails3 task windows:build ARCH=amd64` 通过，产物为 `bin/promptshelf.exe` |
+| Windows 安装包 | NSIS 安装包已生成；用户已在 Windows 上启动应用 |
+| Windows 完整验收 | 第 8 节的系统、输入法、显示器、同步与性能项目尚未全部完成 |
 
 交叉构建只证明代码能编译成 Windows PE，不证明 WebView2 界面、透明窗口、热键、
 输入法或 DPI 行为。安装包大小、安装后占用、首次启动时间与内存须在 Windows 上
@@ -253,7 +252,7 @@ SQLite 写入和版本规则只在 Go 中实现，TypeScript 不重复判断。S
 
 ## 10. 发布
 
-`wails3 package` 在 `windows/build/windows/nsis/` 生成安装包。交付时同时保留
+`wails3 package` 使用 `windows/build/windows/nsis/` 的模板，在 `windows/bin/` 生成安装包。交付时同时保留
 `windows/` 源码、`go.sum`、`frontend/package-lock.json`、构建/测试命令、安装包与
 版本号，以及第 6 节功能清单和仍存在的限制。Git 只提交源码、锁文件、Wails 构建
 配置和无个人信息的测试样例；`bin/`、`frontend/node_modules`、`frontend/dist`、

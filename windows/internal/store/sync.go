@@ -17,7 +17,7 @@ import (
 	"promptshelf/internal/domain"
 )
 
-// The v1 directory protocol is shared with Sources/Core/SyncEngine.swift.
+// The v1 directory protocol is shared with macos/Sources/Core/SyncEngine.swift.
 // It transfers folders and current prompt drafts; version graphs remain local.
 type SyncChannel struct {
 	ID   string `json:"id"`

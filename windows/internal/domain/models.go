@@ -2,7 +2,7 @@
 //
 // It deliberately depends on nothing but the Go standard library: no SQLite,
 // no Wails, no Windows APIs. The existing macOS app keeps the same separation
-// between Sources/Core and its UI, which is what makes the behaviour testable.
+// between macos/Sources/Core and its UI, which is what makes the behaviour testable.
 package domain
 
 import (

@@ -1,6 +1,6 @@
 import Foundation
 
-// Cross-platform check helper. Compiled against Sources/Core so it exercises the
+// Cross-platform check helper. Compiled against macos/Sources/Core so it exercises the
 // real macOS repository code, not a second implementation.
 
 let arguments = CommandLine.arguments

@@ -7,7 +7,7 @@ import (
 )
 
 // migrate creates the base tables and walks the schema to user_version=14,
-// exactly like Sources/Core/Schema.swift. Each step keeps the pre-upgrade
+// exactly like macos/Sources/Core/Schema.swift. Each step keeps the pre-upgrade
 // snapshot the macOS version keeps.
 func (s *Store) migrate() error {
 	if err := s.createBaseTables(); err != nil {
