@@ -43,6 +43,19 @@ export async function runSelfTest(): Promise<void> {
     check('editor has height', (bodyRect?.height ?? 0) > 180, String(bodyRect?.height));
     check('no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1,
       `${document.documentElement.scrollWidth}/${window.innerWidth}`);
+    const previewRow = document.querySelector<HTMLElement>('.prompt-row');
+    previewRow?.dispatchEvent(new MouseEvent('mouseenter'));
+    await waitFor(500);
+    check('prompt hover preview appears', document.querySelectorAll('.hover-card:not(.graph-hover)').length === 1);
+    notify();
+    check('prompt hover preview closes on sidebar refresh',
+      document.querySelectorAll('.hover-card:not(.graph-hover)').length === 0);
+    const staleRow = document.querySelector<HTMLElement>('.prompt-row');
+    staleRow?.dispatchEvent(new MouseEvent('mouseenter'));
+    notify();
+    await waitFor(500);
+    check('removed prompt row cannot reopen hover preview',
+      document.querySelectorAll('.hover-card:not(.graph-hover)').length === 0);
     check('graph rendered', document.querySelectorAll('.graph-node').length > 0,
       String(document.querySelectorAll('.graph-node').length));
     const graphScroller = document.querySelector<HTMLElement>('.graph-scroll');

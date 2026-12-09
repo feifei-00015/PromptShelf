@@ -22,6 +22,7 @@ let scrollTop = 0;
 const collapsedTrashFolders = new Set<string>();
 
 export function renderExplorer(callbacks: ExplorerCallbacks): HTMLElement {
+  document.querySelectorAll('.hover-card:not(.graph-hover)').forEach((card) => card.remove());
   const element = h('aside', { class: 'explorer' });
   if (state.explorer.selectedFolderID &&
       !state.library.folders.some((folder) => folder.id === state.explorer.selectedFolderID)) {
@@ -537,6 +538,7 @@ function attachHoverPreview(row: HTMLElement, prompt: Prompt): void {
       h('span', {}, formatTime(prompt.updatedAt))));
   row.addEventListener('mouseenter', () => {
     timer = window.setTimeout(() => {
+      if (!row.isConnected) return;
       document.body.appendChild(card);
       const rect = row.getBoundingClientRect();
       let left = rect.right + 10;
