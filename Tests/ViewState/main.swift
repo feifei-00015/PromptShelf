@@ -802,4 +802,44 @@ sharedSession.draftBody = "另一进程更新"
 sharedModel.autoSyncTick()
 check(sharedSession.draftBody == "再次更新", "结束编辑后接收待刷新的数据库变化")
 
+// 放弃修改必须同时清除窗格输入和已暂存到数据库的误改。
+let discardID = try store.createDraftPrompt(folderID: nil)
+try store.loadRevisions(for: discardID)
+try store.saveDraft(promptID: discardID, title: "已提交标题", body: "已提交正文", tags: "保留标签")
+let discardRoot = try store.commit(promptID: discardID, versionName: "", summary: "", details: "")
+let discardSession = EditorSession(store: store, promptID: discardID) { error in fatalError(error) }
+discardSession.title = "误改标题"
+discardSession.draftBody = "误改正文"
+check(discardSession.canDiscardCurrentChanges, "未暂存的误改可放弃")
+discardSession.discardCurrentChanges()
+check(discardSession.title == "已提交标题" && discardSession.draftBody == "已提交正文",
+      "放弃后恢复当前提交内容")
+discardSession.draftBody = "已经暂存的误改"
+check(discardSession.saveDraft(), "误改可以暂存")
+check(discardSession.canDiscardCurrentChanges, "已暂存的误改仍可放弃")
+discardSession.discardCurrentChanges()
+check(discardSession.draftBody == "已提交正文" &&
+      store.prompts.first(where: { $0.id == discardID })?.body == "已提交正文" &&
+      discardSession.revisionID == discardRoot, "放弃后数据库和当前窗格都回到提交快照")
+check(store.prompts.first(where: { $0.id == discardID })?.tags == "保留标签",
+      "放弃版本正文不清除提示词级标签")
+_ = try store.newBranch(promptID: discardID, from: discardRoot, name: "待放弃分支")
+discardSession.refreshDraftFields()
+try discardSession.loadGraph()
+discardSession.revisionID = store.prompts.first(where: { $0.id == discardID })?.baseID
+let discardPendingID = discardSession.revisionID!
+check(discardSession.canDiscardCurrentChanges, "未修改的虚节点也可放弃")
+discardSession.discardCurrentChanges()
+check(!store.revisions.contains(where: { $0.id == discardPendingID }) &&
+      discardSession.revisionID == discardRoot && discardSession.draftBody == "已提交正文",
+      "放弃虚节点后回到来源提交")
+let firstDraftID = try store.createDraftPrompt(folderID: nil)
+let firstDraftSession = EditorSession(store: store, promptID: firstDraftID) { error in fatalError(error) }
+firstDraftSession.draftBody = "尚未提交的正文"
+check(firstDraftSession.saveDraft(), "首次草稿可暂存")
+firstDraftSession.discardCurrentChanges()
+check(firstDraftSession.draftBody.isEmpty && firstDraftSession.title == AppLocalization.string("未命名提示词") &&
+      store.prompts.first(where: { $0.id == firstDraftID })?.body.isEmpty == true,
+      "放弃首次草稿后清空已暂存内容")
+
 print("View model tests passed")

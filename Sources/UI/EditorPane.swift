@@ -8,6 +8,7 @@ struct EditorPane: View {
     @FocusState private var titleFocused: Bool
     @FocusState private var summaryFocused: Bool
     @FocusState private var authorFocused: Bool
+    @State private var showDiscardConfirmation = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,6 +55,16 @@ struct EditorPane: View {
         } message: {
             Text(Image(systemName: "pencil.circle.fill"))
                 + Text(" 当前节点有未提交修改。请先处理，再编辑其他节点。")
+        }
+        .confirmationDialog("放弃修改", isPresented: $showDiscardConfirmation) {
+            Button("放弃修改", role: .destructive) { session.discardCurrentChanges() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(LocalizedStringKey(session.baseRevision == nil
+                ? "放弃修改会清空当前尚未提交的草稿，是否继续？"
+                : session.baseRevision?.pending == true
+                ? "放弃修改会删除当前虚节点并回到来源提交，是否继续？"
+                : "放弃修改会回到当前节点最后一次提交的状态，是否继续？"))
         }
     }
 
@@ -166,6 +177,11 @@ struct EditorPane: View {
             .keyboardShortcut("s", modifiers: .command)
             .help(Text(LocalizedStringKey(session.selectedRevision?.pending == true
                   ? "把修改暂存到这个虚节点" : "暂存当前草稿，不生成正式版本")))
+            Button(action: activateThen { showDiscardConfirmation = true }) {
+                Label("放弃修改", systemImage: "arrow.uturn.backward")
+            }
+            .buttonStyle(EditorActionButtonStyle())
+            .disabled(!session.canDiscardCurrentChanges)
             Button(action: activateThen {
                 session.commitThenRoute = false
                 session.sheet = .commit

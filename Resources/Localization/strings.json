@@ -1139,6 +1139,26 @@
     "ja": "書き換え",
     "ko": "재작성"
   },
+  "放弃修改": {
+    "en": "Discard Changes",
+    "ja": "変更を破棄",
+    "ko": "변경 사항 버리기"
+  },
+  "放弃修改会回到当前节点最后一次提交的状态，是否继续？": {
+    "en": "Discard changes and return to the last committed state of this node?",
+    "ja": "変更を破棄して、このノードの最後にコミットした状態に戻しますか？",
+    "ko": "변경 사항을 버리고 이 노드에서 마지막으로 커밋한 상태로 돌아가시겠습니까?"
+  },
+  "放弃修改会清空当前尚未提交的草稿，是否继续？": {
+    "en": "Discard changes and clear this uncommitted draft?",
+    "ja": "変更を破棄して、未コミットの草稿を消去しますか？",
+    "ko": "변경 사항을 버리고 아직 커밋하지 않은 초안을 지우시겠습니까?"
+  },
+  "放弃修改会删除当前虚节点并回到来源提交，是否继续？": {
+    "en": "Discard changes, delete this pending node, and return to its source commit?",
+    "ja": "変更を破棄し、この仮ノードを削除して元のコミットに戻りますか？",
+    "ko": "변경 사항을 버리고 이 임시 노드를 삭제한 뒤 원본 커밋으로 돌아가시겠습니까?"
+  },
   "放弃修改并切换": {
     "en": "Discard and Switch",
     "ja": "変更を破棄して切り替え",

@@ -202,10 +202,14 @@ final class EditorSession: ObservableObject, Identifiable {
     var draftDiffersFromBase: Bool {
         guard let prompt = selectedPrompt else { return false }
         guard let base = revisions.first(where: { $0.id == prompt.baseID }) else {
-            return title != "未命名提示词" || !draftBody.isEmpty || !placeholderStyles.isEmpty
+            return title != AppLocalization.string("未命名提示词") || !draftBody.isEmpty || !placeholderStyles.isEmpty
         }
         return title != base.title || draftBody != base.body
             || placeholderStyles != base.placeholderStyles
+    }
+
+    var canDiscardCurrentChanges: Bool {
+        isEditingDraft && (hasChanges || draftDiffersFromBase || baseRevision?.pending == true)
     }
 
     var commitButtonDisabled: Bool {
@@ -439,6 +443,29 @@ final class EditorSession: ObservableObject, Identifiable {
             return
         }
         completeRoute()
+    }
+
+    func discardCurrentChanges() {
+        guard canDiscardCurrentChanges else { return }
+        do {
+            try prepare()
+            if let base = baseRevision {
+                if base.pending {
+                    _ = try store.discardPending(promptID: promptID, revisionID: base.id)
+                } else {
+                    try store.checkout(promptID: promptID, revisionID: base.id)
+                }
+            } else {
+                _ = try store.saveDraft(promptID: promptID, title: AppLocalization.string("未命名提示词"), body: "",
+                                        tags: selectedPrompt?.tags ?? tags, styles: [])
+            }
+            refreshDraftFields()
+            try loadGraph()
+            revisionID = selectedPrompt?.baseID
+            isComparingRevision = false
+        } catch {
+            reportError(error.localizedDescription)
+        }
     }
 
     func cancelRoute() {

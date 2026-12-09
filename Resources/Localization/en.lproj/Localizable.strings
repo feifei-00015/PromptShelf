@@ -228,6 +228,10 @@
 "收起" = "Collapse";
 "收起版本组" = "Collapse Version Group";
 "改写" = "Rewrite";
+"放弃修改" = "Discard Changes";
+"放弃修改会删除当前虚节点并回到来源提交，是否继续？" = "Discard changes, delete this pending node, and return to its source commit?";
+"放弃修改会回到当前节点最后一次提交的状态，是否继续？" = "Discard changes and return to the last committed state of this node?";
+"放弃修改会清空当前尚未提交的草稿，是否继续？" = "Discard changes and clear this uncommitted draft?";
 "放弃修改并切换" = "Discard and Switch";
 "放弃暂存" = "Discard Pending";
 "放弃这个暂存节点？" = "Discard this pending node?";

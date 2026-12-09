@@ -234,11 +234,16 @@ export function paneDiffersFromBase(pane: PaneState): boolean {
   if (!prompt) return false;
   const base = baseRevision(pane);
   if (!base) {
-    return pane.title !== '未命名提示词' || pane.body !== '' ||
+    return pane.title !== t('未命名提示词') || pane.body !== '' ||
       pane.styles.length > 0;
   }
   return base.title !== pane.title || base.body !== pane.body ||
     !sameStyles(base.placeholderStyles, pane.styles);
+}
+
+export function paneCanDiscardChanges(pane: PaneState): boolean {
+  return isPaneEditing(pane) &&
+    (paneHasChanges(pane) || paneDiffersFromBase(pane) || baseRevision(pane)?.pending === true);
 }
 
 export function promptTagsPresent(): string[] {
@@ -766,6 +771,26 @@ export async function discardPending(pane: PaneState, revisionID: string): Promi
     notify();
   } catch (error) {
     toast(errorMessage(error), 'error');
+  }
+}
+
+export async function discardCurrentChanges(pane: PaneState): Promise<void> {
+  if (!paneCanDiscardChanges(pane)) return;
+  const base = baseRevision(pane);
+  if (base?.pending) {
+    await discardPending(pane, base.id);
+  } else if (base) {
+    await checkoutRevision(pane, base.id);
+  } else {
+    try {
+      const result = await api.saveDraft(pane.promptID, t('未命名提示词'), '',
+        promptByID(pane.promptID)?.tags ?? pane.tags, []);
+      state.library = result.library;
+      hydratePaneIfNeeded(pane);
+      notify();
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    }
   }
 }
 

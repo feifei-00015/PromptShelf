@@ -62,6 +62,34 @@ export async function runSelfTest(): Promise<void> {
       String(document.querySelectorAll('.pe-token').length));
     check('editor actions have Chinese labels', [...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
       .every((button) => Boolean(button.querySelector('span')?.textContent)));
+    if (pane) {
+      const committedBody = pane.body;
+      const discardInput = document.querySelector<HTMLTextAreaElement>('.pe-input');
+      if (discardInput) {
+        discardInput.value = `${committedBody}\n误输入`;
+        discardInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await waitFor(80);
+      const discard = [...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
+        .find((button) => button.textContent?.includes(t('放弃修改')));
+      check('discard action available while editing', Boolean(discard && !discard.disabled));
+      discard?.click();
+      await waitFor(80);
+      check('discard asks for confirmation',
+        document.querySelector('.modal-body')?.textContent?.includes(t('放弃修改会回到当前节点最后一次提交的状态，是否继续？')) === true);
+      [...document.querySelectorAll<HTMLButtonElement>('.modal-foot button')]
+        .find((button) => button.textContent === t('取消'))?.click();
+      await waitFor(180);
+      check('cancel discard keeps edits', pane.body.endsWith('误输入'));
+      discard?.click();
+      await waitFor(80);
+      const confirm = [...document.querySelectorAll<HTMLButtonElement>('.modal-foot button')]
+        .find((button) => button.textContent === t('放弃修改'));
+      confirm?.click();
+      await waitFor(400);
+      check('discard restores committed draft', pane.body === committedBody &&
+        state.library.prompts.find((prompt) => prompt.id === pane.promptID)?.body === committedBody);
+    }
 
     // Suffixes collapse when idle and become visible while editing so the
     // textarea caret and coloured mirror use the same character widths.
@@ -132,6 +160,9 @@ export async function runSelfTest(): Promise<void> {
             Boolean([...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
               .find((action) => action.dataset.tooltip === t('复制正文'))) &&
             !document.querySelector('.preview-content .preview-actions'));
+          check('old version has no discard action',
+            ![...document.querySelectorAll<HTMLButtonElement>('.pane-head-actions button')]
+              .some((action) => action.textContent?.includes(t('放弃修改'))));
           const previousMetadata = state.library.prompts.find((prompt) => prompt.id === pane.promptID);
           if (previousMetadata) {
             state.library = await api.saveMetadata(pane.promptID, '跨版本简介', previousMetadata.author);

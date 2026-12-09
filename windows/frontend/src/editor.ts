@@ -7,8 +7,9 @@ import { contrastColor, tagColor, t } from './i18n';
 import { createPlaceholderEditor, renderPlaceholderContent, type PlaceholderEditor } from './placeholder';
 import {
   activatePane, baseRevision, branchDisplayName, branchOf, checkoutRevision, closePane,
-  copyPaneBody, createPromptNow, editableRevision, movePane, notify, paneDiffersFromBase,
-  paneHasChanges, paneIsReadOnlyPreview, prepareDraftForNavigation, promptByID,
+  copyPaneBody, createPromptNow, discardCurrentChanges, editableRevision, movePane, notify,
+  paneCanDiscardChanges, paneDiffersFromBase, paneHasChanges, paneIsReadOnlyPreview,
+  prepareDraftForNavigation, promptByID,
   purgePromptCompletely, revisionInPane, setPaneRefreshHandler,
   runGraphAction, saveDraft, scheduleMetadataSave, splitPrompt, state, tagList,
   toggleFoldSelection, versionLabel, openPrompt,
@@ -141,6 +142,7 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
   }, icon('drag', 14));
   const actions = h('div', { class: 'pane-head-actions' });
   let saveBtn: HTMLButtonElement | null = null;
+  let discardBtn: HTMLButtonElement | null = null;
   let commitBtn: HTMLButtonElement | null = null;
   let copyBtn: HTMLButtonElement | null = null;
   let status: HTMLElement | null = null;
@@ -167,6 +169,19 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
       () => void persist(), t('暂存'));
     saveBtn.dataset.action = 'stage';
     actions.appendChild(saveBtn);
+    discardBtn = iconAction('restore', t('放弃修改'), !paneCanDiscardChanges(pane), () => {
+      const message = !base
+        ? '放弃修改会清空当前尚未提交的草稿，是否继续？'
+        : base.pending
+          ? '放弃修改会删除当前虚节点并回到来源提交，是否继续？'
+          : '放弃修改会回到当前节点最后一次提交的状态，是否继续？';
+      void confirmDialog(t('放弃修改'),
+        t(message),
+        t('放弃修改'), true).then((confirmed) => {
+        if (confirmed) void discardCurrentChanges(pane);
+      });
+    }, t('放弃修改'));
+    actions.appendChild(discardBtn);
     commitBtn = iconAction('commit', commitTitle(pane), Boolean(commitBlockedReason(pane)), () => {
       openCommitDialog(pane);
     }, t('提交'));
@@ -291,6 +306,7 @@ function renderPane(pane: PaneState, index: number): HTMLElement {
     if (!status?.isConnected) return;
     updateStatus();
     if (saveBtn) saveBtn.disabled = !paneHasChanges(pane);
+    if (discardBtn) discardBtn.disabled = !paneCanDiscardChanges(pane);
     const blocked = commitBlockedReason(pane);
     if (commitBtn) {
       commitBtn.disabled = Boolean(blocked);
