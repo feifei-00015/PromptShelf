@@ -649,6 +649,23 @@ check(model.sessions.map(\.promptID) == [paneA, paneB], "窗格可以再拖回�
 model.choosePrompt(paneB)
 check(model.sessions.count == 2, "点击已打开的提示词只切换活跃窗格")
 check(model.activeSession?.promptID == paneB, "已打开提示词不会重复开窗格")
+let focusWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
+                           styleMask: [.titled], backing: .buffered, defer: false)
+let focusContainer = NSView(frame: focusWindow.contentView!.bounds)
+let paneAText = TokenTextView(frame: NSRect(x: 0, y: 0, width: 140, height: 100))
+let paneBText = TokenTextView(frame: NSRect(x: 150, y: 0, width: 140, height: 100))
+paneAText.onFocus = { model.activateSession(paneASession) }
+paneBText.onFocus = { model.activateSession(paneBSession) }
+focusContainer.addSubview(paneAText)
+focusContainer.addSubview(paneBText)
+focusWindow.contentView = focusContainer
+check(focusWindow.makeFirstResponder(paneAText) && model.activeSession?.promptID == paneA &&
+      model.activeSession?.revisions.allSatisfy { $0.promptID == paneA } == true,
+      "点入左侧正文时版本树跟随左窗格")
+check(focusWindow.makeFirstResponder(paneBText) && model.activeSession?.promptID == paneB &&
+      model.activeSession?.revisions.allSatisfy { $0.promptID == paneB } == true,
+      "点入右侧正文时版本树跟随右窗格")
+focusWindow.close()
 
 // 关闭最后一个窗格后回到工作区选择
 for session in model.sessions { model.closeSession(session) }

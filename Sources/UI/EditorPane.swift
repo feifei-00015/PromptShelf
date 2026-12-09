@@ -379,6 +379,9 @@ struct EditorPane: View {
                     .frame(height: 92)
                     .padding(.horizontal, 4)
                     .focused($summaryFocused)
+                    .onChange(of: summaryFocused) { _, focused in
+                        if focused { onActivate() }
+                    }
                 if session.summary.isEmpty {
                     Text("【简要介绍一下提示词】")
                         .font(.callout.weight(.semibold))
@@ -398,6 +401,9 @@ struct EditorPane: View {
                     .textFieldStyle(.plain)
                     .font(.callout)
                     .focused($authorFocused)
+                    .onChange(of: authorFocused) { _, focused in
+                        if focused { onActivate() }
+                    }
             }
             .padding(.vertical, 4)
             Divider()

@@ -247,12 +247,24 @@ export async function runSelfTest(): Promise<void> {
           check('split pane selects its graph', activePane()?.promptID === other.id &&
             document.querySelectorAll('.graph-node.selected').length === 1 &&
             document.querySelector<SVGGElement>('.graph-node.selected')?.dataset.revisionID === other.baseID);
+          document.querySelector<HTMLElement>(`.pane-wrap[data-pane-id="${pane.id}"] .pe-input`)
+            ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+          await waitFor(100);
+          check('clicking first editor follows its version tree', activePane()?.id === pane.id &&
+            document.querySelector<SVGGElement>('.graph-node.selected')?.dataset.revisionID === pane.revisionID);
+          const otherPane = state.panes.find((item) => item.promptID === other.id);
+          if (otherPane) {
+            document.querySelector<HTMLElement>(`.pane-wrap[data-pane-id="${otherPane.id}"] .pe-input`)
+              ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            await waitFor(100);
+            check('clicking second editor follows its version tree', activePane()?.id === otherPane.id &&
+              document.querySelector<SVGGElement>('.graph-node.selected')?.dataset.revisionID === other.baseID);
+          }
           const switching = activatePane(pane);
           check('pane switch selects graph immediately', activePane()?.id === pane.id &&
             document.querySelectorAll('.graph-node.selected').length === 1 &&
             document.querySelector<SVGGElement>('.graph-node.selected')?.dataset.revisionID === pane.revisionID);
           await switching;
-          const otherPane = state.panes.find((item) => item.promptID === other.id);
           if (otherPane) await closePane(otherPane);
         }
       }

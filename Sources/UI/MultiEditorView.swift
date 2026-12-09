@@ -23,7 +23,9 @@ struct MultiEditorView: View {
                             ForEach(Array(model.sessions.enumerated()), id: \.element.id) { index, session in
                                 EditorDropGutter(model: model, index: index, width: gutterWidth, showsLine: index > 0)
                                 EditorPane(model: model, session: session,
-                                           onActivate: { model.activateSession(session) },
+                                           onActivate: {
+                                               if model.activeSessionID != session.id { model.activateSession(session) }
+                                           },
                                            onClose: { model.closeSession(session) })
                                     .frame(width: paneWidth)
                                     .id(session.id)

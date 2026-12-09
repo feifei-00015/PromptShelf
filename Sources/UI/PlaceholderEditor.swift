@@ -13,12 +13,24 @@ private extension NSAttributedString.Key {
 
 final class TokenTextView: NSTextView {
     var palette: [String] = []
+    var onFocus: (() -> Void)?
     private var isApplyingAppearance = false
     private var lastAppliedText = ""
     private var lastAppliedPalette: [String] = []
     private var lastHiddenSuffixes: Set<Int> = []
 
     private var baseFont: NSFont { font ?? .monospacedSystemFont(ofSize: 14, weight: .regular) }
+
+    override func becomeFirstResponder() -> Bool {
+        let focused = super.becomeFirstResponder()
+        if focused { onFocus?() }
+        return focused
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        onFocus?()
+    }
 
     /// 载入旧版本或旧草稿时，用样式里保存的颜色作为没有 `cN` 的占位符的兜底色。
     func seedStyles(_ styles: [PlaceholderStyle]) {
@@ -168,10 +180,6 @@ struct PlaceholderEditor: NSViewRepresentable {
 
         init(_ parent: PlaceholderEditor) { self.parent = parent }
 
-        func textDidBeginEditing(_ notification: Notification) {
-            parent.onFocus?()
-        }
-
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? TokenTextView else { return }
             parent.text = view.string
@@ -197,6 +205,7 @@ struct PlaceholderEditor: NSViewRepresentable {
         scroll.borderType = .noBorder
         let view = TokenTextView()
         view.delegate = context.coordinator
+        view.onFocus = { [weak coordinator = context.coordinator] in coordinator?.parent.onFocus?() }
         view.isEditable = editable
         view.isRichText = true
         view.allowsUndo = true
@@ -217,6 +226,7 @@ struct PlaceholderEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? TokenTextView else { return }
         context.coordinator.parent = self
+        view.onFocus = { [weak coordinator = context.coordinator] in coordinator?.parent.onFocus?() }
         view.isEditable = editable
         view.palette = palette
         applyAccent(to: view)
