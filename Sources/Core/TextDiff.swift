@@ -71,6 +71,7 @@ enum TextDiff {
         let new: [DiffLine]
         let sim: Double?
         let plain: Bool
+        var highlight: (old: [TextSegment], new: [TextSegment])? = nil
     }
 
     private enum Trace: UInt8 {
@@ -325,7 +326,8 @@ enum TextDiff {
         }
 
         return peeled.map { row in
-            guard row.old.count == 1, row.new.count == 1 else { return row }
+            guard (row.status == .modified || row.status == .format),
+                  row.old.count == 1, row.new.count == 1 else { return row }
             let oldLine = row.old[0], newLine = row.new[0]
             let (_, oldBody, _) = splitMarkers(oldLine.text, kind: oldLine.kind)
             let (_, newBody, _) = splitMarkers(newLine.text, kind: newLine.kind)
@@ -342,7 +344,9 @@ enum TextDiff {
             if row.status == .format, stats.ratio < 0.25 {
                 return RawRow(status: .format, old: row.old, new: row.new, sim: row.sim, plain: true)
             }
-            return row
+            var highlighted = row
+            highlighted.highlight = (oldSegments, newSegments)
+            return highlighted
         }
     }
 
@@ -365,21 +369,10 @@ enum TextDiff {
     private static func makeLine(_ line: DiffLine, status: CompareStatus, plain: Bool,
                                  oldSide: Bool, pair: RawRow) -> CompareLine {
         let (marker, body, trailing) = splitMarkers(line.text, kind: line.kind)
-        let canHighlight = !plain
-            && (status == .modified || status == .format)
-            && pair.old.count == 1 && pair.new.count == 1
-
-        if canHighlight {
-            let (oldMarker, oldBody, oldTrailing) = splitMarkers(pair.old[0].text, kind: pair.old[0].kind)
-            let (newMarker, newBody, newTrailing) = splitMarkers(pair.new[0].text, kind: pair.new[0].kind)
-            let (oldSegments, newSegments) = characterSegments(oldBody, newBody)
-            if oldSide {
-                return CompareLine(id: line.id, block: line.block, kind: line.kind,
-                                   marker: oldMarker, segments: oldSegments, trailing: oldTrailing)
-            } else {
-                return CompareLine(id: line.id, block: line.block, kind: line.kind,
-                                   marker: newMarker, segments: newSegments, trailing: newTrailing)
-            }
+        if !plain, (status == .modified || status == .format), let highlight = pair.highlight {
+            return CompareLine(id: line.id, block: line.block, kind: line.kind,
+                               marker: marker, segments: oldSide ? highlight.old : highlight.new,
+                               trailing: trailing)
         }
 
         return CompareLine(id: line.id, block: line.block, kind: line.kind,
@@ -485,6 +478,7 @@ enum TextDiff {
     /// 已经算过 norm 的版本：align 的 m×n 循环里复用，省掉重复的字符串处理。
     private static func similarity(_ a: DiffLine, _ na: String, _ b: DiffLine, _ nb: String) -> Double {
         guard !na.isEmpty, !nb.isEmpty else { return 0 }
+        if na == nb { return 1 }
         // 共同字符数不可能超过较短的一行，长度差太大时直接判为不相似，
         // 省掉绝大多数字符级 LCS。
         let shorter = min(na.count, nb.count), longer = max(na.count, nb.count)

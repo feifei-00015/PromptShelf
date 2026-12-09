@@ -92,11 +92,14 @@ type diffLine struct {
 }
 
 type rawRow struct {
-	status CompareStatus
-	old    []diffLine
-	new    []diffLine
-	sim    *float64
-	plain  bool
+	status      CompareStatus
+	old         []diffLine
+	new         []diffLine
+	sim         *float64
+	plain       bool
+	oldSegments []TextSegment
+	newSegments []TextSegment
+	hasSegments bool
 }
 
 type traceOp uint8
@@ -489,7 +492,7 @@ func postProcess(rows []rawRow) []rawRow {
 
 	result := make([]rawRow, 0, len(peeled))
 	for _, row := range peeled {
-		if len(row.old) != 1 || len(row.new) != 1 {
+		if (row.status != StatusModified && row.status != StatusFormat) || len(row.old) != 1 || len(row.new) != 1 {
 			result = append(result, row)
 			continue
 		}
@@ -514,6 +517,7 @@ func postProcess(rows []rawRow) []rawRow {
 			result = append(result, rawRow{status: StatusFormat, old: row.old, new: row.new, sim: row.sim, plain: true})
 			continue
 		}
+		row.oldSegments, row.newSegments, row.hasSegments = oldSegments, newSegments, true
 		result = append(result, row)
 	}
 	return result
@@ -547,19 +551,15 @@ func makeRow(index int, raw rawRow) CompareRow {
 
 func makeLine(line diffLine, status CompareStatus, plain, oldSide bool, pair rawRow) CompareLine {
 	marker, body, trailing := splitMarkers(line.text, line.kind)
-	canHighlight := !plain && (status == StatusModified || status == StatusFormat) &&
-		len(pair.old) == 1 && len(pair.new) == 1
+	canHighlight := !plain && (status == StatusModified || status == StatusFormat) && pair.hasSegments
 
 	if canHighlight {
-		oldMarker, oldBody, oldTrailing := splitMarkers(pair.old[0].text, pair.old[0].kind)
-		newMarker, newBody, newTrailing := splitMarkers(pair.new[0].text, pair.new[0].kind)
-		oldSegments, newSegments := characterSegments(oldBody, newBody)
 		if oldSide {
 			return CompareLine{ID: line.id, Block: line.block, Kind: line.kind,
-				Marker: oldMarker, Segments: oldSegments, Trailing: oldTrailing}
+				Marker: marker, Segments: pair.oldSegments, Trailing: trailing}
 		}
 		return CompareLine{ID: line.id, Block: line.block, Kind: line.kind,
-			Marker: newMarker, Segments: newSegments, Trailing: newTrailing}
+			Marker: marker, Segments: pair.newSegments, Trailing: trailing}
 	}
 
 	return CompareLine{ID: line.id, Block: line.block, Kind: line.kind,
@@ -711,6 +711,9 @@ func similarity(a, b diffLine) float64 {
 func similarityWithNorm(a diffLine, normA string, b diffLine, normB string) float64 {
 	if normA == "" || normB == "" {
 		return 0
+	}
+	if normA == normB {
+		return 1
 	}
 	aChars, bChars := graphemes(normA), graphemes(normB)
 	shorter := len(aChars)
