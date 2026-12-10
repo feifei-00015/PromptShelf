@@ -287,17 +287,17 @@ func (h *wailsHost) HidePanel(page string) {
 
 func main() {
 	host := newHost()
-	service, err := promptshelf.NewService(host)
-	if err != nil {
-		log.Fatal(err)
-	}
-	host.service = service
-
 	app := application.New(application.Options{
 		Name:        "PromptShelf",
 		Description: "本地提示词管理器",
-		Services: []application.Service{
-			application.NewService(service),
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "dev.liuliuxinyu.PromptShelf",
+			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
+				if host.mainWindow != nil {
+					host.mainWindow.Show()
+					host.mainWindow.Focus()
+				}
+			},
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -314,9 +314,17 @@ func main() {
 			return host.requestQuit()
 		},
 		OnShutdown: func() {
-			service.Close()
+			if host.service != nil {
+				host.service.Close()
+			}
 		},
 	})
+	service, err := promptshelf.NewService(host)
+	if err != nil {
+		log.Fatal(err)
+	}
+	host.service = service
+	app.RegisterService(application.NewService(service))
 	host.app = app
 
 	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{

@@ -3,12 +3,12 @@ import SwiftUI
 
 struct SyncSettingsView: View {
     @ObservedObject var model: LibraryViewModel
-    @State private var channels: [SyncChannel] = []
     @State private var active: SyncChannel?
     @State private var items: [SyncIncoming] = []
-    @State private var kind = "cloud"
     @State private var path = ""
     @State private var message = ""
+    @State private var failedPath = false
+    @State private var configuring = false
     @State private var remoteChoices: [String: Set<String>] = [:]
 
     private var engine: SyncEngine { SyncEngine(store: model.store) }
@@ -18,86 +18,58 @@ struct SyncSettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 8) {
-                        Picker("", selection: $kind) {
-                            Text("网盘").tag("cloud")
-                            Text("Tailscale").tag("tailscale")
+                        HStack(spacing: 0) {
+                            providerLogo("百度网盘", icon: "SyncBaidu")
+                            providerLogo("坚果云", icon: "SyncJianguoyun")
+                            providerLogo("OneDrive", icon: "SyncOneDrive")
+                            providerLogo("Dropbox", icon: "SyncDropbox")
+                            providerLogo("Google Drive", icon: "SyncGoogleDrive")
+                            providerLogo("iCloud Drive", icon: "SyncICloud")
+                            providerLogo("Syncthing", icon: "SyncSyncthing")
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .onChange(of: kind) { _, value in
-                            path = channels.first(where: { $0.kind == value })?.path ?? ""
-                        }
-                        if kind == "cloud" {
-                            HStack(spacing: 0) {
-                                providerLogo("百度网盘", icon: "SyncBaidu")
-                                providerLogo("坚果云", icon: "SyncJianguoyun")
-                                providerLogo("OneDrive", icon: "SyncOneDrive")
-                                providerLogo("Dropbox", icon: "SyncDropbox")
-                                providerLogo("Google Drive", icon: "SyncGoogleDrive")
-                                providerLogo("iCloud Drive", icon: "SyncICloud")
-                            }
-                        }
-                        HStack {
-                            TextField("选择本地目录", text: $path)
-                                .textFieldStyle(.roundedBorder)
+                        Button("选择文件夹…") { chooseDirectory() }
+                            .disabled(configuring)
+                        HStack(spacing: 8) {
+                            Text(path.isEmpty ? "尚未选择目录" : path)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(path)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             Circle()
                                 .fill(statusColor)
                                 .frame(width: 10, height: 10)
                                 .help(statusText)
                                 .accessibilityLabel(statusText)
-                            Button("选择") { chooseDirectory() }
-                        }
-                        HStack {
-                            Button("启用此目录") { perform { active = try engine.configure(kind: kind, path: path); try refresh() } }
-                                .disabled(path.isEmpty)
-                            if active != nil {
-                                Button("暂停") { perform { try engine.deactivate(); try refresh() } }
-                            }
-                            Spacer()
-                            Button("立即检查") {
-                                perform {
-                                    let result = try engine.scanV2()
-                                    message = "已发布 \(result.sent) 项，收到 \(result.received) 项"
-                                    try refresh()
-                                }
-                            }
-                            .disabled(active == nil)
-                        }
-                        if channels.count > 1 {
-                            ForEach(channels) { channel in
-                                Button("切换到 \(channel.kind == "tailscale" ? "Tailscale" : "网盘")：\(channel.path)") {
-                                    perform { active = try engine.configure(kind: channel.kind, path: channel.path); try refresh() }
-                                }
-                                .font(.caption)
-                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } label: {
-                    Text("同步文件夹").font(.title2.weight(.bold))
+                    Text("同步文件夹").font(.system(size: 22, weight: .semibold))
                 }
-                if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
-                if let syncMessage = model.syncMessage { Text(syncMessage).font(.caption).foregroundStyle(.red) }
                 GroupBox {
                     VStack(alignment: .leading, spacing: 8) {
-                        if items.isEmpty {
+                        if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.red) }
+                        if let syncMessage = model.syncMessage {
+                            Text(syncMessage).font(.caption).foregroundStyle(.red)
+                            Button("重新检查") { model.retrySyncNow() }
+                        }
+                        if items.isEmpty && message.isEmpty && model.syncMessage == nil {
                             Text("暂无").foregroundStyle(.secondary)
                         }
                         ForEach(items) { item in incomingCard(item) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } label: {
-                    Text("待处理与异常").font(.title2.weight(.bold))
+                    Text("待处理与异常").font(.system(size: 22, weight: .semibold))
                 }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { try? refresh() }
-        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
-            items = (try? engine.incomingV2()) ?? items
-            model.syncHasAttention = items.contains { $0.status == "conflict" || $0.status == "error" }
-        }
+        .onReceive(model.$syncIncoming) { items = $0 }
     }
 
     private func providerLogo(_ name: String, icon: String) -> some View {
@@ -111,15 +83,14 @@ struct SyncSettingsView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .help(name)
         .accessibilityLabel(name)
     }
 
     private var displayedStatus: SyncFolderStatus? {
         guard !path.isEmpty else { return nil }
-        if active?.kind == kind && active?.path == path { return model.syncStatus }
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue ? .yellow : .red
+        if failedPath { return .red }
+        if active?.path == path { return model.syncStatus }
+        return .yellow
     }
 
     private var statusColor: Color {
@@ -152,7 +123,7 @@ struct SyncSettingsView: View {
             Text(cardExplanation(item)).font(.caption).fixedSize(horizontal: false, vertical: true)
             if item.status == "error" {
                 Button("重新检查") {
-                    perform { _ = try engine.scanV2(); try refresh() }
+                    model.retrySyncNow()
                 }
             } else if item.status != "waiting" {
                 ForEach(item.conflicts, id: \.self) { field in
@@ -392,16 +363,40 @@ struct SyncSettingsView: View {
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = false
-        if picker.runModal() == .OK, let url = picker.url { path = url.path }
+        if picker.runModal() == .OK, let url = picker.url {
+            let selectedPath = url.path
+            let kind = active?.kind ?? "cloud"
+            let databaseURL = model.store.database.url
+            path = selectedPath
+            message = ""
+            failedPath = false
+            configuring = true
+            DispatchQueue.global(qos: .utility).async {
+                let result = Result { try SyncEngine(store: LibraryStore(databaseURL: databaseURL))
+                    .configure(kind: kind, path: selectedPath) }
+                DispatchQueue.main.async {
+                    configuring = false
+                    switch result {
+                    case .success(let channel):
+                        active = channel
+                        model.syncIncoming = []
+                        model.syncHasAttention = false
+                        model.syncStatus = .yellow
+                        model.syncMessage = nil
+                        model.retrySyncNow()
+                    case .failure(let error):
+                        message = error.localizedDescription
+                        failedPath = true
+                    }
+                }
+            }
+        }
     }
 
     private func refresh() throws {
-        channels = try engine.channels()
         active = try engine.activeChannel()
-        items = try engine.incomingV2()
-        if path.isEmpty { path = channels.first(where: { $0.kind == kind })?.path ?? "" }
-        model.syncHasAttention = items.contains { $0.status == "conflict" || $0.status == "error" }
-        model.syncStatus = active.map { engine.folderStatus($0) }
+        path = active?.path ?? ""
+        items = model.syncIncoming
     }
 
     private func perform(_ body: () throws -> Void) {

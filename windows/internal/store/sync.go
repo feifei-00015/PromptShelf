@@ -484,6 +484,9 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return result, err
 	}
+	if err := s.db.Exec("DELETE FROM sync_inbox WHERE channel_id = ? AND status = 'error' AND event_id LIKE 'invalid:%'", c.ID); err != nil {
+		return result, err
+	}
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -931,7 +934,11 @@ func (s *Store) writeSync(kind, object string, value map[string]string) error {
 		if exists {
 			return s.db.Exec("UPDATE folders SET parent_id=?,name=?,deleted_at=?,trash_root_id=? WHERE id=?", parent, value["name"], syncNull(value["deleted"]), root, id)
 		}
-		newID, err := s.db.ExecReturningID("INSERT INTO folders(parent_id,name,deleted_at,trash_root_id) VALUES (?,?,?,?) RETURNING id", parent, value["name"], syncNull(value["deleted"]), root)
+		newID, err := s.db.NextSyncSafeID("folder")
+		if err != nil {
+			return err
+		}
+		err = s.db.Exec("INSERT INTO folders(id,parent_id,name,deleted_at,trash_root_id) VALUES (?,?,?,?,?)", newID, parent, value["name"], syncNull(value["deleted"]), root)
 		if err != nil {
 			return err
 		}
@@ -951,11 +958,19 @@ func (s *Store) writeSync(kind, object string, value map[string]string) error {
 		}
 		return s.db.Exec("UPDATE revisions SET title=?,body=?,tags=?,placeholder_styles=? WHERE id=(SELECT base_revision_id FROM prompts WHERE id=?) AND pending=1", value["title"], value["body"], value["tags"], value["styles"], id)
 	}
-	newID, err := s.db.ExecReturningID("INSERT INTO prompts(folder_id,draft_title,draft_body,draft_tags,draft_placeholder_styles,summary,author,deleted_at,trash_folder_id,draft_saved_at) VALUES (?,?,?,?,?,?,?,?,?,?) RETURNING id", folder, value["title"], value["body"], value["tags"], value["styles"], value["summary"], value["author"], syncNull(value["deleted"]), trash, float64(time.Now().Unix()))
+	newID, err := s.db.NextSyncSafeID("prompt")
 	if err != nil {
 		return err
 	}
-	branchID, err := s.db.ExecReturningID("INSERT INTO branches(prompt_id,name) VALUES (?,'main') RETURNING id", newID)
+	err = s.db.Exec("INSERT INTO prompts(id,folder_id,draft_title,draft_body,draft_tags,draft_placeholder_styles,summary,author,deleted_at,trash_folder_id,draft_saved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", newID, folder, value["title"], value["body"], value["tags"], value["styles"], value["summary"], value["author"], syncNull(value["deleted"]), trash, float64(time.Now().Unix()))
+	if err != nil {
+		return err
+	}
+	branchID, err := s.db.NextSyncSafeID("branch")
+	if err != nil {
+		return err
+	}
+	err = s.db.Exec("INSERT INTO branches(id,prompt_id,name) VALUES (?,?,'main')", branchID, newID)
 	if err != nil {
 		return err
 	}

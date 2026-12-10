@@ -31,6 +31,154 @@ func TestSyncFolderStatus(t *testing.T) {
 	}
 }
 
+func TestSyncImportAvoidsReusedLocalIDs(t *testing.T) {
+	root := t.TempDir()
+	shared := filepath.Join(root, "shared")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := openTestStore(t, filepath.Join(root, "a"))
+	b := openTestStore(t, filepath.Join(root, "b"))
+	if _, err := a.ConfigureSync("cloud", shared); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ConfigureSync("cloud", shared); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"folder", "prompt", "branch", "revision"} {
+		if err := b.db.Exec("INSERT INTO sync_objects(kind,local_id,object_id) VALUES (?,1,?)", kind, kind+"-old"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folder, err := a.AddFolder("重新导入", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := a.CreateDraftPrompt(&folder, "重新导入")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Commit(prompt, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"folder", "prompt", "graph"} {
+		items, err := b.SyncIncomingV2()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			if item.Kind == kind && item.Status == "ready" {
+				if err := b.ApplySync(item.ID, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	if len(b.Folders) != 1 || b.Folders[0].ID != 2 || len(b.Prompts) != 1 || b.Prompts[0].ID != 2 {
+		t.Fatalf("import reused historical ID: folders=%+v prompts=%+v", b.Folders, b.Prompts)
+	}
+	if err := b.LoadRevisions(&b.Prompts[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Revisions) != 1 || b.Revisions[0].ID != 2 || len(b.Branches) != 1 || b.Branches[0].ID != 2 {
+		t.Fatalf("graph import reused historical ID: revisions=%+v branches=%+v", b.Revisions, b.Branches)
+	}
+}
+
+func TestLocalCreationAvoidsReusedSyncIDs(t *testing.T) {
+	s := openTestStore(t, filepath.Join(t.TempDir(), "store"))
+	for _, kind := range []string{"folder", "prompt", "branch", "revision"} {
+		if err := s.db.Exec("INSERT INTO sync_objects(kind,local_id,object_id) VALUES (?,1,?)", kind, kind+"-old"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folder, err := s.AddFolder("本地新建", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := s.CreateDraftPrompt(&folder, "本地新建")
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision, err := s.Commit(prompt, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if folder != 2 || prompt != 2 || revision != 2 {
+		t.Fatalf("local creation reused historical IDs: folder=%d prompt=%d revision=%d", folder, prompt, revision)
+	}
+}
+
+func TestSyncRescanClearsOnlyResolvedFileErrors(t *testing.T) {
+	root := t.TempDir()
+	s := openTestStore(t, filepath.Join(root, "store"))
+	shared := filepath.Join(root, "shared")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.ConfigureSync("cloud", shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec("INSERT INTO sync_inbox(channel_id,event_id,kind,object_id,base_json,data_json,status,reason) VALUES (?, 'invalid:old-v1.json', '', '', 'null', 'null', 'error', 'read P:')", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Exec("INSERT INTO sync_graph_inbox(channel_id,event_id,prompt_id,base,head,status,reason) VALUES (?, 'invalid:old-v2.json', '', '', '', 'error', 'read P:')", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	v1File := filepath.Join(syncRoot(shared), "events", "remote", "broken-v1.json")
+	v2File := filepath.Join(graphRoot(c), "events", "remote", "broken-v2.json")
+	for _, path := range []string{v1File, v2File} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"sync_inbox", "sync_graph_inbox"} {
+		var stale, current int
+		if err := s.db.QueryRow("SELECT count(*) FROM "+table+" WHERE channel_id=? AND status='error' AND reason='read P:'", c.ID).Scan(&stale); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.db.QueryRow("SELECT count(*) FROM "+table+" WHERE channel_id=? AND status='error'", c.ID).Scan(&current); err != nil {
+			t.Fatal(err)
+		}
+		if stale != 0 || current != 1 {
+			t.Fatalf("%s: stale=%d current=%d", table, stale, current)
+		}
+	}
+	for _, path := range []string{v1File, v2File} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.ScanSyncV2(); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"sync_inbox", "sync_graph_inbox"} {
+		var errors int
+		if err := s.db.QueryRow("SELECT count(*) FROM "+table+" WHERE channel_id=? AND status='error'", c.ID).Scan(&errors); err != nil {
+			t.Fatal(err)
+		}
+		if errors != 0 {
+			t.Fatalf("%s: %d resolved errors remain", table, errors)
+		}
+	}
+}
+
 func TestSyncRoundTripConflictAndChannelSwitch(t *testing.T) {
 	root := t.TempDir()
 	a := openTestStore(t, filepath.Join(root, "a"))

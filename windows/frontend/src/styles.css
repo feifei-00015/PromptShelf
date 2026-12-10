@@ -846,13 +846,15 @@ button:disabled { cursor: default; opacity: 0.45; }
 .sync-page h2 { font-size: var(--font-section-title); line-height: 1.25; margin: 0 0 8px; }
 .sync-page p { margin: 0; overflow-wrap: anywhere; }
 .sync-card { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
-.sync-mode, .sync-choice { display: flex; min-width: 0; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: var(--surface-2); }
-.sync-mode button, .sync-choice button { flex: 1; min-width: 0; border: 0; border-radius: 4px; padding: 5px 2px; background: transparent; color: var(--muted); cursor: pointer; }
-.sync-mode button.selected, .sync-choice button.selected { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px #0002; font-weight: 600; }
+.sync-choice { display: flex; min-width: 0; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: var(--surface-2); }
+.sync-choice button { flex: 1; min-width: 0; border: 0; border-radius: 4px; padding: 5px 2px; background: transparent; color: var(--muted); cursor: pointer; }
+.sync-choice button.selected { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px #0002; font-weight: 600; }
 .sync-logos { display: flex; align-items: center; justify-content: space-around; gap: 4px; min-width: 0; }
 .sync-logos img { display: block; width: 26px; height: 26px; object-fit: contain; flex: none; user-select: none; }
-.sync-path, .sync-actions, .sync-decision { display: flex; align-items: center; gap: 7px; }
-.sync-path input { flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--fg); }
+.sync-path { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
+.sync-path > button { align-self: flex-start; white-space: nowrap; }
+.sync-path-value, .sync-decision { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.sync-selected-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .sync-light { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); }
 .sync-light.green, .sync-wifi.green { color: var(--success); }
 .sync-light.green { background: var(--success); }
@@ -862,10 +864,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .sync-light.red { background: var(--danger); }
 .sync-wifi { display: inline-flex; position: relative; align-items: center; justify-content: center; }
 .sync-attention { position: absolute; top: -6px; right: -7px; width: 11px; height: 11px; border-radius: 50%; background: var(--danger); color: white; font-size: 9px; font-weight: 800; line-height: 11px; text-align: center; }
-.sync-actions { flex-wrap: wrap; }
-.sync-actions .spacer { flex: 1; }
-.sync-actions button, .sync-path button, .sync-channel, .sync-item button { padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); color: var(--fg); cursor: pointer; }
-.sync-actions button:disabled { opacity: .5; cursor: default; }
+.sync-path button, .sync-item button, .sync-error button { padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); color: var(--fg); cursor: pointer; }
 .sync-incoming-list { gap: 10px; }
 .sync-item { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; padding: 10px; background: var(--surface-2); border-radius: 7px; width: 100%; }
 .sync-item-heading { overflow-wrap: anywhere; }
@@ -883,7 +882,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 .sync-details { font-size: 11px; color: var(--muted); }
 .sync-details summary { cursor: pointer; }
 .sync-details p { margin-top: 5px; }
-.sync-error { color: var(--danger); font-size: 12px; }
+.sync-error { display: flex; align-items: center; gap: 8px; color: var(--danger); font-size: 12px; }
+.sync-error p { flex: 1; }
 .sync-message { color: var(--muted); font-size: 12px; }
 
 .workspace-chooser { padding: 22px 16px; overflow: auto; }

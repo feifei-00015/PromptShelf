@@ -135,6 +135,10 @@ export function mountApp(): void {
       render();
       void autoSyncTick();
       window.setInterval(() => { void autoSyncTick(); }, 5_000);
+      window.addEventListener('promptshelf:sync-retry', () => {
+        nextSyncAttempt = 0;
+        void autoSyncTick();
+      });
       // Reopen pages that were detached when the app last exited.
       if (!bootstrap.selfTest) {
         for (const page of bootstrap.preferences.preferredWindowPages) {
@@ -161,6 +165,8 @@ export function mountApp(): void {
 
 let syncRunning = false;
 let syncRefreshPending = false;
+let syncFailures = 0;
+let nextSyncAttempt = 0;
 const pendingDraftPanes = new Set<string>();
 
 function editingDraftPanes(): Set<string> {
@@ -211,9 +217,14 @@ function updateSyncIndicator(status: SyncStatus | null, failed = false): void {
 }
 
 async function autoSyncTick(): Promise<void> {
-  if (syncRunning || !state.ready) return;
+  if (syncRunning || !state.ready || Date.now() < nextSyncAttempt) return;
   syncRunning = true;
   let current: SyncStatus | null = null;
+  const slowTimer = window.setTimeout(() => {
+    if (!syncRunning) return;
+    state.syncError = t('同步文件夹响应缓慢，正在等待本次检查结束');
+    updateSyncIndicator(current, true);
+  }, 10_000);
   let applied = false;
   let draftPanes = new Set<string>();
   try {
@@ -223,25 +234,29 @@ async function autoSyncTick(): Promise<void> {
     }
     current = await api.syncStatus();
     updateSyncIndicator(current, state.syncError !== null);
-    if (!current.active) { state.syncError = null; return; }
+    if (!current.active) { state.syncError = null; syncFailures = 0; nextSyncAttempt = 0; return; }
     await api.syncScan();
     state.syncError = null;
+    syncFailures = 0;
+    nextSyncAttempt = 0;
     current = await api.syncStatus();
     updateSyncIndicator(current);
     if (state.panes.some((pane) => paneHasChanges(pane) || paneMetadataChanged(pane) || pane.saveState === 'saving')) return;
     draftPanes = editingDraftPanes();
     for (let attempt = 0; attempt < 100; attempt++) {
-      const status = await api.syncStatus();
-      const item = status.incoming.find((entry) => entry.status === 'ready');
+      const item = current.incoming.find((entry) => entry.status === 'ready');
       if (!item) break;
-      await api.syncApply(item.id, []);
+      current = await api.syncApply(item.id, []);
       applied = true;
     }
   } catch (error) {
+    syncFailures++;
+    nextSyncAttempt = Date.now() + [15_000, 30_000, 60_000, 120_000, 300_000][Math.min(syncFailures - 1, 4)];
     state.syncError = errorMessage(error);
     updateSyncIndicator(current, true);
     api.logClient(`auto sync: ${state.syncError}`);
   } finally {
+    window.clearTimeout(slowTimer);
     if (applied || syncRefreshPending) {
       for (const id of pendingDraftPanes) draftPanes.add(id);
       syncRefreshPending = false;

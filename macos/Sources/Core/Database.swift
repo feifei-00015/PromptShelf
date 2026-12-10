@@ -33,6 +33,20 @@ final class Database {
 
     var lastInsertID: Int { Int(sqlite3_last_insert_rowid(handle)) }
 
+    /// Deleted objects retain sync mappings, so their local numeric IDs must not be reused.
+    func nextSyncSafeID(_ kind: String) throws -> Int {
+        let table: String
+        switch kind {
+        case "folder": table = "folders"
+        case "prompt": table = "prompts"
+        case "branch": table = "branches"
+        case "revision": table = "revisions"
+        case "fold": table = "fold_groups"
+        default: throw StoreError.invalidInput("同步对象类型无效")
+        }
+        return try query("SELECT MAX(COALESCE((SELECT MAX(id) FROM \(table)), 0), COALESCE((SELECT MAX(local_id) FROM sync_objects WHERE kind = ?), 0)) + 1", [kind]) { $0.int(0) }.first ?? 1
+    }
+
     func execute(_ sql: String, _ values: [String?] = []) throws {
         let statement = try prepare(sql, values)
         defer { sqlite3_finalize(statement) }

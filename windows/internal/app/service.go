@@ -16,7 +16,7 @@ import (
 )
 
 // Version is shown in the settings page and the installer.
-const Version = "1.0.0"
+const Version = "1.0.1"
 
 // Host is the small platform surface the service needs. main_wails implements
 // it with Wails; tests use a fake so the whole service runs headless.
@@ -31,8 +31,9 @@ type Host interface {
 }
 
 type Service struct {
-	mu   sync.Mutex
-	host Host
+	mu         sync.Mutex
+	syncScanMu sync.Mutex
+	host       Host
 
 	store *store.Store
 	prefs Preferences

@@ -35,6 +35,36 @@ enum PendingRoute {
     case newBranch(Int, String)
 }
 
+private enum SyncWorkerGate {
+    static let lock = NSLock()
+    static var running = false
+
+    static func begin() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !running else { return false }
+        running = true
+        return true
+    }
+
+    static func end() {
+        lock.lock()
+        running = false
+        lock.unlock()
+    }
+}
+
+private struct SyncWorkResult {
+    let status: SyncFolderStatus?
+    let incoming: [SyncIncoming]
+    let applied: Bool
+}
+
+private struct SyncWorkFailure: Error {
+    let underlying: Error
+    let status: SyncFolderStatus
+}
+
 /// 界面状态与用户操作。持久数据由 `LibraryStore` 持有，这里只保存选择、草稿输入与弹窗状态。
 final class LibraryViewModel: ObservableObject {
     let store: LibraryStore
@@ -70,6 +100,11 @@ final class LibraryViewModel: ObservableObject {
     @Published var syncMessage: String?
     @Published var syncStatus: SyncFolderStatus?
     @Published var syncHasAttention = false
+    @Published var syncIncoming: [SyncIncoming] = []
+    private var syncRunning = false
+    private var syncStartedAt = Date.distantPast
+    private var syncFailures = 0
+    private var nextSyncAttempt = Date.distantPast
     @Published var confirmPurgePromptID: Int?
     @Published var confirmDeleteFolder = false
     @Published var confirmPurgeAllTrash = false
@@ -605,7 +640,6 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func autoSyncTick() {
-        let engine = SyncEngine(store: store)
         do {
             if !sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) {
                 let editingSessions = Set(sessions.filter { $0.isEditingDraft && !$0.isComparingRevision }.map(\.id))
@@ -615,38 +649,101 @@ final class LibraryViewModel: ObservableObject {
                     }
                 }
             }
-            guard let channel = try engine.activeChannel() else {
+            guard let channel = try SyncEngine(store: store).activeChannel() else {
                 syncStatus = nil
                 syncHasAttention = false
                 syncMessage = nil
+                syncIncoming = []
                 return
             }
-            _ = try engine.scanV2()
-            if !sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) {
-                let editingSessions = Set(sessions.filter { $0.isEditingDraft && !$0.isComparingRevision }.map(\.id))
-                var applied = false
-                for _ in 0..<100 {
-                    let items = try engine.incomingV2()
-                    guard let item = items.first(where: { $0.status == "ready" }) else { break }
-                    try engine.apply(item.id)
-                    applied = true
+            if syncRunning {
+                if Date().timeIntervalSince(syncStartedAt) > 10 {
+                    syncStatus = .yellow
+                    syncMessage = AppLocalization.string("同步文件夹响应缓慢，正在等待本次检查结束")
                 }
-                if applied {
-                    for session in sessions {
-                        try session.refreshAfterSync(wasEditingDraft: editingSessions.contains(session.id))
+                return
+            }
+            guard Date() >= nextSyncAttempt, SyncWorkerGate.begin() else { return }
+            syncRunning = true
+            syncStartedAt = Date()
+            let databaseURL = store.database.url
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let result = Result<SyncWorkResult, Error> {
+                    let workerStore = try LibraryStore(databaseURL: databaseURL)
+                    let worker = SyncEngine(store: workerStore)
+                    do {
+                        guard let workerChannel = try worker.activeChannel(), workerChannel.id == channel.id else {
+                            return SyncWorkResult(status: nil, incoming: [], applied: false)
+                        }
+                        _ = try worker.scanV2()
+                        guard try worker.activeChannel()?.id == channel.id else {
+                            return SyncWorkResult(status: nil, incoming: [], applied: false)
+                        }
+                        let mayApply = DispatchQueue.main.sync { [weak self] in
+                            self.map { !$0.sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) } ?? false
+                        }
+                        var applied = false
+                        if mayApply {
+                            for _ in 0..<100 {
+                                guard let item = try worker.incomingV2().first(where: { $0.status == "ready" }) else { break }
+                                try worker.apply(item.id)
+                                applied = true
+                            }
+                        }
+                        return SyncWorkResult(status: worker.folderStatus(workerChannel),
+                                              incoming: try worker.incomingV2(), applied: applied)
+                    } catch {
+                        let status = (try? worker.activeChannel()).map { worker.folderStatus($0) } ?? .red
+                        throw SyncWorkFailure(underlying: error, status: status)
                     }
                 }
+                DispatchQueue.main.async { [weak self] in
+                    SyncWorkerGate.end()
+                    self?.finishSyncWork(result, channelID: channel.id)
+                }
             }
-            syncStatus = engine.folderStatus(channel)
-            syncHasAttention = try engine.incomingV2().contains { $0.status == "conflict" || $0.status == "error" }
-            syncMessage = nil
         } catch {
             syncMessage = error.localizedDescription
-            if let channel = try? engine.activeChannel() {
-                syncStatus = engine.folderStatus(channel) == .red ? .red : .yellow
-            } else {
-                syncStatus = .red
+            syncStatus = .yellow
+        }
+    }
+
+    func retrySyncNow() {
+        nextSyncAttempt = .distantPast
+        autoSyncTick()
+    }
+
+    private func finishSyncWork(_ result: Result<SyncWorkResult, Error>, channelID: String) {
+        syncRunning = false
+        if (try? SyncEngine(store: store).activeChannel())?.id != channelID {
+            nextSyncAttempt = .distantPast
+            autoSyncTick()
+            return
+        }
+        switch result {
+        case .success(let work):
+            syncFailures = 0
+            nextSyncAttempt = .distantPast
+            syncStatus = work.status
+            syncIncoming = work.incoming
+            syncHasAttention = work.incoming.contains { $0.status == "conflict" || $0.status == "error" }
+            syncMessage = nil
+            if !sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) {
+                do {
+                    let editingSessions = Set(sessions.filter { $0.isEditingDraft && !$0.isComparingRevision }.map(\.id))
+                    if try store.refreshExternalChanges() || work.applied {
+                        for session in sessions {
+                            try session.refreshAfterSync(wasEditingDraft: editingSessions.contains(session.id))
+                        }
+                    }
+                } catch { syncMessage = error.localizedDescription }
             }
+        case .failure(let error):
+            syncFailures += 1
+            let delays: [TimeInterval] = [15, 30, 60, 120, 300]
+            nextSyncAttempt = Date().addingTimeInterval(delays[min(syncFailures - 1, delays.count - 1)])
+            syncStatus = (error as? SyncWorkFailure)?.status ?? .yellow
+            syncMessage = (error as? SyncWorkFailure)?.underlying.localizedDescription ?? error.localizedDescription
         }
     }
 

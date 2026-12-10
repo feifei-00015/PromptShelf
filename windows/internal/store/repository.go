@@ -220,8 +220,11 @@ func (s *Store) queryFoldGroups(promptID int64) ([]domain.FoldGroup, error) {
 // MARK: - Folders
 
 func (s *Store) InsertFolder(name string, parentID *int64) (int64, error) {
-	return s.db.ExecReturningID(`INSERT INTO folders(parent_id, name) VALUES (?, ?) RETURNING id`,
-		parentID, name)
+	id, err := s.db.NextSyncSafeID("folder")
+	if err != nil {
+		return 0, err
+	}
+	return id, s.db.Exec("INSERT INTO folders(id, parent_id, name) VALUES (?, ?, ?)", id, parentID, name)
 }
 
 func (s *Store) RenameFolderRecord(id int64, name string) error {
@@ -330,9 +333,13 @@ func (s *Store) CreatePrompt(folderID *int64, defaultTitle string) (int64, error
 	}
 	var promptID int64
 	err := s.db.Transaction(func() error {
-		if err := s.db.QueryRow(`INSERT INTO prompts(folder_id, draft_title) VALUES (?, ?) RETURNING id`,
-			folderID, defaultTitle).Scan(&promptID); err != nil {
-			return sqliteError(err)
+		var err error
+		promptID, err = s.db.NextSyncSafeID("prompt")
+		if err != nil {
+			return err
+		}
+		if err := s.db.Exec("INSERT INTO prompts(id, folder_id, draft_title) VALUES (?, ?, ?)", promptID, folderID, defaultTitle); err != nil {
+			return err
 		}
 		branchID, err := s.insertBranchTx(promptID, "main", nil, nil)
 		if err != nil {
@@ -380,10 +387,15 @@ func (s *Store) CreateDraftPromptRecord(title, body, tags string, folderID *int6
 	styles []domain.PlaceholderStyle, savedAt float64) (int64, error) {
 	var promptID int64
 	err := s.db.Transaction(func() error {
-		if err := s.db.QueryRow(`INSERT INTO prompts(folder_id, draft_title, draft_body, draft_tags,
-			draft_saved_at, draft_placeholder_styles) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
-			folderID, title, body, tags, savedAt, stylesJSON(styles)).Scan(&promptID); err != nil {
-			return sqliteError(err)
+		var err error
+		promptID, err = s.db.NextSyncSafeID("prompt")
+		if err != nil {
+			return err
+		}
+		if err := s.db.Exec(`INSERT INTO prompts(id, folder_id, draft_title, draft_body, draft_tags,
+			draft_saved_at, draft_placeholder_styles) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			promptID, folderID, title, body, tags, savedAt, stylesJSON(styles)); err != nil {
+			return err
 		}
 		branchID, err := s.insertBranchTx(promptID, "main", nil, nil)
 		if err != nil {
@@ -424,15 +436,18 @@ func (s *Store) NextNumber(promptID int64) (int, error) {
 func (s *Store) insertRevisionTx(promptID int64, number int, title, body, tags string,
 	createdAt float64, parentID *int64, branchID *int64, versionName, summary, details string,
 	styles []domain.PlaceholderStyle, locked bool, mergedFromID *int64, pending bool) (int64, error) {
-	var revisionID int64
-	err := s.db.QueryRow(`INSERT INTO revisions(prompt_id, number, title, body, tags, created_at,
+	revisionID, err := s.db.NextSyncSafeID("revision")
+	if err != nil {
+		return 0, err
+	}
+	err = s.db.Exec(`INSERT INTO revisions(id, prompt_id, number, title, body, tags, created_at,
 		parent_id, branch_id, version_name, note, summary, details, placeholder_styles,
 		locked, merged_from_id, pending)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-		promptID, number, title, body, tags, createdAt, parentID, branchID, versionName,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		revisionID, promptID, number, title, body, tags, createdAt, parentID, branchID, versionName,
 		summary, summary, details, stylesJSON(styles), boolInt(locked), mergedFromID,
-		boolInt(pending)).Scan(&revisionID)
-	return revisionID, sqliteError(err)
+		boolInt(pending))
+	return revisionID, err
 }
 
 func (s *Store) InsertRevision(promptID int64, number int, title, body, tags string,
@@ -498,10 +513,11 @@ func (s *Store) UpdateHeadAfterCommit(promptID, revisionID int64, branchID *int6
 }
 
 func (s *Store) insertBranchTx(promptID int64, name string, tipID, originID *int64) (int64, error) {
-	var branchID int64
-	err := s.db.QueryRow(`INSERT INTO branches(prompt_id, name, tip_id, origin_id)
-		VALUES (?, ?, ?, ?) RETURNING id`, promptID, name, tipID, originID).Scan(&branchID)
-	return branchID, sqliteError(err)
+	branchID, err := s.db.NextSyncSafeID("branch")
+	if err != nil {
+		return 0, err
+	}
+	return branchID, s.db.Exec("INSERT INTO branches(id, prompt_id, name, tip_id, origin_id) VALUES (?, ?, ?, ?, ?)", branchID, promptID, name, tipID, originID)
 }
 
 func (s *Store) InsertBranch(promptID int64, name string, tipID, originID *int64) (int64, error) {
@@ -572,8 +588,11 @@ func (s *Store) ClearMergeReferences(toRevisionID int64) error {
 }
 
 func (s *Store) InsertFoldGroup(promptID, branchID, firstID, lastID int64, count int) error {
-	return s.db.Exec(`INSERT INTO fold_groups(prompt_id, branch_id, first_id, last_id, count)
-		VALUES (?, ?, ?, ?, ?)`, promptID, branchID, firstID, lastID, count)
+	id, err := s.db.NextSyncSafeID("fold")
+	if err != nil {
+		return err
+	}
+	return s.db.Exec("INSERT INTO fold_groups(id, prompt_id, branch_id, first_id, last_id, count) VALUES (?, ?, ?, ?, ?, ?)", id, promptID, branchID, firstID, lastID, count)
 }
 
 func (s *Store) DeleteFoldGroup(id int64) error {
@@ -605,10 +624,14 @@ func (s *Store) PromptCount() (int, error) {
 
 func (s *Store) InsertSeedPrompt(folderID *int64, title, body, tags, summary, author string,
 	savedAt float64) (int64, error) {
-	return s.db.ExecReturningID(`INSERT INTO prompts(folder_id, draft_title, draft_body, draft_tags,
+	id, err := s.db.NextSyncSafeID("prompt")
+	if err != nil {
+		return 0, err
+	}
+	return id, s.db.Exec(`INSERT INTO prompts(id, folder_id, draft_title, draft_body, draft_tags,
 		draft_saved_at, draft_placeholder_styles, summary, author)
-		VALUES (?, ?, ?, ?, ?, '[]', ?, ?) RETURNING id`,
-		folderID, title, body, tags, savedAt, summary, author)
+		VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
+		id, folderID, title, body, tags, savedAt, summary, author)
 }
 
 func (s *Store) SetPromptHead(promptID, branchID, baseRevisionID int64, nextNumber int) error {

@@ -109,6 +109,26 @@ func (d *DB) QueryInt(query string, args ...any) (int64, error) {
 	return value, nil
 }
 
+// NextSyncSafeID skips numeric IDs retained by deleted objects in sync_objects.
+func (d *DB) NextSyncSafeID(kind string) (int64, error) {
+	var table string
+	switch kind {
+	case "folder":
+		table = "folders"
+	case "prompt":
+		table = "prompts"
+	case "branch":
+		table = "branches"
+	case "revision":
+		table = "revisions"
+	case "fold":
+		table = "fold_groups"
+	default:
+		return 0, fmt.Errorf("同步对象类型无效: %s", kind)
+	}
+	return d.QueryInt("SELECT MAX(COALESCE((SELECT MAX(id) FROM "+table+"), 0), COALESCE((SELECT MAX(local_id) FROM sync_objects WHERE kind = ?), 0)) + 1", kind)
+}
+
 func (d *DB) ExecReturningID(query string, args ...any) (int64, error) {
 	var id int64
 	if err := d.QueryRow(query, args...).Scan(&id); err != nil {

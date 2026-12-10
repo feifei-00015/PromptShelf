@@ -309,8 +309,9 @@ final class GraphSync {
             // Insert branches first so revision.branch_id can resolve on the second pass.
             for (object, value) in remote.branches.sorted(by: { $0.key < $1.key }) where try localID("branch", object) == nil {
                 let name = uniqueBranchName(promptID: promptID, desired: value["name"] ?? "branch")
-                try db.execute("INSERT INTO branches(prompt_id, name) VALUES (?, ?)", [String(promptID), name])
-                try bind("branch", db.lastInsertID, object)
+                let id = try db.nextSyncSafeID("branch")
+                try db.execute("INSERT INTO branches(id, prompt_id, name) VALUES (?, ?, ?)", [String(id), String(promptID), name])
+                try bind("branch", id, object)
             }
             for (object, hash) in remote.revisions.sorted(by: { $0.key < $1.key }) {
                 let value = try get(hash, channel: channel, as: [String: String].self)
@@ -319,8 +320,9 @@ final class GraphSync {
                     if local.revisions[object] != base.revisions[object] && !remoteFields.contains(object) { continue }
                     try writeRevision(id: id, promptID: promptID, value: value, update: true)
                 } else {
-                    try writeRevision(id: nil, promptID: promptID, value: value, update: false)
-                    try bind("revision", db.lastInsertID, object)
+                    let id = try db.nextSyncSafeID("revision")
+                    try writeRevision(id: id, promptID: promptID, value: value, update: false)
+                    try bind("revision", id, object)
                 }
             }
             for (object, hash) in remote.revisions {
@@ -335,7 +337,7 @@ final class GraphSync {
                 if old != nil && here != nil && here != old && here != value {
                     if here?["tip"] != value["tip"], let tip = try refID("revision", value["tip"]) {
                         let name = uniqueBranchName(promptID: promptID, desired: (value["name"] ?? "branch") + " (远端)")
-                        try db.execute("INSERT INTO branches(prompt_id, name, tip_id, origin_id) VALUES (?, ?, ?, ?)", [String(promptID), name, tip, try refID("revision", value["origin"])])
+                        try db.execute("INSERT INTO branches(id, prompt_id, name, tip_id, origin_id) VALUES (?, ?, ?, ?, ?)", [String(try db.nextSyncSafeID("branch")), String(promptID), name, tip, try refID("revision", value["origin"])])
                     }
                     continue
                 }
@@ -346,8 +348,9 @@ final class GraphSync {
                     if local.folds[object] != base.folds[object] && local.folds[object] != value && !remoteFields.contains(object) { continue }
                     try db.execute("UPDATE fold_groups SET branch_id = ?, first_id = ?, last_id = ?, count = ? WHERE id = ?", [try refID("branch", value["branch"]), try refID("revision", value["first"]), try refID("revision", value["last"]), value["count"], String(id)])
                 } else {
-                    try db.execute("INSERT INTO fold_groups(prompt_id, branch_id, first_id, last_id, count) VALUES (?, ?, ?, ?, ?)", [String(promptID), try refID("branch", value["branch"]), try refID("revision", value["first"]), try refID("revision", value["last"]), value["count"]])
-                    try bind("fold", db.lastInsertID, object)
+                    let id = try db.nextSyncSafeID("fold")
+                    try db.execute("INSERT INTO fold_groups(id, prompt_id, branch_id, first_id, last_id, count) VALUES (?, ?, ?, ?, ?, ?)", [String(id), String(promptID), try refID("branch", value["branch"]), try refID("revision", value["first"]), try refID("revision", value["last"]), value["count"]])
+                    try bind("fold", id, object)
                 }
             }
             if local.current == base.current || local.revisions.isEmpty {
@@ -374,17 +377,17 @@ final class GraphSync {
         return "\(desired) \(i)"
     }
 
-    private func writeRevision(id: Int?, promptID: Int, value: [String: String], update: Bool) throws {
+    private func writeRevision(id: Int, promptID: Int, value: [String: String], update: Bool) throws {
         let requested = Int(value["number"] ?? "") ?? 0
         let occupied = try db.query("SELECT id FROM revisions WHERE prompt_id = ? AND number = ?", [String(promptID), String(requested)], map: { $0.int(0) }).first
         let number: Int
         if occupied == nil || occupied == id { number = requested }
         else { number = try db.query("SELECT COALESCE(MAX(number), 0) + 1 FROM revisions WHERE prompt_id = ?", [String(promptID)], map: { $0.int(0) }).first ?? 1 }
         let fields = [String(number), value["title"], value["body"], value["tags"], value["created"], value["versionName"], value["note"], value["summary"], value["details"], value["styles"], value["archived"], value["locked"], value["pending"]]
-        if update, let id {
+        if update {
             try db.execute("UPDATE revisions SET number = ?, title = ?, body = ?, tags = ?, created_at = ?, version_name = ?, note = ?, summary = ?, details = ?, placeholder_styles = ?, archived = ?, locked = ?, pending = ? WHERE id = ?", fields + [String(id)])
         } else {
-            try db.execute("INSERT INTO revisions(prompt_id, number, title, body, tags, created_at, version_name, note, summary, details, placeholder_styles, archived, locked, pending) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [String(promptID)] + fields)
+            try db.execute("INSERT INTO revisions(id, prompt_id, number, title, body, tags, created_at, version_name, note, summary, details, placeholder_styles, archived, locked, pending) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [String(id), String(promptID)] + fields)
         }
     }
 

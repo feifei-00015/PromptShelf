@@ -840,6 +840,42 @@ check(switchedSync.received == 0, "切换通道后不读取旧目录")
 
 // MARK: - V2 内容对象与并发分叉
 
+let reusedDir = dir.appendingPathComponent("sync-reused-id", isDirectory: true)
+try FileManager.default.createDirectory(at: reusedDir, withIntermediateDirectories: true)
+let reusedA = try LibraryStore(databaseURL: dir.appendingPathComponent("reused-a.sqlite"))
+let reusedB = try LibraryStore(databaseURL: dir.appendingPathComponent("reused-b.sqlite"))
+let reusedSender = SyncEngine(store: reusedA), reusedReceiver = SyncEngine(store: reusedB)
+_ = try reusedSender.configure(kind: "cloud", path: reusedDir.path)
+_ = try reusedReceiver.configure(kind: "cloud", path: reusedDir.path)
+for kind in ["folder", "prompt", "branch", "revision"] {
+    try reusedB.database.execute("INSERT INTO sync_objects(kind, local_id, object_id) VALUES (?, 1, ?)",
+                                 [kind, UUID().uuidString.lowercased()])
+}
+let reusedFolder = try reusedA.addFolder(name: "重新导入", parentID: nil)
+let reusedPrompt = try reusedA.createDraftPrompt(folderID: reusedFolder)
+_ = try reusedA.saveDraft(promptID: reusedPrompt, title: "重新导入", body: "正文", tags: "")
+_ = try reusedA.commit(promptID: reusedPrompt, versionName: "", note: "")
+_ = try reusedSender.scanV2()
+_ = try reusedReceiver.scanV2()
+for kind in ["folder", "prompt", "graph"] {
+    for item in try reusedReceiver.incomingV2().filter({ $0.kind == kind && $0.status == "ready" }) {
+        try reusedReceiver.apply(item.id)
+    }
+}
+check(reusedB.folders.first?.id == 2 && reusedB.prompts.first?.id == 2, "同步导入避开已删除对象的历史 ID")
+try reusedB.loadRevisions(for: reusedB.prompts.first!.id)
+check(reusedB.revisions.first?.id == 2 && reusedB.branches.first?.id == 2, "版本树导入避开历史 ID")
+let reusedLocal = try LibraryStore(databaseURL: dir.appendingPathComponent("reused-local.sqlite"))
+for kind in ["folder", "prompt", "branch", "revision"] {
+    try reusedLocal.database.execute("INSERT INTO sync_objects(kind, local_id, object_id) VALUES (?, 1, ?)",
+                                     [kind, UUID().uuidString.lowercased()])
+}
+let localFolder = try reusedLocal.addFolder(name: "本地新建", parentID: nil)
+let localPrompt = try reusedLocal.createDraftPrompt(folderID: localFolder)
+_ = try reusedLocal.saveDraft(promptID: localPrompt, title: "本地新建", body: "正文", tags: "")
+let localRevision = try reusedLocal.commit(promptID: localPrompt, versionName: "", note: "")
+check(localFolder == 2 && localPrompt == 2 && localRevision == 2, "本地新建也避开已删除对象的历史 ID")
+
 let v2Dir = dir.appendingPathComponent("sync-v2", isDirectory: true)
 try FileManager.default.createDirectory(at: v2Dir, withIntermediateDirectories: true)
 let v2A = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-a.sqlite"))

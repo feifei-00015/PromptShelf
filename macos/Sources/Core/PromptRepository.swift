@@ -95,8 +95,9 @@ final class PromptRepository {
     // MARK: - 文件夹
 
     func insertFolder(name: String, parentID: Int?) throws -> Int {
-        try database.execute("INSERT INTO folders(parent_id, name) VALUES (?, ?)", [parentID.map(String.init), name])
-        return database.lastInsertID
+        let id = try database.nextSyncSafeID("folder")
+        try database.execute("INSERT INTO folders(id, parent_id, name) VALUES (?, ?, ?)", [String(id), parentID.map(String.init), name])
+        return id
     }
 
     func renameFolder(id: Int, name: String) throws {
@@ -163,9 +164,9 @@ final class PromptRepository {
     /// 新建提示词，同时建立主线分支。返回提示词 ID。
     func createPrompt(folderID: Int?, defaultTitle: String = "未命名提示词") throws -> Int {
         try database.transaction {
-            try database.execute("INSERT INTO prompts(folder_id, draft_title) VALUES (?, ?)",
-                                 [folderID.map(String.init), defaultTitle])
-            let promptID = database.lastInsertID
+            let promptID = try database.nextSyncSafeID("prompt")
+            try database.execute("INSERT INTO prompts(id, folder_id, draft_title) VALUES (?, ?, ?)",
+                                 [String(promptID), folderID.map(String.init), defaultTitle])
             let branchID = try insertBranch(promptID: promptID, name: "main", tipID: nil, originID: nil)
             try database.execute("UPDATE prompts SET branch_id = ? WHERE id = ?", [String(branchID), String(promptID)])
             return promptID
@@ -208,11 +209,11 @@ final class PromptRepository {
     func createDraftPrompt(title: String, body: String, tags: String, folderID: Int?,
                            styles: [PlaceholderStyle], savedAt: Date) throws -> Int {
         try database.transaction {
+            let promptID = try database.nextSyncSafeID("prompt")
             try database.execute("""
-                INSERT INTO prompts(folder_id, draft_title, draft_body, draft_tags, draft_saved_at, draft_placeholder_styles)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, [folderID.map(String.init), title, body, tags, String(savedAt.timeIntervalSince1970), styles.jsonString])
-            let promptID = database.lastInsertID
+                INSERT INTO prompts(id, folder_id, draft_title, draft_body, draft_tags, draft_saved_at, draft_placeholder_styles)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, [String(promptID), folderID.map(String.init), title, body, tags, String(savedAt.timeIntervalSince1970), styles.jsonString])
             let branchID = try insertBranch(promptID: promptID, name: "main", tipID: nil, originID: nil)
             try database.execute("UPDATE prompts SET branch_id = ? WHERE id = ?", [String(branchID), String(promptID)])
             return promptID
@@ -235,14 +236,15 @@ final class PromptRepository {
                         summary: String, details: String, styles: [PlaceholderStyle],
                         locked: Bool = false, mergedFromID: Int? = nil,
                         pending: Bool = false) throws -> Int {
+        let id = try database.nextSyncSafeID("revision")
         try database.execute("""
-            INSERT INTO revisions(prompt_id, number, title, body, tags, created_at, parent_id, branch_id, version_name, note, summary, details, placeholder_styles, locked, merged_from_id, pending)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, [String(promptID), String(number), title, body, tags, String(createdAt.timeIntervalSince1970),
+            INSERT INTO revisions(id, prompt_id, number, title, body, tags, created_at, parent_id, branch_id, version_name, note, summary, details, placeholder_styles, locked, merged_from_id, pending)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [String(id), String(promptID), String(number), title, body, tags, String(createdAt.timeIntervalSince1970),
                    parentID.map(String.init), branchID.map(String.init), versionName,
                    summary, summary, details, styles.jsonString, locked ? "1" : "0",
                    mergedFromID.map(String.init), pending ? "1" : "0"])
-        return database.lastInsertID
+        return id
     }
 
     /// 查一条提示词当前的虚节点。不依赖调用方是否已经把这条提示词的版本图加载进内存。
@@ -291,9 +293,10 @@ final class PromptRepository {
     }
 
     func insertBranch(promptID: Int, name: String, tipID: Int?, originID: Int?) throws -> Int {
-        try database.execute("INSERT INTO branches(prompt_id, name, tip_id, origin_id) VALUES (?, ?, ?, ?)",
-                             [String(promptID), name, tipID.map(String.init), originID.map(String.init)])
-        return database.lastInsertID
+        let id = try database.nextSyncSafeID("branch")
+        try database.execute("INSERT INTO branches(id, prompt_id, name, tip_id, origin_id) VALUES (?, ?, ?, ?, ?)",
+                             [String(id), String(promptID), name, tipID.map(String.init), originID.map(String.init)])
+        return id
     }
 
     func updateBranchTip(branchID: Int, tipID: Int) throws {
@@ -360,8 +363,9 @@ final class PromptRepository {
     }
 
     func insertFoldGroup(promptID: Int, branchID: Int, firstID: Int, lastID: Int, count: Int) throws {
-        try database.execute("INSERT INTO fold_groups(prompt_id, branch_id, first_id, last_id, count) VALUES (?, ?, ?, ?, ?)",
-                             [String(promptID), String(branchID), String(firstID), String(lastID), String(count)])
+        let id = try database.nextSyncSafeID("fold")
+        try database.execute("INSERT INTO fold_groups(id, prompt_id, branch_id, first_id, last_id, count) VALUES (?, ?, ?, ?, ?, ?)",
+                             [String(id), String(promptID), String(branchID), String(firstID), String(lastID), String(count)])
     }
 
     func deleteFoldGroup(id: Int) throws {
@@ -385,13 +389,14 @@ final class PromptRepository {
     /// 首次启动写入示例数据时使用：一次事务里插入提示词、分支与版本，不逐条重载。
     func insertSeedPrompt(folderID: Int?, title: String, body: String, tags: String,
                           summary: String, author: String, savedAt: Date) throws -> Int {
+        let id = try database.nextSyncSafeID("prompt")
         try database.execute("""
-            INSERT INTO prompts(folder_id, draft_title, draft_body, draft_tags, draft_saved_at,
+            INSERT INTO prompts(id, folder_id, draft_title, draft_body, draft_tags, draft_saved_at,
                                 draft_placeholder_styles, summary, author)
-            VALUES (?, ?, ?, ?, ?, '[]', ?, ?)
-            """, [folderID.map(String.init), title, body, tags,
+            VALUES (?, ?, ?, ?, ?, ?, '[]', ?, ?)
+            """, [String(id), folderID.map(String.init), title, body, tags,
                    String(savedAt.timeIntervalSince1970), summary, author])
-        return database.lastInsertID
+        return id
     }
 
     func setPromptHead(promptID: Int, branchID: Int, baseRevisionID: Int, nextNumber: Int) throws {

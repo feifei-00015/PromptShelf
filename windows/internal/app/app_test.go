@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"promptshelf/internal/domain"
 	"promptshelf/internal/store"
@@ -56,6 +57,28 @@ func newTestService(t *testing.T, host *fakeHost) *Service {
 	}
 	t.Cleanup(service.Close)
 	return service
+}
+
+func TestBusySyncScanLeavesAppResponsive(t *testing.T) {
+	service := newTestService(t, &fakeHost{})
+	service.syncScanMu.Lock()
+	defer service.syncScanMu.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		_, err := service.SyncScan()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("busy scan must report that it is still running")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("busy scan blocked the caller")
+	}
+	if _, err := service.SyncStatus(); err != nil {
+		t.Fatalf("status blocked by a scan: %v", err)
+	}
 }
 
 func TestPollExternalChanges(t *testing.T) {

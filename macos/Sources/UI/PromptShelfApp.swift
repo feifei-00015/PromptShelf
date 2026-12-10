@@ -1,8 +1,10 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 @main
 struct PromptShelfApp: App {
+    private static var instanceLock: Int32 = -1
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let storeResult: Result<LibraryStore, Error>
 
@@ -10,6 +12,22 @@ struct PromptShelfApp: App {
         // PROMPTSHELF_DATABASE 只用于隔离的冒烟测试，正常启动仍使用应用支持目录。
         let override = ProcessInfo.processInfo.environment["PROMPTSHELF_DATABASE"]
             .map { URL(fileURLWithPath: $0) }
+        if override == nil {
+            let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("PromptShelf", isDirectory: true)
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let descriptor = Darwin.open(directory.appendingPathComponent("instance.lock").path, O_CREAT | O_RDWR, 0o600)
+            if descriptor >= 0 {
+                if Darwin.lockf(descriptor, F_TLOCK, 0) != 0 {
+                    NSRunningApplication.runningApplications(withBundleIdentifier: "dev.liuliuxinyu.PromptShelf")
+                        .first(where: { $0.processIdentifier != getpid() })?
+                        .activate(options: .activateAllWindows)
+                    Darwin.close(descriptor)
+                    Darwin.exit(0)
+                }
+                Self.instanceLock = descriptor
+            }
+        }
         let settings = AppSettings.shared
         storeResult = Result {
             try settings.performPendingStorageMigrationIfNeeded()

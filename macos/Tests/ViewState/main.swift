@@ -13,6 +13,13 @@ func check(_ value: @autoclosure () -> Bool, _ message: String) {
     print("ok -", message)
 }
 
+func waitFor(_ condition: () -> Bool) {
+    let deadline = Date().addingTimeInterval(5)
+    while !condition() && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+    }
+}
+
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PromptShelfVM-\(UUID())")
 defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -774,6 +781,7 @@ _ = try refreshSender.commit(promptID: refreshPromptID, versionName: "", summary
 _ = try refreshSenderEngine.scanV2()
 let refreshModel = LibraryViewModel(store: refreshReceiver)
 refreshModel.autoSyncTick()
+waitFor { !refreshReceiver.prompts.isEmpty }
 let refreshLocalID = refreshReceiver.prompts.first!.id
 refreshModel.openPrompt(refreshLocalID)
 let refreshSession = refreshModel.activeSession!
@@ -783,6 +791,7 @@ try refreshSender.saveDraft(promptID: refreshPromptID, title: "同步编辑器",
 _ = try refreshSender.commit(promptID: refreshPromptID, versionName: "", summary: "新版", details: "")
 _ = try refreshSenderEngine.scanV2()
 refreshModel.autoSyncTick()
+waitFor { refreshSession.draftBody == "新正文" }
 check(refreshSession.draftBody == "新正文", "同步后当前编辑器正文自动刷新")
 check(refreshSession.revisionID == refreshReceiver.prompts.first!.baseID && refreshSession.isEditingDraft,
       "同步后当前编辑器跟随新的工作节点")
@@ -792,6 +801,7 @@ try refreshSender.saveDraft(promptID: refreshPromptID, title: "同步编辑器",
 _ = try refreshSender.commit(promptID: refreshPromptID, versionName: "", summary: "第三版", details: "")
 _ = try refreshSenderEngine.scanV2()
 refreshModel.autoSyncTick()
+waitFor { refreshSession.draftBody == "第三版正文" }
 check(refreshSession.revisionID == previewID && refreshSession.draftBody == "第三版正文",
       "同步刷新保留用户主动查看的旧版本")
 
@@ -818,6 +828,19 @@ check(sharedSession.draftBody == "本机未保存输入", "共享数据库刷新
 sharedSession.draftBody = "另一进程更新"
 sharedModel.autoSyncTick()
 check(sharedSession.draftBody == "再次更新", "结束编辑后接收待刷新的数据库变化")
+
+let missingSyncRoot = dir.appendingPathComponent("missing-sync-root")
+try FileManager.default.createDirectory(at: missingSyncRoot, withIntermediateDirectories: true)
+let failureStore = try LibraryStore(databaseURL: dir.appendingPathComponent("failed-sync.sqlite"))
+_ = try SyncEngine(store: failureStore).configure(kind: "cloud", path: missingSyncRoot.path)
+try FileManager.default.removeItem(at: missingSyncRoot)
+let failureModel = LibraryViewModel(store: failureStore)
+let tickStarted = Date()
+failureModel.autoSyncTick()
+check(Date().timeIntervalSince(tickStarted) < 0.5, "同步目录失效时主线程不等待扫描")
+waitFor { failureModel.syncMessage != nil }
+check(failureModel.syncMessage != nil && failureModel.syncStatus == .red,
+      "后台同步失败会显示状态而不阻断编辑")
 
 // 放弃修改必须同时清除窗格输入和已暂存到数据库的误改。
 let discardID = try store.createDraftPrompt(folderID: nil)

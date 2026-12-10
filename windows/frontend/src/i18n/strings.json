@@ -444,6 +444,11 @@
     "ja": "マージ先",
     "ko": "병합 대상"
   },
+  "同步文件夹响应缓慢，正在等待本次检查结束": {
+    "en": "Sync folder is responding slowly; waiting for the current check to finish",
+    "ja": "同期フォルダの応答が遅いため、現在の確認が終わるまで待機しています",
+    "ko": "동기화 폴더의 응답이 느려 현재 확인이 끝날 때까지 기다리는 중입니다"
+  },
   "向下滚动查看全部": {
     "en": "Scroll down to see all",
     "ja": "下にスクロールしてすべて表示",

@@ -123,12 +123,6 @@ func (s *Store) graphID(kind, object string) (any, error) {
 func (s *Store) graphBind(kind string, id int64, object string) error {
 	return s.db.Exec("INSERT INTO sync_objects(kind,local_id,object_id) VALUES (?,?,?)", kind, id, object)
 }
-func (s *Store) graphLastID() (int64, error) {
-	var id int64
-	err := s.db.QueryRow("SELECT last_insert_rowid()").Scan(&id)
-	return id, err
-}
-
 func (s *Store) graphSnapshot(promptID int64, c *SyncChannel) (GraphTree, error) {
 	tree := graphEmpty()
 	rows, err := s.db.Query(`SELECT id, number, title, body, tags, created_at, parent_id, branch_id, version_name, note, summary, details, placeholder_styles, archived, locked, merged_from_id, pending FROM revisions WHERE prompt_id = ?`, promptID)
@@ -430,6 +424,9 @@ func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error)
 	}
 	events := filepath.Join(root, "events")
 	if err := os.MkdirAll(events, 0o755); err != nil {
+		return result, err
+	}
+	if err := s.db.Exec("DELETE FROM sync_graph_inbox WHERE channel_id = ? AND status = 'error' AND event_id LIKE 'invalid:%'", c.ID); err != nil {
 		return result, err
 	}
 	err = filepath.WalkDir(events, func(path string, entry os.DirEntry, walkErr error) error {
@@ -746,11 +743,15 @@ func (s *Store) graphWriteRevision(promptID int64, id *int64, value map[string]s
 		fields = append(fields, *id)
 		return *id, s.db.Exec("UPDATE revisions SET number=?,title=?,body=?,tags=?,created_at=?,version_name=?,note=?,summary=?,details=?,placeholder_styles=?,archived=?,locked=?,pending=? WHERE id=?", fields...)
 	}
-	fields = append([]any{promptID}, fields...)
-	if err := s.db.Exec("INSERT INTO revisions(prompt_id,number,title,body,tags,created_at,version_name,note,summary,details,placeholder_styles,archived,locked,pending) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", fields...); err != nil {
+	newID, err := s.db.NextSyncSafeID("revision")
+	if err != nil {
 		return 0, err
 	}
-	return s.graphLastID()
+	fields = append([]any{newID, promptID}, fields...)
+	if err := s.db.Exec("INSERT INTO revisions(id,prompt_id,number,title,body,tags,created_at,version_name,note,summary,details,placeholder_styles,archived,locked,pending) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", fields...); err != nil {
+		return 0, err
+	}
+	return newID, nil
 }
 
 func graphMapEqual(a, b map[string]string) bool {
@@ -834,11 +835,11 @@ func (s *Store) applyGraph(c *SyncChannel, eventID string, remoteFields []string
 			if err != nil {
 				return err
 			}
-			if err := s.db.Exec("INSERT INTO branches(prompt_id,name) VALUES (?,?)", promptID, name); err != nil {
+			id, err := s.db.NextSyncSafeID("branch")
+			if err != nil {
 				return err
 			}
-			id, err := s.graphLastID()
-			if err != nil {
+			if err := s.db.Exec("INSERT INTO branches(id,prompt_id,name) VALUES (?,?,?)", id, promptID, name); err != nil {
 				return err
 			}
 			if err := s.graphBind("branch", id, object); err != nil {
@@ -926,7 +927,11 @@ func (s *Store) applyGraph(c *SyncChannel, eventID string, remoteFields []string
 					if err != nil {
 						return err
 					}
-					if err := s.db.Exec("INSERT INTO branches(prompt_id,name,tip_id,origin_id) VALUES (?,?,?,?)", promptID, name, tip, origin); err != nil {
+					id, err := s.db.NextSyncSafeID("branch")
+					if err != nil {
+						return err
+					}
+					if err := s.db.Exec("INSERT INTO branches(id,prompt_id,name,tip_id,origin_id) VALUES (?,?,?,?,?)", id, promptID, name, tip, origin); err != nil {
 						return err
 					}
 				}
@@ -975,13 +980,13 @@ func (s *Store) applyGraph(c *SyncChannel, eventID string, remoteFields []string
 			if exists {
 				err = s.db.Exec("UPDATE fold_groups SET branch_id=?,first_id=?,last_id=?,count=? WHERE id=?", branch, first, last, count, id)
 			} else {
-				err = s.db.Exec("INSERT INTO fold_groups(prompt_id,branch_id,first_id,last_id,count) VALUES (?,?,?,?,?)", promptID, branch, first, last, count)
+				var id int64
+				id, err = s.db.NextSyncSafeID("fold")
 				if err == nil {
-					var id int64
-					id, err = s.graphLastID()
-					if err == nil {
-						err = s.graphBind("fold", id, object)
-					}
+					err = s.db.Exec("INSERT INTO fold_groups(id,prompt_id,branch_id,first_id,last_id,count) VALUES (?,?,?,?,?,?)", id, promptID, branch, first, last, count)
+				}
+				if err == nil {
+					err = s.graphBind("fold", id, object)
 				}
 			}
 			if err != nil {

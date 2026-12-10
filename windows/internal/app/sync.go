@@ -1,6 +1,10 @@
 package app
 
-import "promptshelf/internal/store"
+import (
+	"errors"
+
+	"promptshelf/internal/store"
+)
 
 type SyncConfigureRequest struct {
 	Kind string `json:"kind"`
@@ -21,29 +25,37 @@ type SyncStatusResult struct {
 
 func (s *Service) SyncStatus() (SyncStatusResult, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.syncStatusLocked()
+	path := s.store.Path()
+	s.mu.Unlock()
+	worker, err := store.OpenStore(path, false)
+	if err != nil {
+		return SyncStatusResult{}, err
+	}
+	defer worker.Close()
+	return syncStatusForStore(worker)
 }
 
 func (s *Service) syncStatusLocked() (SyncStatusResult, error) {
+	return syncStatusForStore(s.store)
+}
+
+func syncStatusForStore(current *store.Store) (SyncStatusResult, error) {
 	var result SyncStatusResult
 	var err error
-	result.Channels, err = s.store.SyncChannels()
+	result.Channels, err = current.SyncChannels()
 	if err != nil {
 		return result, err
 	}
-	result.Active, err = s.store.ActiveSyncChannel()
+	result.Active, err = current.ActiveSyncChannel()
 	if err != nil {
 		return result, err
 	}
 	result.Health = store.SyncFolderStatus(result.Active)
-	result.Incoming, err = s.store.SyncIncomingV2()
+	result.Incoming, err = current.SyncIncomingV2()
 	return result, err
 }
 
 func (s *Service) SyncChooseDirectory() (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.host == nil {
 		return "", nil
 	}
@@ -52,11 +64,17 @@ func (s *Service) SyncChooseDirectory() (string, error) {
 
 func (s *Service) SyncConfigure(req SyncConfigureRequest) (SyncStatusResult, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := s.store.ConfigureSync(req.Kind, req.Path); err != nil {
+	path := s.store.Path()
+	s.mu.Unlock()
+	worker, err := store.OpenStore(path, false)
+	if err != nil {
 		return SyncStatusResult{}, err
 	}
-	return s.syncStatusLocked()
+	defer worker.Close()
+	if _, err := worker.ConfigureSync(req.Kind, req.Path); err != nil {
+		return SyncStatusResult{}, err
+	}
+	return syncStatusForStore(worker)
 }
 
 func (s *Service) SyncDeactivate() (SyncStatusResult, error) {
@@ -69,9 +87,19 @@ func (s *Service) SyncDeactivate() (SyncStatusResult, error) {
 }
 
 func (s *Service) SyncScan() (store.SyncScanResult, error) {
+	if !s.syncScanMu.TryLock() {
+		return store.SyncScanResult{}, errors.New("同步检查仍在进行，请稍后")
+	}
+	defer s.syncScanMu.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.store.ScanSyncV2()
+	path := s.store.Path()
+	s.mu.Unlock()
+	worker, err := store.OpenStore(path, false)
+	if err != nil {
+		return store.SyncScanResult{}, err
+	}
+	defer worker.Close()
+	return worker.ScanSyncV2()
 }
 
 func (s *Service) SyncApply(req SyncApplyRequest) (SyncStatusResult, error) {

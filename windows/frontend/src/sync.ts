@@ -4,11 +4,9 @@ import type { SyncIncoming, SyncStatus } from './types';
 import { notify, state } from './state';
 import { h } from './ui';
 
-let draftKind = 'cloud';
 let draftPath = '';
 
 export function resetSyncDraft(): void {
-  draftKind = 'cloud';
   draftPath = '';
 }
 
@@ -18,12 +16,15 @@ export function renderSyncSettings(): HTMLElement {
   let message = '';
   let failedPath = false;
   let initial = true;
+  let refreshing = false;
   const choices = new Map<string, Set<string>>();
 
   const refresh = async () => {
+    if (refreshing) return;
+    refreshing = true;
     try {
       status = await api.syncStatus();
-      if (initial && !draftPath) draftPath = status.channels.find((channel) => channel.kind === draftKind)?.path ?? '';
+      if (initial) draftPath = status.active?.path ?? '';
       initial = false;
       draw();
       const health = status.active ? (state.syncError && status.health !== 'red' ? 'yellow' : status.health || 'yellow') : null;
@@ -34,6 +35,7 @@ export function renderSyncSettings(): HTMLElement {
         notify();
       }
     } catch (error) { message = errorMessage(error); draw(); }
+    finally { refreshing = false; }
   };
 
   const run = async (action: () => Promise<unknown>, pathAction = false) => {
@@ -51,78 +53,46 @@ export function renderSyncSettings(): HTMLElement {
   };
 
   const draw = () => {
-    const focusedPath = root.contains(document.activeElement) && document.activeElement?.matches('.sync-path input');
-    const caret = focusedPath ? (document.activeElement as HTMLInputElement).selectionStart : null;
     const selectedHealth = !draftPath ? '' : failedPath ? 'red'
-      : status?.active?.kind === draftKind && status.active.path === draftPath
+      : status?.active?.path === draftPath
         ? (state.syncError && status.health !== 'red' ? 'yellow' : status.health)
         : 'yellow';
     const healthText = selectedHealth === 'green' ? t('本机目录可读写，同步检查正常；未验证远端状态')
       : selectedHealth === 'yellow' ? t('目录可访问，同步尚未就绪')
         : selectedHealth === 'red' ? t('同步目录或协议无效') : t('尚未选择目录');
-    const path = h('input', {
-      value: draftPath, placeholder: t('选择本地目录'), 'aria-label': t('选择本地目录'),
-      oninput: (event: Event) => {
-        draftPath = (event.target as HTMLInputElement).value;
-        failedPath = false;
-        const light = root.querySelector<HTMLElement>('.sync-light');
-        if (light) light.className = `sync-light ${draftPath ? 'yellow' : ''}`;
-      },
-    });
-    const mode = h('div', { class: 'sync-mode', role: 'group', 'aria-label': t('同步方式') },
-      ...(['cloud', 'tailscale'] as const).map((value) => h('button', {
-        type: 'button', class: value === draftKind ? 'selected' : '', 'aria-pressed': value === draftKind,
-        onclick: () => {
-          draftKind = value;
-          draftPath = status?.channels.find((channel) => channel.kind === value)?.path ?? '';
-          failedPath = false;
-          draw();
-        },
-      }, value === 'cloud' ? t('网盘') : 'Tailscale')));
-    const logos = h('div', { class: 'sync-logos', 'aria-label': t('可配合同步文件夹使用的网盘') },
+    const logos = h('div', { class: 'sync-logos', 'aria-label': t('同步文件夹') },
       ...[
         ['百度网盘', 'SyncBaidu'], ['坚果云', 'SyncJianguoyun'],
         ['OneDrive', 'SyncOneDrive'], ['Dropbox', 'SyncDropbox'],
         ['Google Drive', 'SyncGoogleDrive'], ['iCloud Drive', 'SyncICloud'],
+        ['Syncthing', 'SyncSyncthing'],
       ].map(([name, file]) => h('img', { src: `/sync/${file}.png`, alt: name, title: name, draggable: false })));
     const folder = h('section', { class: 'sync-section' },
       h('h2', {}, t('同步文件夹')),
-      h('div', { class: 'sync-card' }, mode,
-        draftKind === 'cloud' ? logos : null,
-        h('div', { class: 'sync-path' }, path,
-          h('span', { class: `sync-light ${selectedHealth}`, title: healthText, role: 'img', 'aria-label': healthText }),
+      h('div', { class: 'sync-card' }, logos,
+        h('div', { class: 'sync-path' },
           h('button', { type: 'button', onclick: () => void (async () => {
             try {
               const chosen = await api.syncChooseDirectory();
-              if (chosen) { draftPath = chosen; failedPath = false; draw(); }
+              if (chosen) {
+                draftPath = chosen;
+                await run(() => api.syncConfigure(status?.active?.kind ?? 'cloud', chosen), true);
+              }
             } catch (error) { message = errorMessage(error); draw(); }
-          })() }, t('选择'))),
-        h('div', { class: 'sync-actions' },
-          h('button', { disabled: !draftPath, onclick: () => void run(() => api.syncConfigure(draftKind, draftPath), true) }, t('启用此目录')),
-          status?.active ? h('button', { onclick: () => void run(() => api.syncDeactivate()) }, t('暂停')) : null,
-          h('span', { class: 'spacer' }),
-          h('button', { disabled: !status?.active, onclick: () => void run(async () => {
-            const result = await api.syncScan();
-            message = `${t('已发布')} ${result.sent} ${t('项，收到')} ${result.received} ${t('项')}`;
-          }) }, t('立即检查'))),
-        ...(status?.channels ?? []).filter((channel) => channel.id !== status?.active?.id).map((channel) =>
-          h('button', { class: 'sync-channel', onclick: () => void run(() => {
-            draftKind = channel.kind; draftPath = channel.path;
-            return api.syncConfigure(channel.kind, channel.path);
-          }, true) }, `${t('切换到')} ${channel.kind === 'tailscale' ? 'Tailscale' : t('网盘')}：${channel.path}`))));
+          })() }, t('选择文件夹…')),
+          h('div', { class: 'sync-path-value' },
+            h('span', { class: 'sync-selected-path', title: draftPath }, draftPath || t('尚未选择目录')),
+            h('span', { class: `sync-light ${selectedHealth}`, title: healthText, role: 'img', 'aria-label': healthText })))));
     const pending = h('section', { class: 'sync-section' },
       h('h2', {}, t('待处理与异常')),
       h('div', { class: 'sync-card sync-incoming-list' },
+        ...(message ? [h('p', { class: 'sync-message' }, message)] : []),
+        ...(state.syncError ? [h('div', { class: 'sync-error' },
+          h('p', {}, state.syncError),
+          h('button', { type: 'button', onclick: () => window.dispatchEvent(new Event('promptshelf:sync-retry')) }, t('重新检查')))] : []),
         ...(status?.incoming.length ? status.incoming.map((item) => renderIncoming(item, choices, run))
-          : [h('p', { class: 'muted' }, t('暂无'))])));
-    root.replaceChildren(folder,
-      ...(message ? [h('p', { class: 'sync-message' }, message)] : []),
-      ...(state.syncError ? [h('p', { class: 'sync-error' }, state.syncError)] : []),
-      pending);
-    if (focusedPath) {
-      path.focus();
-      path.setSelectionRange(caret, caret);
-    }
+          : !message && !state.syncError ? [h('p', { class: 'muted' }, t('暂无'))] : [])));
+    root.replaceChildren(folder, pending);
   };
 
   void refresh();
@@ -140,7 +110,7 @@ function renderIncoming(item: SyncIncoming, choices: Map<string, Set<string>>,
     h('p', { class: 'muted small sync-location' }, `${t('位置')}：${cardLocation(item)}`),
     h('p', {}, t(cardExplanation(item))));
   if (item.status === 'error') {
-    card.appendChild(h('button', { onclick: () => void run(async () => { await api.syncScan(); }) }, t('重新检查')));
+    card.appendChild(h('button', { onclick: () => window.dispatchEvent(new Event('promptshelf:sync-retry')) }, t('重新检查')));
   } else if (item.status !== 'waiting') {
     const selected = choices.get(item.id) ?? new Set<string>();
     choices.set(item.id, selected);

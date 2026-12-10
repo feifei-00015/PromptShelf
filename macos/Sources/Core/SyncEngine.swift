@@ -445,9 +445,10 @@ final class SyncEngine {
                 try db.execute("UPDATE folders SET parent_id = ?, name = ?, deleted_at = ?, trash_root_id = ? WHERE id = ?",
                                [parent.map(String.init), value["name"], value["deleted"] == "" ? nil : value["deleted"], root.map(String.init), String(id)])
             } else {
-                try db.execute("INSERT INTO folders(parent_id, name, deleted_at, trash_root_id) VALUES (?, ?, ?, ?)",
-                               [parent.map(String.init), value["name"], value["deleted"] == "" ? nil : value["deleted"], root.map(String.init)])
-                try db.execute("INSERT INTO sync_objects(kind, local_id, object_id) VALUES ('folder', ?, ?)", [String(db.lastInsertID), object])
+                let newID = try db.nextSyncSafeID("folder")
+                try db.execute("INSERT INTO folders(id, parent_id, name, deleted_at, trash_root_id) VALUES (?, ?, ?, ?, ?)",
+                               [String(newID), parent.map(String.init), value["name"], value["deleted"] == "" ? nil : value["deleted"], root.map(String.init)])
+                try db.execute("INSERT INTO sync_objects(kind, local_id, object_id) VALUES ('folder', ?, ?)", [String(newID), object])
             }
             return
         }
@@ -461,13 +462,14 @@ final class SyncEngine {
             try db.execute("UPDATE revisions SET title = ?, body = ?, tags = ?, placeholder_styles = ? WHERE id = (SELECT base_revision_id FROM prompts WHERE id = ?) AND pending = 1",
                            [value["title"], value["body"], value["tags"], value["styles"], String(id)])
         } else {
-            try db.execute("INSERT INTO prompts(folder_id, draft_title, draft_body, draft_tags, draft_placeholder_styles, summary, author, deleted_at, trash_folder_id, draft_saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                           [folder.map(String.init), value["title"], value["body"], value["tags"], value["styles"],
+            let promptID = try db.nextSyncSafeID("prompt")
+            try db.execute("INSERT INTO prompts(id, folder_id, draft_title, draft_body, draft_tags, draft_placeholder_styles, summary, author, deleted_at, trash_folder_id, draft_saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           [String(promptID), folder.map(String.init), value["title"], value["body"], value["tags"], value["styles"],
                             value["summary"], value["author"], value["deleted"] == "" ? nil : value["deleted"],
                             trash.map(String.init), String(Date().timeIntervalSince1970)])
-            let promptID = db.lastInsertID
-            try db.execute("INSERT INTO branches(prompt_id, name) VALUES (?, 'main')", [String(promptID)])
-            try db.execute("UPDATE prompts SET branch_id = ? WHERE id = ?", [String(db.lastInsertID), String(promptID)])
+            let branchID = try db.nextSyncSafeID("branch")
+            try db.execute("INSERT INTO branches(id, prompt_id, name) VALUES (?, ?, 'main')", [String(branchID), String(promptID)])
+            try db.execute("UPDATE prompts SET branch_id = ? WHERE id = ?", [String(branchID), String(promptID)])
             try db.execute("INSERT INTO sync_objects(kind, local_id, object_id) VALUES ('prompt', ?, ?)", [String(promptID), object])
         }
     }
