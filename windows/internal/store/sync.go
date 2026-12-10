@@ -439,21 +439,7 @@ func (s *Store) publishSync(c *SyncChannel, device, kind, object string, base, d
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(bytes)
-	dir := filepath.Join(syncRoot(c.Path), "events", device)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	final := filepath.Join(dir, event.ID+"-"+hex.EncodeToString(sum[:])+".json")
-	temp := final + ".tmp"
-	if err := os.WriteFile(temp, bytes, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(temp, final); err != nil {
-		_ = os.Remove(temp)
-		return err
-	}
-	return nil
+	return s.queueSyncEvent(c.ID, kind, object, event.ID, bytes, syncJSON(data))
 }
 
 func (s *Store) ScanSync() (SyncScanResult, error) {
@@ -483,6 +469,13 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 	root := filepath.Join(syncRoot(c.Path), "events")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return result, err
+	}
+	for _, kind := range []string{"folder", "prompt"} {
+		count, err := s.flushSyncOutbox(c, kind)
+		result.Sent += count
+		if err != nil {
+			return result, err
+		}
 	}
 	if err := s.db.Exec("DELETE FROM sync_inbox WHERE channel_id = ? AND status = 'error' AND event_id LIKE 'invalid:%'", c.ID); err != nil {
 		return result, err
@@ -581,10 +574,11 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 			if err := s.publishSync(c, device, kind, object, base, current); err != nil {
 				return result, err
 			}
-			if err := s.setSyncBaseline(c.ID, kind, object, current); err != nil {
+			count, err := s.flushSyncOutbox(c, kind)
+			result.Sent += count
+			if err != nil {
 				return result, err
 			}
-			result.Sent++
 		}
 	}
 	return result, nil

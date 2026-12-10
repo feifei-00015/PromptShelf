@@ -426,6 +426,11 @@ func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error)
 	if err := os.MkdirAll(events, 0o755); err != nil {
 		return result, err
 	}
+	count, err := s.flushSyncOutbox(c, "graph")
+	result.Sent += count
+	if err != nil {
+		return result, err
+	}
 	if err := s.db.Exec("DELETE FROM sync_graph_inbox WHERE channel_id = ? AND status = 'error' AND event_id LIKE 'invalid:%'", c.ID); err != nil {
 		return result, err
 	}
@@ -538,17 +543,14 @@ func (s *Store) scanGraph(c *SyncChannel, device string) (SyncScanResult, error)
 		if err != nil {
 			return result, err
 		}
-		dir := filepath.Join(events, device)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := s.queueSyncEvent(c.ID, "graph", object, event.ID, b, head); err != nil {
 			return result, err
 		}
-		if err := graphWriteAtomic(filepath.Join(dir, event.ID+"-"+graphHash(b)+".json"), b); err != nil {
+		count, err := s.flushSyncOutbox(c, "graph")
+		result.Sent += count
+		if err != nil {
 			return result, err
 		}
-		if err := s.graphSetHead(c.ID, object, head); err != nil {
-			return result, err
-		}
-		result.Sent++
 	}
 	return result, nil
 }
@@ -629,7 +631,24 @@ func (s *Store) graphIncoming(c *SyncChannel) ([]SyncIncoming, error) {
 				}
 				promptPending = checkErr == nil
 			}
-			if ok && revisionErr == nil {
+			knownDeletedRevision := false
+			if ok && revisionErr != nil && r.base != "" {
+				var baseTree GraphTree
+				if err := graphGet(c, r.base, &baseTree); err != nil {
+					return nil, err
+				}
+				for object := range baseTree.Revisions {
+					_, known, err := s.syncLocalID("revision", object)
+					if err != nil {
+						return nil, err
+					}
+					if known {
+						knownDeletedRevision = true
+						break
+					}
+				}
+			}
+			if ok && (revisionErr == nil || knownDeletedRevision) {
 				base := graphEmpty()
 				if r.base != "" {
 					if err := graphGet(c, r.base, &base); err != nil {
@@ -648,7 +667,9 @@ func (s *Store) graphIncoming(c *SyncChannel) ([]SyncIncoming, error) {
 				item.Base = map[string]string{}
 				item.Local = map[string]string{}
 				for object, hash := range tree.Revisions {
-					if local.Revisions[object] == "" || local.Revisions[object] == base.Revisions[object] || local.Revisions[object] == hash {
+					here, hasLocal := local.Revisions[object]
+					old, hasBase := base.Revisions[object]
+					if hasLocal && (here == old || here == hash) || !hasLocal && (!hasBase || old == hash) {
 						continue
 					}
 					item.Conflicts = append(item.Conflicts, object)
@@ -656,15 +677,36 @@ func (s *Store) graphIncoming(c *SyncChannel) ([]SyncIncoming, error) {
 					if err != nil {
 						return nil, err
 					}
-					if old := base.Revisions[object]; old != "" {
+					if hasBase {
 						item.Base[object], err = graphRevisionPreview(c, old)
 						if err != nil {
 							return nil, err
 						}
 					}
-					item.Local[object], err = graphRevisionPreview(c, local.Revisions[object])
-					if err != nil {
-						return nil, err
+					if hasLocal {
+						item.Local[object], err = graphRevisionPreview(c, here)
+						if err != nil {
+							return nil, err
+						}
+					} else {
+						item.Local[object] = "已删除"
+					}
+				}
+				for object, old := range base.Revisions {
+					if _, remoteHas := tree.Revisions[object]; remoteHas {
+						continue
+					}
+					if here, localHas := local.Revisions[object]; localHas && here != old {
+						item.Conflicts = append(item.Conflicts, object)
+						item.Remote[object] = "已删除"
+						item.Base[object], err = graphRevisionPreview(c, old)
+						if err != nil {
+							return nil, err
+						}
+						item.Local[object], err = graphRevisionPreview(c, here)
+						if err != nil {
+							return nil, err
+						}
 					}
 				}
 				for object, value := range tree.Folds {
@@ -815,6 +857,10 @@ func (s *Store) applyGraph(c *SyncChannel, eventID string, remoteFields []string
 	if err != nil {
 		return err
 	}
+	localHead, err := graphPut(c, local)
+	if err != nil {
+		return err
+	}
 	selected := map[string]bool{}
 	for _, field := range remoteFields {
 		selected[field] = true
@@ -862,11 +908,26 @@ func (s *Store) applyGraph(c *SyncChannel, eventID string, remoteFields []string
 				return err
 			}
 			if exists {
-				if local.Revisions[object] == hash || (local.Revisions[object] != base.Revisions[object] && !selected[object]) {
+				localHash, localPresent := local.Revisions[object]
+				baseHash, basePresent := base.Revisions[object]
+				if localPresent && localHash == hash || (localHash != baseHash && !selected[object]) {
 					continue
 				}
-				if _, err := s.graphWriteRevision(promptID, &id, value); err != nil {
-					return err
+				if localPresent {
+					if _, err := s.graphWriteRevision(promptID, &id, value); err != nil {
+						return err
+					}
+				} else {
+					if basePresent && !selected[object] {
+						continue
+					}
+					newID, err := s.graphWriteRevision(promptID, nil, value)
+					if err != nil {
+						return err
+					}
+					if err := s.db.Exec("UPDATE sync_objects SET local_id=? WHERE kind='revision' AND object_id=?", newID, object); err != nil {
+						return err
+					}
 				}
 			} else {
 				id, err := s.graphWriteRevision(promptID, nil, value)
@@ -879,6 +940,11 @@ func (s *Store) applyGraph(c *SyncChannel, eventID string, remoteFields []string
 			}
 		}
 		for _, object := range revisionKeys {
+			if _, present := local.Revisions[object]; !present {
+				if _, existedBefore := base.Revisions[object]; existedBefore && !selected[object] {
+					continue
+				}
+			}
 			if _, exists := local.Revisions[object]; exists && local.Revisions[object] != base.Revisions[object] && !selected[object] {
 				continue
 			}
@@ -914,6 +980,9 @@ func (s *Store) applyGraph(c *SyncChannel, eventID string, remoteFields []string
 			}
 			here, has := local.Branches[object]
 			if has && base.Branches[object] != nil && !graphMapEqual(here, base.Branches[object]) && !graphMapEqual(here, value) {
+				if graphMapEqual(value, base.Branches[object]) {
+					continue
+				}
 				if here["tip"] != value["tip"] && value["tip"] != "" {
 					tip, err := s.graphID("revision", value["tip"])
 					if err != nil {
@@ -993,6 +1062,22 @@ func (s *Store) applyGraph(c *SyncChannel, eventID string, remoteFields []string
 				return err
 			}
 		}
+		for object, old := range base.Folds {
+			if _, present := remote.Folds[object]; present {
+				continue
+			}
+			if here, exists := local.Folds[object]; exists && (graphMapEqual(here, old) || selected[object]) {
+				id, ok, err := s.syncLocalID("fold", object)
+				if err != nil {
+					return err
+				}
+				if ok {
+					if err := s.db.Exec("DELETE FROM fold_groups WHERE id=?", id); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		if graphMapEqual(local.Current, base.Current) || len(local.Revisions) == 0 {
 			branch, err := s.graphID("branch", remote.Current["branch"])
 			if err != nil {
@@ -1009,6 +1094,51 @@ func (s *Store) applyGraph(c *SyncChannel, eventID string, remoteFields []string
 		}
 		if err := s.db.Exec("UPDATE prompts SET next_number=MAX(next_number,(SELECT COALESCE(MAX(number),0)+1 FROM revisions WHERE prompt_id=?)) WHERE id=?", promptID, promptID); err != nil {
 			return err
+		}
+		for object, old := range base.Revisions {
+			if _, present := remote.Revisions[object]; present {
+				continue
+			}
+			if here, exists := local.Revisions[object]; exists && (here == old || selected[object]) {
+				id, ok, err := s.syncLocalID("revision", object)
+				if err != nil {
+					return err
+				}
+				if ok {
+					if err := s.db.Exec("DELETE FROM revisions WHERE id=?", id); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		for object, old := range base.Branches {
+			if _, present := remote.Branches[object]; present {
+				continue
+			}
+			if here, exists := local.Branches[object]; exists && (graphMapEqual(here, old) || selected[object]) {
+				id, ok, err := s.syncLocalID("branch", object)
+				if err != nil {
+					return err
+				}
+				if ok {
+					if err := s.db.Exec("DELETE FROM branches WHERE id=?", id); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if localHead == baseHash {
+			actual, err := s.graphSnapshot(promptID, c)
+			if err != nil {
+				return err
+			}
+			actualHead, err := graphPut(c, actual)
+			if err != nil {
+				return err
+			}
+			if actualHead != head {
+				return domain.InvalidInput("版本树接收后与目标快照不一致，已回滚")
+			}
 		}
 		if err := s.graphSetHead(c.ID, prompt, head); err != nil {
 			return err

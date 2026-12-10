@@ -117,6 +117,9 @@ final class SyncEngine {
         let device = try deviceID()
         let events = root.appendingPathComponent("events", isDirectory: true)
         try FileManager.default.createDirectory(at: events, withIntermediateDirectories: true)
+        let outbox = SyncOutbox(store: store)
+        var sent = try outbox.flush(channel: channel, kind: "folder")
+        sent += try outbox.flush(channel: channel, kind: "prompt")
         try db.execute("DELETE FROM sync_inbox WHERE channel_id = ? AND status = 'error' AND event_id LIKE 'invalid:%'", [channel.id])
         var received = 0
         let deviceDirs = try FileManager.default.contentsOfDirectory(at: events, includingPropertiesForKeys: nil)
@@ -165,7 +168,6 @@ final class SyncEngine {
                 }
             }
         }
-        var sent = 0
         for kind in ["folder", "prompt"] {
             let objects = try allObjects(kind: kind)
             for object in objects {
@@ -174,8 +176,7 @@ final class SyncEngine {
                 if currentValue == old { continue }
                 try publish(channel: channel, device: device, kind: kind, object: object,
                             base: old, data: currentValue)
-                try setBaseline(channel: channel.id, kind: kind, object: object, value: currentValue)
-                sent += 1
+                sent += try outbox.flush(channel: channel, kind: kind)
             }
         }
         return (sent, received)
@@ -269,7 +270,7 @@ final class SyncEngine {
         }
     }
 
-    private func deviceID() throws -> String {
+    func deviceID() throws -> String {
         let existing = try db.query("SELECT value FROM meta WHERE key = 'sync_device_id'", map: { $0.text(0) }).first
         if let existing { return existing }
         let value = UUID().uuidString.lowercased()
@@ -408,11 +409,8 @@ final class SyncEngine {
                               kind: kind, object: object, base: base, data: data,
                               graphBase: kind == "prompt" ? try GraphSync(store: store).publishedHead(prompt: object, channel: channel) : nil)
         let bytes = try encoder.encode(event)
-        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-        let dir = URL(fileURLWithPath: channel.path, isDirectory: true)
-            .appendingPathComponent("PromptShelfSync/v1/events/\(device)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try bytes.write(to: dir.appendingPathComponent("\(event.id)-\(digest).json"), options: .atomic)
+        try SyncOutbox(store: store).enqueue(channel: channel.id, kind: kind, object: object,
+                                             id: event.id, bytes: bytes, committedValue: json(data))
     }
 
     private func resolvedID(kind: String, object: String) throws -> Int? {

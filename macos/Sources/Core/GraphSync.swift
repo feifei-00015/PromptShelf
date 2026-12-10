@@ -158,7 +158,7 @@ final class GraphSync {
         return current
     }
 
-    private func setHead(_ channel: String, _ prompt: String, _ hash: String) throws {
+    func setHead(_ channel: String, _ prompt: String, _ hash: String) throws {
         let local: String
         if let active = try SyncEngine(store: store).activeChannel() {
             if let id = try localID("prompt", prompt) {
@@ -185,6 +185,8 @@ final class GraphSync {
         var received = 0
         let eventsURL = base.appendingPathComponent("events", isDirectory: true)
         try FileManager.default.createDirectory(at: eventsURL, withIntermediateDirectories: true)
+        let outbox = SyncOutbox(store: store)
+        var sent = try outbox.flush(channel: channel, kind: "graph")
         try db.execute("DELETE FROM sync_graph_inbox WHERE channel_id = ? AND status = 'error' AND event_id LIKE 'invalid:%'", [channel.id])
         for dir in try FileManager.default.contentsOfDirectory(at: eventsURL, includingPropertiesForKeys: nil) where dir.lastPathComponent != device {
             for file in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
@@ -209,7 +211,6 @@ final class GraphSync {
                 }
             }
         }
-        var sent = 0
         let promptIDs = try db.query("SELECT id FROM prompts", map: { $0.int(0) })
         for id in promptIDs {
             let object = try objectID("prompt", id)
@@ -220,11 +221,9 @@ final class GraphSync {
             let promptBase = try SyncEngine(store: store).current(kind: "prompt", object: object)
             let event = GraphEvent(version: 2, channel: channel.id, device: device, id: UUID().uuidString.lowercased(), prompt: object, base: previous, head: head, promptBase: promptBase)
             let data = try encoder.encode(event)
-            let dir = eventsURL.appendingPathComponent(device, isDirectory: true)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try data.write(to: dir.appendingPathComponent("\(event.id)-\(digest(data)).json"), options: .atomic)
-            try setHead(channel.id, object, head)
-            sent += 1
+            try outbox.enqueue(channel: channel.id, kind: "graph", object: object,
+                               id: event.id, bytes: data, committedValue: head)
+            sent += try outbox.flush(channel: channel, kind: "graph")
         }
         return (sent, received)
     }
@@ -243,6 +242,14 @@ final class GraphSync {
             let hasLocalRevisions = try promptID.flatMap { id in
                 try db.query("SELECT 1 FROM revisions WHERE prompt_id = ? LIMIT 1", [String(id)], map: { $0.int(0) }).first
             } != nil
+            var hasDeletedLocalRevision = false
+            if promptID != nil && !hasLocalRevisions && !r.2.isEmpty {
+                let baseTree = try get(r.2, channel: channel, as: GraphTree.self)
+                for object in baseTree.revisions.keys where try localID("revision", object) != nil {
+                    hasDeletedLocalRevision = true
+                    break
+                }
+            }
             let currentDraft = try SyncEngine(store: store).current(kind: "prompt", object: r.1)
             let draftBaseline = try db.query("SELECT payload FROM sync_baselines WHERE channel_id = ? AND kind = 'prompt' AND object_id = ?", [channel.id, r.1]) { $0.text(0) }.first
             let emptyHead = try storedHead(channel.id, r.1).isEmpty
@@ -264,16 +271,28 @@ final class GraphSync {
             var baseMap = [String: String](), localMap = [String: String]()
             var conflicts = [String]()
             var diverged = false
-            if let promptID, hasLocalRevisions {
+            if let promptID, hasLocalRevisions || hasDeletedLocalRevision {
                 let base = r.2.isEmpty ? GraphTree(revisions: [:], branches: [:], folds: [:], current: [:]) : try get(r.2, channel: channel, as: GraphTree.self)
                 let local = try snapshot(promptID: promptID, channel: channel)
                 let localHead = try contextHead(prompt: r.1, channel: channel)
                 diverged = localHead != r.2 && r.3 != r.2 && localHead != r.3
-                for (object, hash) in remote.revisions where local.revisions[object] != nil && local.revisions[object] != base.revisions[object] && local.revisions[object] != hash {
+                for (object, hash) in remote.revisions {
+                    let here = local.revisions[object]
+                    let old = base.revisions[object]
+                    if here == old || here == hash || here == nil && (old == nil || old == hash) { continue }
                     conflicts.append(object)
                     remoteMap[object] = try revisionPreview(hash, channel: channel)
-                    if let old = base.revisions[object] { baseMap[object] = try revisionPreview(old, channel: channel) }
-                    if let here = local.revisions[object] { localMap[object] = try revisionPreview(here, channel: channel) }
+                    if let old { baseMap[object] = try revisionPreview(old, channel: channel) }
+                    if let here { localMap[object] = try revisionPreview(here, channel: channel) }
+                    else { localMap[object] = "已删除" }
+                }
+                for (object, old) in base.revisions where remote.revisions[object] == nil {
+                    if let here = local.revisions[object], here != old {
+                        conflicts.append(object)
+                        remoteMap[object] = "已删除"
+                        baseMap[object] = try revisionPreview(old, channel: channel)
+                        localMap[object] = try revisionPreview(here, channel: channel)
+                    }
                 }
                 for (object, value) in remote.folds where local.folds[object] != nil && local.folds[object] != base.folds[object] && local.folds[object] != value {
                     conflicts.append(object)
@@ -305,6 +324,7 @@ final class GraphSync {
             try bind("branch", branchID, main)
         }
         let local = try snapshot(promptID: promptID, channel: channel)
+        let localHead = digest(try encoder.encode(local))
         try db.transaction {
             // Insert branches first so revision.branch_id can resolve on the second pass.
             for (object, value) in remote.branches.sorted(by: { $0.key < $1.key }) where try localID("branch", object) == nil {
@@ -318,7 +338,14 @@ final class GraphSync {
                 if let id = try localID("revision", object) {
                     if local.revisions[object] == hash { continue }
                     if local.revisions[object] != base.revisions[object] && !remoteFields.contains(object) { continue }
-                    try writeRevision(id: id, promptID: promptID, value: value, update: true)
+                    if local.revisions[object] != nil {
+                        try writeRevision(id: id, promptID: promptID, value: value, update: true)
+                    } else {
+                        if base.revisions[object] != nil && !remoteFields.contains(object) { continue }
+                        let newID = try db.nextSyncSafeID("revision")
+                        try writeRevision(id: newID, promptID: promptID, value: value, update: false)
+                        try db.execute("UPDATE sync_objects SET local_id = ? WHERE kind = 'revision' AND object_id = ?", [String(newID), object])
+                    }
                 } else {
                     let id = try db.nextSyncSafeID("revision")
                     try writeRevision(id: id, promptID: promptID, value: value, update: false)
@@ -326,6 +353,7 @@ final class GraphSync {
                 }
             }
             for (object, hash) in remote.revisions {
+                if local.revisions[object] == nil && base.revisions[object] != nil && !remoteFields.contains(object) { continue }
                 let value = try get(hash, channel: channel, as: [String: String].self)
                 if local.revisions[object] != nil && local.revisions[object] != base.revisions[object] && !remoteFields.contains(object) { continue }
                 guard let id = try localID("revision", object) else { continue }
@@ -335,6 +363,7 @@ final class GraphSync {
                 guard let id = try localID("branch", object) else { continue }
                 let old = base.branches[object], here = local.branches[object]
                 if old != nil && here != nil && here != old && here != value {
+                    if value == old { continue }
                     if here?["tip"] != value["tip"], let tip = try refID("revision", value["tip"]) {
                         let name = uniqueBranchName(promptID: promptID, desired: (value["name"] ?? "branch") + " (远端)")
                         try db.execute("INSERT INTO branches(id, prompt_id, name, tip_id, origin_id) VALUES (?, ?, ?, ?, ?)", [String(try db.nextSyncSafeID("branch")), String(promptID), name, tip, try refID("revision", value["origin"])])
@@ -353,10 +382,31 @@ final class GraphSync {
                     try bind("fold", id, object)
                 }
             }
+            for (object, old) in base.folds where remote.folds[object] == nil {
+                if let here = local.folds[object], here == old || remoteFields.contains(object), let id = try localID("fold", object) {
+                    try db.execute("DELETE FROM fold_groups WHERE id = ?", [String(id)])
+                }
+            }
             if local.current == base.current || local.revisions.isEmpty {
                 try db.execute("UPDATE prompts SET branch_id = ?, base_revision_id = ?, next_number = MAX(next_number, ?) WHERE id = ?", [try refID("branch", remote.current["branch"]), try refID("revision", remote.current["base"]), remote.current["next"] ?? "1", String(promptID)])
             }
             try db.execute("UPDATE prompts SET next_number = MAX(next_number, (SELECT COALESCE(MAX(number), 0) + 1 FROM revisions WHERE prompt_id = ?)) WHERE id = ?", [String(promptID), String(promptID)])
+            for (object, old) in base.revisions where remote.revisions[object] == nil {
+                if let here = local.revisions[object], here == old || remoteFields.contains(object), let id = try localID("revision", object) {
+                    try db.execute("DELETE FROM revisions WHERE id = ?", [String(id)])
+                }
+            }
+            for (object, old) in base.branches where remote.branches[object] == nil {
+                if let here = local.branches[object], here == old || remoteFields.contains(object), let id = try localID("branch", object) {
+                    try db.execute("DELETE FROM branches WHERE id = ?", [String(id)])
+                }
+            }
+            if localHead == r.1 {
+                let actual = try snapshot(promptID: promptID, channel: channel)
+                guard digest(try encoder.encode(actual)) == r.2 else {
+                    throw StoreError.invalidInput("版本树接收后与目标快照不一致，已回滚")
+                }
+            }
             try setHead(channel.id, r.0, r.2)
             try db.execute("UPDATE sync_graph_inbox SET status = 'applied' WHERE channel_id = ? AND event_id = ?", [channel.id, eventID])
         }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
@@ -727,7 +728,7 @@ check(mergeSchema.contains("locked") && mergeSchema.contains("merged_from_id") &
       "合并、锁定与虚节点字段已迁移")
 
 let schemaVersion = try store.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(schemaVersion == 14, "schema reaches v14")
+check(schemaVersion == 15, "schema reaches v15")
 
 // MARK: - 旧库迁移
 
@@ -750,7 +751,7 @@ check(migrated.prompts.first?.body == "新内容" && migrated.branches.first?.na
 let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
 check(files.contains { $0.hasPrefix("prompts.pre-v2-") }, "migration backup")
 let migratedVersion = try migrated.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(migratedVersion == 14, "old fixture migrates to v14")
+check(migratedVersion == 15, "old fixture migrates to v15")
 
 // MARK: - 数据库快照（更换存储位置）
 
@@ -762,7 +763,7 @@ try migrated.snapshotDatabase(to: snapshotURL)
 let snapshotStore = try LibraryStore(databaseURL: snapshotURL)
 check(snapshotStore.prompts.count == migrated.prompts.count, "snapshot keeps prompts")
 let snapshotVersion = try snapshotStore.database.query("PRAGMA user_version") { $0.int(0) }.first
-check(snapshotVersion == 14, "snapshot keeps schema version")
+check(snapshotVersion == 15, "snapshot keeps schema version")
 
 // MARK: - 共享目录同步 v1
 
@@ -930,6 +931,94 @@ check(divergedGraph.status == "conflict", "不同版本节点并发提交也需�
 try graphB.apply(divergedGraph.id)
 try v2B.loadRevisions(for: graphPromptB)
 check(v2B.revisions.count == 5 && v2B.branches.count == 2, "并发提交保留两个版本和分叉")
+
+let deletionDir = dir.appendingPathComponent("sync-v2-deletion", isDirectory: true)
+try FileManager.default.createDirectory(at: deletionDir, withIntermediateDirectories: true)
+let deletionA = try LibraryStore(databaseURL: dir.appendingPathComponent("deletion-a.sqlite"))
+let deletionB = try LibraryStore(databaseURL: dir.appendingPathComponent("deletion-b.sqlite"))
+let deletionEngineA = SyncEngine(store: deletionA), deletionEngineB = SyncEngine(store: deletionB)
+_ = try deletionEngineA.configure(kind: "cloud", path: deletionDir.path)
+_ = try deletionEngineB.configure(kind: "cloud", path: deletionDir.path)
+let deletionPrompt = try deletionA.createDraftPrompt(folderID: nil)
+let deletionRevision = try deletionA.commit(promptID: deletionPrompt, versionName: "v1", note: "")
+_ = try deletionEngineA.scanV2()
+_ = try deletionEngineB.scanV2()
+for _ in 0..<10 {
+    guard let ready = try deletionEngineB.incomingV2().first(where: { $0.status == "ready" }) else { break }
+    try deletionEngineB.apply(ready.id)
+}
+let deletionInitialCount = try deletionB.database.query("SELECT COUNT(*) FROM revisions") { $0.int(0) }.first ?? -1
+check(deletionInitialCount == 1, "删除测试先导入一个版本节点")
+try deletionA.database.transaction {
+    try deletionA.database.execute("UPDATE branches SET tip_id = NULL WHERE prompt_id = ?", [String(deletionPrompt)])
+    try deletionA.database.execute("UPDATE prompts SET base_revision_id = NULL WHERE id = ?", [String(deletionPrompt)])
+    try deletionA.database.execute("DELETE FROM revisions WHERE id = ?", [String(deletionRevision)])
+}
+_ = try deletionEngineA.scanV2()
+_ = try deletionEngineB.scanV2()
+let remoteDeletion = try deletionEngineB.incomingV2().first(where: { $0.kind == "graph" && $0.status == "ready" })
+check(remoteDeletion != nil, "版本节点删除可自动接收")
+try deletionEngineB.apply(remoteDeletion!.id)
+let deletionRemoteCount = try deletionB.database.query("SELECT COUNT(*) FROM revisions") { $0.int(0) }.first ?? -1
+check(deletionRemoteCount == 0, "版本节点删除真实写入接收端")
+for _ in 0..<10 {
+    let first = try deletionEngineA.scanV2()
+    let second = try deletionEngineB.scanV2()
+    check(first.sent == 0, "删除后 Mac 不重复发布")
+    check(second.sent == 0, "删除后接收端不回传旧节点")
+}
+let deletionBranch = try deletionA.database.query("SELECT id FROM branches WHERE prompt_id = ?", [String(deletionPrompt)]) { $0.int(0) }.first!
+try deletionA.database.transaction {
+    try deletionA.database.execute("INSERT INTO revisions(id, prompt_id, number, title, body, tags, created_at, branch_id, version_name) VALUES (?, ?, 1, '删除测试', '恢复正文', '', 0, ?, 'v1')", [String(deletionRevision), String(deletionPrompt), String(deletionBranch)])
+    try deletionA.database.execute("UPDATE branches SET tip_id = ? WHERE id = ?", [String(deletionRevision), String(deletionBranch)])
+    try deletionA.database.execute("UPDATE prompts SET base_revision_id = ? WHERE id = ?", [String(deletionRevision), String(deletionPrompt)])
+}
+_ = try deletionEngineA.scanV2()
+_ = try deletionEngineB.scanV2()
+let remoteRestore = try deletionEngineB.incomingV2().first(where: { $0.kind == "graph" && $0.status == "ready" })
+check(remoteRestore != nil, "删除后的节点恢复可接收")
+try deletionEngineB.apply(remoteRestore!.id)
+let restoredCount = try deletionB.database.query("SELECT COUNT(*) FROM revisions WHERE body = '恢复正文'") { $0.int(0) }.first ?? -1
+check(restoredCount == 1, "保留历史映射的节点能真实恢复")
+for _ in 0..<10 {
+    let first = try deletionEngineA.scanV2()
+    let second = try deletionEngineB.scanV2()
+    check(first.sent == 0 && second.sent == 0, "恢复后双端不回传旧快照")
+}
+let bRevision = try deletionB.database.query("SELECT id FROM revisions WHERE body = '恢复正文'") { $0.int(0) }.first!
+try deletionB.database.execute("UPDATE revisions SET body = 'B 离线编辑' WHERE id = ?", [String(bRevision)])
+try deletionA.database.transaction {
+    try deletionA.database.execute("UPDATE branches SET tip_id = NULL WHERE prompt_id = ?", [String(deletionPrompt)])
+    try deletionA.database.execute("UPDATE prompts SET base_revision_id = NULL WHERE id = ?", [String(deletionPrompt)])
+    try deletionA.database.execute("DELETE FROM revisions WHERE id = ?", [String(deletionRevision)])
+}
+_ = try deletionEngineA.scanV2()
+_ = try deletionEngineB.scanV2()
+let deleteEdit = try deletionEngineB.incomingV2().first(where: { $0.kind == "graph" && $0.status == "conflict" && !$0.conflicts.isEmpty })
+check(deleteEdit?.conflicts.first.flatMap { deleteEdit?.remote?[$0] } == "已删除", "删除与编辑并发时展示节点冲突")
+try deletionEngineB.apply(deleteEdit!.id, remoteFields: Set(deleteEdit!.conflicts))
+let aEditConflict = try deletionEngineA.scanV2()
+check(aEditConflict.received > 0, "删除端看到另一台设备的离线编辑")
+let editDelete = try deletionEngineA.incomingV2().first(where: { $0.kind == "graph" && $0.status == "conflict" && !$0.conflicts.isEmpty })
+check(editDelete != nil, "编辑与删除并发时保留本机删除选项")
+try deletionEngineA.apply(editDelete!.id)
+for _ in 0..<20 {
+    _ = try deletionEngineA.scanV2()
+    _ = try deletionEngineB.scanV2()
+    for engine in [deletionEngineA, deletionEngineB] {
+        for item in try engine.incomingV2().filter({ $0.kind == "graph" && $0.status == "ready" }) {
+            try engine.apply(item.id)
+        }
+    }
+}
+for (store, engine) in [(deletionA, deletionEngineA), (deletionB, deletionEngineB)] {
+    let revisions = try store.database.query("SELECT COUNT(*) FROM revisions") { $0.int(0) }.first ?? -1
+    let branches = try store.database.query("SELECT COUNT(*) FROM branches") { $0.int(0) }.first ?? -1
+    check(revisions == 0 && branches == 1, "并发删除合并后不产生多余版本或分支")
+    let scan = try engine.scanV2()
+    check(scan.sent == 0, "并发删除合并后不再回传")
+}
+
 let conflictDir = dir.appendingPathComponent("sync-v2-conflict", isDirectory: true)
 try FileManager.default.createDirectory(at: conflictDir, withIntermediateDirectories: true)
 let conflictA = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-conflict-a.sqlite"))
@@ -1359,5 +1448,60 @@ try seeded.purgeAllTrash()
 check(seeded.prompts.isEmpty, "示例提示词可以全部删除")
 let reopenedSeeded = try LibraryStore(databaseURL: seedURL, seedExampleData: true)
 check(reopenedSeeded.prompts.isEmpty, "删除示例后不再写回")
+
+for alreadyWritten in [false, true] {
+    let name = alreadyWritten ? "after-file" : "before-file"
+    let shared = dir.appendingPathComponent("outbox-\(name)", isDirectory: true)
+    try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+    let databaseURL = dir.appendingPathComponent("outbox-\(name).sqlite")
+    let eventID = UUID().uuidString.lowercased()
+    let device: String
+    let channelID: String
+    let expectedFile: String
+    do {
+        let local = try LibraryStore(databaseURL: databaseURL)
+        let engine = SyncEngine(store: local)
+        let channel = try engine.configure(kind: "cloud", path: shared.path)
+        channelID = channel.id
+        device = try engine.deviceID()
+        let folder = try local.addFolder(name: "待发布", parentID: nil)
+        let object = UUID().uuidString.lowercased()
+        try local.database.execute("INSERT INTO sync_objects(kind, local_id, object_id) VALUES ('folder', ?, ?)",
+                                   [String(folder), object])
+        let value = try engine.current(kind: "folder", object: object)
+        let event = SyncEvent(version: 1, channel: channelID, device: device, id: eventID,
+                              kind: "folder", object: object, base: nil, data: value, graphBase: nil)
+        let bytes = try JSONEncoder().encode(event)
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        expectedFile = "\(eventID)-\(digest).json"
+        try SyncOutbox(store: local).enqueue(channel: channelID, kind: "folder", object: object,
+                                              id: eventID, bytes: bytes, committedValue: engine.json(value))
+        if alreadyWritten {
+            let events = shared.appendingPathComponent("PromptShelfSync/v1/events/\(device)", isDirectory: true)
+            try FileManager.default.createDirectory(at: events, withIntermediateDirectories: true)
+            try bytes.write(to: events.appendingPathComponent(expectedFile))
+        } else {
+            let blocked = shared.appendingPathComponent("PromptShelfSync/v1/events/\(device)")
+            try FileManager.default.createDirectory(at: blocked.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("offline".utf8).write(to: blocked)
+            do {
+                _ = try SyncOutbox(store: local).flush(channel: channel, kind: "folder")
+                fatalError("阻断的事件目录不应发布成功")
+            } catch { }
+            try FileManager.default.removeItem(at: blocked)
+        }
+    }
+    let restarted = try LibraryStore(databaseURL: databaseURL)
+    let restartedEngine = SyncEngine(store: restarted)
+    let retry = try restartedEngine.scanV2()
+    check(retry.sent == 1, "\(name) 重启重试只发布一次")
+    let repeated = try restartedEngine.scanV2()
+    check(repeated.sent == 0, "\(name) 重复扫描不再发布")
+    let events = shared.appendingPathComponent("PromptShelfSync/v1/events/\(device)", isDirectory: true)
+    let files = try FileManager.default.contentsOfDirectory(atPath: events.path).filter { $0.hasSuffix(".json") }
+    check(files == [expectedFile], "\(name) 保持原事件编号和内容")
+    let pending = try restarted.database.query("SELECT COUNT(*) FROM sync_outbox WHERE channel_id = ?", [channelID]) { $0.int(0) }.first ?? -1
+    check(pending == 0, "\(name) 发布后清空待发送记录")
+}
 
 print("Versioning tests passed")
