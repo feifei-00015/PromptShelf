@@ -306,6 +306,9 @@ func TestSyncRoundTripConflictAndChannelSwitch(t *testing.T) {
 	if _, err := b.ScanSync(); err != nil {
 		t.Fatal(err)
 	}
+	if err := b.db.Exec("UPDATE sync_inbox SET status='conflict', reason='旧的冲突提示' WHERE kind='prompt' AND status='ready'"); err != nil {
+		t.Fatal(err)
+	}
 	items, err = b.SyncIncoming()
 	if err != nil {
 		t.Fatal(err)
@@ -314,6 +317,12 @@ func TestSyncRoundTripConflictAndChannelSwitch(t *testing.T) {
 		if item.Kind == "prompt" {
 			if len(item.Conflicts) != 0 {
 				t.Fatalf("independent fields conflict: %+v", item)
+			}
+			if item.Status != "ready" {
+				t.Fatalf("independent fields should apply automatically: %+v", item)
+			}
+			if item.Reason != "" {
+				t.Fatalf("resolved conflict retained a stale reason: %+v", item)
 			}
 			if err := b.ApplySync(item.ID, nil); err != nil {
 				t.Fatal(err)

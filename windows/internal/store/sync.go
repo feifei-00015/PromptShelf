@@ -314,6 +314,20 @@ func parseSyncJSON(value string) map[string]string {
 }
 func syncEqual(a, b map[string]string) bool { return syncJSON(a) == syncJSON(b) }
 
+func samePromptVersionContent(a, b map[string]string) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	for _, field := range []string{"title", "body", "tags", "styles"} {
+		left, leftOK := a[field]
+		right, rightOK := b[field]
+		if !leftOK || !rightOK || left != right {
+			return false
+		}
+	}
+	return true
+}
+
 func mergeSync(base, local, remote map[string]string) (map[string]string, []string) {
 	if syncEqual(local, base) {
 		return remote, nil
@@ -535,7 +549,7 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 		}
 		_, conflicts := mergeSync(event.Base, local, event.Data)
 		status := "ready"
-		if len(conflicts) > 0 || (!syncEqual(local, event.Base) && !syncEqual(event.Data, event.Base) && !syncEqual(local, event.Data)) {
+		if len(conflicts) > 0 {
 			status = "conflict"
 		}
 		waiting, err := s.syncNeedsPredecessor(c.ID, event.Kind, event.Object, event.ID, event.Base, event.Data)
@@ -650,7 +664,7 @@ func (s *Store) SyncIncoming() ([]SyncIncoming, error) {
 		}
 		item.Conflicts = append([]string{}, conflicts...)
 		graphDiverged := false
-		if !bootstrap && item.Kind == "prompt" && item.GraphBase != "-" {
+		if !bootstrap && item.Kind == "prompt" && item.GraphBase != "-" && !samePromptVersionContent(item.Base, item.Remote) {
 			compatible, graphErr := s.graphContextCompatible(c, item.Object, item.GraphBase)
 			if graphErr != nil {
 				return nil, graphErr
@@ -674,7 +688,7 @@ func (s *Store) SyncIncoming() ([]SyncIncoming, error) {
 			if waiting || graphPending {
 				item.Status = "waiting"
 				item.Reason = "等待前置变更或引用的文件夹"
-			} else if graphDiverged || len(item.Conflicts) > 0 || (!bootstrap && !syncEqual(item.Local, item.Base) && !syncEqual(item.Remote, item.Base) && !syncEqual(item.Local, item.Remote)) {
+			} else if graphDiverged || len(item.Conflicts) > 0 {
 				item.Status = "conflict"
 				if graphDiverged {
 					item.Reason = "本地版本树与远端变更的起点不同，请确认"
@@ -683,6 +697,7 @@ func (s *Store) SyncIncoming() ([]SyncIncoming, error) {
 				}
 			} else {
 				item.Status = "ready"
+				item.Reason = ""
 			}
 		}
 		item.Title = item.Remote["title"]
@@ -813,6 +828,9 @@ func (s *Store) syncPromptContextCompatible(c *SyncChannel, object string, expec
 	current, err := s.syncCurrent("prompt", object)
 	if err != nil {
 		return false, err
+	}
+	if samePromptVersionContent(current, expected) {
+		return true, nil
 	}
 	cursor, target := graphHash([]byte(syncJSON(current))), graphHash([]byte(syncJSON(expected)))
 	if cursor == target {

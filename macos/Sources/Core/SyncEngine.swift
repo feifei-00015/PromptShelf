@@ -152,13 +152,12 @@ final class SyncEngine {
                     }
                     let local = try current(kind: event.kind, object: event.object)
                     let conflicts = merge(base: event.base, local: local, remote: event.data).conflicts
-                    let diverged = local != event.base && event.data != event.base && local != event.data
                     let waiting = try needsPredecessor(channel: channel.id, kind: event.kind,
                                                        object: event.object, eventID: event.id,
                                                        base: event.base, remote: event.data)
                     try db.execute("INSERT INTO sync_inbox(channel_id, event_id, kind, object_id, base_json, data_json, status, graph_base) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                    [channel.id, event.id, event.kind, event.object, json(event.base), json(event.data),
-                                    waiting ? "waiting" : diverged || !conflicts.isEmpty ? "conflict" : "ready", event.graphBase])
+                                    waiting ? "waiting" : !conflicts.isEmpty ? "conflict" : "ready", event.graphBase])
                     received += 1
                 } catch {
                     // Keep invalid files on disk for diagnosis; they never enter the business database.
@@ -200,9 +199,8 @@ final class SyncEngine {
             let local = try current(kind: row.1, object: row.2)
             let bootstrap = local == nil && SyncCleanup(store: store).checkpointID(channel: channel, kind: row.1, object: row.2) == row.0
             let conflicts = bootstrap ? [] : merge(base: base, local: local, remote: remote).conflicts
-            let diverged = !bootstrap && local != base && remote != base && local != remote
             let graphDiverged: Bool
-            if !bootstrap && row.1 == "prompt" && row.7 != "-" {
+            if !bootstrap && row.1 == "prompt" && row.7 != "-" && !samePromptVersionContent(base, remote) {
                 graphDiverged = try !GraphSync(store: store).contextCompatible(prompt: row.2, expected: row.7, channel: channel)
             } else {
                 graphDiverged = false
@@ -219,8 +217,8 @@ final class SyncEngine {
                                                   object: row.2, eventID: row.0, base: base, remote: remote) || graphPending }
             return SyncIncoming(id: row.0, kind: row.1, object: row.2, base: base,
                                 remote: remote, local: local, conflicts: conflicts,
-                                status: row.5 == "error" ? "error" : waiting ? "waiting" : diverged || graphDiverged || !conflicts.isEmpty ? "conflict" : "ready",
-                                reason: waiting ? "等待前置变更或引用的文件夹" : graphDiverged ? "本地版本树与远端变更的起点不同，请确认" : diverged ? "两端都从同一状态修改了此项目，请确认合并结果" : row.6)
+                                status: row.5 == "error" ? "error" : waiting ? "waiting" : graphDiverged || !conflicts.isEmpty ? "conflict" : "ready",
+                                reason: row.5 == "error" ? row.6 : waiting ? "等待前置变更或引用的文件夹" : graphDiverged ? "本地版本树与远端变更的起点不同，请确认" : !conflicts.isEmpty ? row.6 : "")
         }
         return v1
     }
@@ -363,7 +361,16 @@ final class SyncEngine {
         return String(decoding: data, as: UTF8.self)
     }
 
+    func samePromptVersionContent(_ a: [String: String]?, _ b: [String: String]?) -> Bool {
+        guard let a, let b else { return false }
+        return ["title", "body", "tags", "styles"].allSatisfy { field in
+            guard let left = a[field], let right = b[field] else { return false }
+            return left == right
+        }
+    }
+
     func promptContextCompatible(channel: SyncChannel, object: String, expected: [String: String]) throws -> Bool {
+        if samePromptVersionContent(try current(kind: "prompt", object: object), expected) { return true }
         func hash(_ value: String) -> String {
             SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
         }

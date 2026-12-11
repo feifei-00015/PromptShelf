@@ -819,8 +819,11 @@ _ = try syncA.saveDraft(promptID: sharedPromptID, title: "A 的新标题", body:
 _ = try syncB.saveDraft(promptID: promptBID, title: "同步标题", body: "B 的新正文", tags: "tag")
 _ = try engineA.scan()
 _ = try engineB.scan()
+try syncB.database.execute("UPDATE sync_inbox SET status = 'conflict', reason = '旧的冲突提示' WHERE kind = 'prompt' AND status = 'ready'")
 if let independent = try engineB.incoming().first(where: { $0.kind == "prompt" }) {
     check(independent.conflicts.isEmpty, "不同字段的并发修改不算冲突")
+    check(independent.status == "ready", "不同字段的并发修改可自动接收")
+    check(independent.reason.isEmpty, "已解决的冲突不保留旧提示")
     try engineB.apply(independent.id)
 }
 check(syncB.prompts.first?.title == "A 的新标题" && syncB.prompts.first?.body == "B 的新正文", "无冲突字段合并后都保留")
@@ -1049,6 +1052,57 @@ if let graphConflict, let field = graphConflict.conflicts.first {
     try conflictEngineB.apply(graphConflict.id, remoteFields: [field])
     try conflictB.loadRevisions(for: conflictPromptB)
     check(conflictB.revisions.first { $0.id == sharedBRevision }?.versionName == "A 版本名", "冲突可选远端版本节点")
+}
+
+let metadataDir = dir.appendingPathComponent("sync-metadata-version", isDirectory: true)
+try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
+let metadataA = try LibraryStore(databaseURL: dir.appendingPathComponent("metadata-a.sqlite"))
+let metadataB = try LibraryStore(databaseURL: dir.appendingPathComponent("metadata-b.sqlite"))
+let metadataEngineA = SyncEngine(store: metadataA), metadataEngineB = SyncEngine(store: metadataB)
+_ = try metadataEngineA.configure(kind: "cloud", path: metadataDir.path)
+_ = try metadataEngineB.configure(kind: "cloud", path: metadataDir.path)
+let metadataPromptA = try metadataA.createDraftPrompt(folderID: nil)
+_ = try metadataA.saveDraft(promptID: metadataPromptA, title: "说明与版本", body: "起点", tags: "")
+_ = try metadataA.commit(promptID: metadataPromptA, versionName: "v1", note: "")
+_ = try metadataEngineA.scanV2()
+_ = try metadataEngineB.scanV2()
+for _ in 0..<10 {
+    guard let ready = try metadataEngineB.incomingV2().first(where: { $0.status == "ready" }) else { break }
+    try metadataEngineB.apply(ready.id)
+}
+let metadataPromptB = metadataB.prompts.first!.id
+try metadataA.saveMetadata(promptID: metadataPromptA, summary: "A 的简介", author: "")
+_ = try metadataB.saveDraft(promptID: metadataPromptB, title: "说明与版本", body: "B 的正文", tags: "")
+_ = try metadataB.commit(promptID: metadataPromptB, versionName: "v2", note: "")
+_ = try metadataEngineA.scanV2()
+_ = try metadataEngineB.scanV2()
+let metadataReady = try metadataEngineB.incomingV2().first(where: { $0.kind == "prompt" })
+check(metadataReady?.status == "ready" && metadataReady?.conflicts.isEmpty == true, "独立简介修改不阻挡版本提交")
+try metadataEngineB.apply(metadataReady!.id)
+check(metadataB.prompts.first?.summary == "A 的简介" && metadataB.prompts.first?.body == "B 的正文", "简介与正文自动合并")
+for item in try metadataEngineA.incomingV2().filter({ $0.kind == "prompt" && $0.status == "ready" }) { try metadataEngineA.apply(item.id) }
+_ = try metadataEngineA.scanV2()
+for item in try metadataEngineA.incomingV2().filter({ $0.kind == "prompt" && $0.status == "ready" }) { try metadataEngineA.apply(item.id) }
+let metadataGraph = try metadataEngineA.incomingV2().first(where: { $0.kind == "graph" })
+check(metadataGraph?.status == "ready", "简介差异不要求人工确认版本树：\(metadataGraph?.status ?? "nil") \(metadataGraph?.reason ?? "nil") \(metadataGraph?.conflicts ?? [])")
+try metadataEngineA.apply(metadataGraph!.id)
+for _ in 0..<20 {
+    for engine in [metadataEngineA, metadataEngineB] {
+        _ = try engine.scanV2()
+        for _ in 0..<10 {
+            let incoming = try engine.incomingV2()
+            check(!incoming.contains(where: { $0.status == "conflict" || $0.status == "error" }), "独立简介和版本变化不需人工确认")
+            guard let ready = incoming.first(where: { $0.status == "ready" }) else { break }
+            try engine.apply(ready.id)
+        }
+    }
+}
+for (engine, store, promptID) in [(metadataEngineA, metadataA, metadataPromptA), (metadataEngineB, metadataB, metadataPromptB)] {
+    let result = try engine.scanV2()
+    check(result.sent == 0, "独立简介和版本变化已收敛")
+    check(store.prompts.first?.summary == "A 的简介" && store.prompts.first?.body == "B 的正文", "两端保留简介和正文")
+    try store.loadRevisions(for: promptID)
+    check(store.revisions.count == 2, "两端保留两个版本")
 }
 
 let sequenceDir = dir.appendingPathComponent("sync-v2-sequence", isDirectory: true)
