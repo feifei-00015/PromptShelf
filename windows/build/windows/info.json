@@ -1,12 +1,12 @@
 {
 	"fixed": {
-		"file_version": "1.0.4",
-		"product_version": "1.0.4"
+		"file_version": "1.0.5",
+		"product_version": "1.0.5"
 	},
 	"info": {
 		"0409": {
-			"FileVersion": "1.0.4",
-			"ProductVersion": "1.0.4",
+			"FileVersion": "1.0.5",
+			"ProductVersion": "1.0.5",
 			"CompanyName": "PromptShelf",
 			"FileDescription": "本地提示词管理器（Windows 版）",
 			"LegalCopyright": "(c) 2026, PromptShelf",
