@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 struct LibraryView: View {
@@ -98,7 +99,10 @@ struct LibraryView: View {
         .onReceive(Timer.publish(every: 300, on: .main, in: .common).autoconnect()) { _ in
             model.autoSaveTick()
         }
-        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(model.store.objectWillChange.debounce(for: .milliseconds(250), scheduler: RunLoop.main)) { _ in
+            model.autoSyncTick()
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             model.autoSyncTick()
         }
         .onAppear { model.autoSyncTick() }

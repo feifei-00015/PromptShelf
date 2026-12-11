@@ -295,6 +295,7 @@
 "标签：添加或移除这条提示词的标签" = "Tags: add or remove tags for this prompt";
 "标题" = "Title";
 "标题/格式" = "Title/Format";
+"检查已保存的本机变更和已到达共享目录的远端变更；传输由同步软件负责" = "Check saved local changes and remote changes already in the shared folder. The sync app handles transfer.";
 "模块" = "Module";
 "正在导出…" = "Exporting…";
 "正在编辑「%@」的末节点；提交后会新增一个正式节点" = "Editing the tip of \"%@\"; committing adds a new regular node";
@@ -357,6 +358,7 @@
 "移除标签" = "Remove tag";
 "空模块" = "Empty module";
 "空模块，点右上角铅笔写入内容。" = "Empty module. Click the pencil in the top-right to add content.";
+"立即检查" = "Check now";
 "第 %lld 处" = "Occurrence %lld";
 "第一次单击会嵌在右侧功能区；拖出主窗口可独立打开。" = "The first click embeds it in the side panel; drag it out of the main window to open separately.";
 "筛选标签：%@" = "Filter by tag: %@";

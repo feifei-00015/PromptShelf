@@ -71,15 +71,22 @@ export function renderSyncSettings(): HTMLElement {
       h('h2', {}, t('同步文件夹')),
       h('div', { class: 'sync-card' }, logos,
         h('div', { class: 'sync-path' },
-          h('button', { type: 'button', onclick: () => void (async () => {
-            try {
-              const chosen = await api.syncChooseDirectory();
-              if (chosen) {
-                draftPath = chosen;
-                await run(() => api.syncConfigure(status?.active?.kind ?? 'cloud', chosen), true);
-              }
-            } catch (error) { message = errorMessage(error); draw(); }
-          })() }, t('选择文件夹…')),
+          h('div', { class: 'sync-path-actions' },
+            h('button', { type: 'button', onclick: () => void (async () => {
+              try {
+                const chosen = await api.syncChooseDirectory();
+                if (chosen) {
+                  draftPath = chosen;
+                  await run(() => api.syncConfigure(status?.active?.kind ?? 'cloud', chosen), true);
+                }
+              } catch (error) { message = errorMessage(error); draw(); }
+            })() }, t('选择文件夹…')),
+            h('button', { type: 'button', disabled: !status?.active,
+              title: t('检查已保存的本机变更和已到达共享目录的远端变更；传输由同步软件负责'),
+              onclick: () => {
+                window.addEventListener('promptshelf:sync-updated', () => { void refresh(); }, { once: true });
+                window.dispatchEvent(new Event('promptshelf:sync-retry'));
+              } }, t('立即检查'))),
           h('div', { class: 'sync-path-value' },
             h('span', { class: 'sync-selected-path', title: draftPath }, draftPath || t('尚未选择目录')),
             h('span', { class: `sync-light ${selectedHealth}`, title: healthText, role: 'img', 'aria-label': healthText })))));

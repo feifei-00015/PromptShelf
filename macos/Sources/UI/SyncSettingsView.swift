@@ -27,8 +27,13 @@ struct SyncSettingsView: View {
                             providerLogo("iCloud Drive", icon: "SyncICloud")
                             providerLogo("Syncthing", icon: "SyncSyncthing")
                         }
-                        Button("选择文件夹…") { chooseDirectory() }
-                            .disabled(configuring)
+                        HStack(spacing: 8) {
+                            Button("选择文件夹…") { chooseDirectory() }
+                                .disabled(configuring)
+                            Button("立即检查") { model.retrySyncNow() }
+                                .disabled(active == nil || configuring)
+                                .help("检查已保存的本机变更和已到达共享目录的远端变更；传输由同步软件负责")
+                        }
                         HStack(spacing: 8) {
                             Text(path.isEmpty ? "尚未选择目录" : path)
                                 .font(.caption)

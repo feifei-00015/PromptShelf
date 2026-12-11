@@ -852,7 +852,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 .sync-logos { display: flex; align-items: center; justify-content: space-around; gap: 4px; min-width: 0; }
 .sync-logos img { display: block; width: 26px; height: 26px; object-fit: contain; flex: none; user-select: none; }
 .sync-path { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
-.sync-path > button { align-self: flex-start; white-space: nowrap; }
+.sync-path-actions { display: flex; align-items: center; gap: 8px; }
+.sync-path-actions > button { white-space: nowrap; }
 .sync-path-value, .sync-decision { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .sync-selected-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .sync-light { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); }

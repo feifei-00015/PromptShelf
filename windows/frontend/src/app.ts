@@ -18,6 +18,12 @@ import type { FunctionPage, SyncStatus } from './types';
 let lastSignature = '';
 let lastSelection = '';
 let selectionRequest = 0;
+let syncKickTimer = 0;
+
+function queueSyncAfterLocalChange(): void {
+  window.clearTimeout(syncKickTimer);
+  syncKickTimer = window.setTimeout(() => { void autoSyncTick(); }, 250);
+}
 
 export function mountApp(): void {
   const root = document.getElementById('app')!;
@@ -134,9 +140,10 @@ export function mountApp(): void {
       subscribeEvents(render);
       render();
       void autoSyncTick();
-      window.setInterval(() => { void autoSyncTick(); }, 5_000);
+      window.setInterval(() => { void autoSyncTick(); }, 1_000);
       window.addEventListener('promptshelf:sync-retry', () => {
         nextSyncAttempt = 0;
+        if (syncRunning) { syncRetryPending = true; return; }
         void autoSyncTick();
       });
       // Reopen pages that were detached when the app last exited.
@@ -164,6 +171,7 @@ export function mountApp(): void {
 }
 
 let syncRunning = false;
+let syncRetryPending = false;
 let syncRefreshPending = false;
 let syncFailures = 0;
 let nextSyncAttempt = 0;
@@ -266,6 +274,10 @@ async function autoSyncTick(): Promise<void> {
     }
     syncRunning = false;
     window.dispatchEvent(new Event('promptshelf:sync-updated'));
+    if (syncRetryPending) {
+      syncRetryPending = false;
+      void autoSyncTick();
+    }
   }
 }
 
@@ -436,6 +448,7 @@ function subscribeEvents(render: () => void): void {
       }
       state.library = await api.getLibrary();
       render();
+      queueSyncAfterLocalChange();
     } catch {
       // A background refresh failure must not break the current draft.
     }

@@ -102,6 +102,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var syncHasAttention = false
     @Published var syncIncoming: [SyncIncoming] = []
     private var syncRunning = false
+    private var syncRetryPending = false
     private var syncStartedAt = Date.distantPast
     private var syncFailures = 0
     private var nextSyncAttempt = Date.distantPast
@@ -710,6 +711,10 @@ final class LibraryViewModel: ObservableObject {
 
     func retrySyncNow() {
         nextSyncAttempt = .distantPast
+        if syncRunning {
+            syncRetryPending = true
+            return
+        }
         autoSyncTick()
     }
 
@@ -717,6 +722,7 @@ final class LibraryViewModel: ObservableObject {
         syncRunning = false
         if (try? SyncEngine(store: store).activeChannel())?.id != channelID {
             nextSyncAttempt = .distantPast
+            syncRetryPending = false
             autoSyncTick()
             return
         }
@@ -744,6 +750,10 @@ final class LibraryViewModel: ObservableObject {
             nextSyncAttempt = Date().addingTimeInterval(delays[min(syncFailures - 1, delays.count - 1)])
             syncStatus = (error as? SyncWorkFailure)?.status ?? .yellow
             syncMessage = (error as? SyncWorkFailure)?.underlying.localizedDescription ?? error.localizedDescription
+        }
+        if syncRetryPending {
+            syncRetryPending = false
+            retrySyncNow()
         }
     }
 

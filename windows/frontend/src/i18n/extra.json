@@ -1189,6 +1189,16 @@
     "ja": "再確認",
     "ko": "다시 확인"
   },
+  "立即检查": {
+    "en": "Check now",
+    "ja": "今すぐ確認",
+    "ko": "지금 확인"
+  },
+  "检查已保存的本机变更和已到达共享目录的远端变更；传输由同步软件负责": {
+    "en": "Check saved local changes and remote changes already in the shared folder. The sync app handles transfer.",
+    "ja": "保存済みのローカル変更と共有フォルダに届いた変更を確認します。転送は同期アプリが行います。",
+    "ko": "저장된 로컬 변경 사항과 공유 폴더에 도착한 원격 변경 사항을 확인합니다. 전송은 동기화 앱이 담당합니다."
+  },
   "项": {
     "en": "items",
     "ja": "件",
