@@ -7,6 +7,18 @@ struct SyncChannel: Identifiable, Codable {
     let id: String
     let kind: String
     let path: String
+    var epoch = ""
+
+    private var sharedRoot: URL { URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent("PromptShelfSync") }
+    var eventRoot: URL {
+        epoch.isEmpty ? sharedRoot.appendingPathComponent("v1") : sharedRoot.appendingPathComponent("epochs/\(epoch)/v1")
+    }
+    var graphRoot: URL {
+        epoch.isEmpty ? sharedRoot.appendingPathComponent("v2") : sharedRoot.appendingPathComponent("epochs/\(epoch)/v2")
+    }
+    var maintenanceRoot: URL {
+        epoch.isEmpty ? sharedRoot.appendingPathComponent("maintenance") : sharedRoot.appendingPathComponent("epochs/\(epoch)/maintenance")
+    }
 }
 
 enum SyncFolderStatus {
@@ -56,9 +68,12 @@ final class SyncEngine {
     }
 
     func activeChannel() throws -> SyncChannel? {
-        try db.query("SELECT id, kind, path FROM sync_channels WHERE active = 1 LIMIT 1") {
+        let channels = try db.query("SELECT id, kind, path FROM sync_channels WHERE active = 1 LIMIT 1") {
             SyncChannel(id: $0.text(0), kind: $0.text(1), path: $0.text(2))
-        }.first
+        }
+        guard var channel = channels.first else { return nil }
+        channel.epoch = try db.query("SELECT value FROM meta WHERE key = ?", ["sync_epoch:\(channel.id)"]) { $0.text(0) }.first ?? ""
+        return channel
     }
 
     @discardableResult
@@ -109,8 +124,12 @@ final class SyncEngine {
 
     func scan() throws -> (sent: Int, received: Int) {
         guard let channel = try activeChannel() else { throw StoreError.invalidInput("请先选择同步目录") }
-        let root = URL(fileURLWithPath: channel.path, isDirectory: true)
-            .appendingPathComponent("PromptShelfSync/v1", isDirectory: true)
+        let root = channel.eventRoot
+        if !channel.epoch.isEmpty && !FileManager.default.fileExists(atPath: root.appendingPathComponent("manifest.json").path) {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try encoder.encode(["version": "1", "channel": channel.id])
+                .write(to: root.appendingPathComponent("manifest.json"), options: .atomic)
+        }
         let manifest = try decoder.decode([String: String].self,
                                           from: Data(contentsOf: root.appendingPathComponent("manifest.json")))
         guard manifest["channel"] == channel.id else { throw StoreError.invalidInput("同步目录标识已变化，已停止读写") }
@@ -182,6 +201,7 @@ final class SyncEngine {
     }
 
     func scanV2() throws -> (sent: Int, received: Int) {
+        if try FullSnapshotSync(store: store).pending() != nil { return (0, 0) }
         let v1 = try scan()
         guard let channel = try activeChannel() else { throw StoreError.invalidInput("请先选择同步目录") }
         let graph = try GraphSync(store: store).scan(channel: channel, device: deviceID())
@@ -325,6 +345,12 @@ final class SyncEngine {
         let ids = try db.query("SELECT id FROM \(table)") { $0.int(0) }
         for id in ids { _ = try objectID(kind: kind, localID: id) }
         return try db.query("SELECT object_id FROM sync_objects WHERE kind = ?", [kind]) { $0.text(0) }
+    }
+
+    func prepareFullSnapshotIDs(channel: SyncChannel) throws {
+        _ = try allObjects(kind: "folder")
+        _ = try allObjects(kind: "prompt")
+        try GraphSync(store: store).prepareFullSnapshotIDs(channel: channel)
     }
 
     func current(kind: String, object: String) throws -> [String: String]? {

@@ -1,6 +1,7 @@
 /* PromptShelf — generated from strings.json. Do not edit by hand. */
 
 " 副本" = " copy";
+"%@ · %@ · %lld 条提示词" = "%@ · %@ · %lld prompts";
 "%lld 个 · %lld 处" = "%lld · %lld occurrences";
 "%lld 个对照行 · A %lld/%lld · B %lld/%lld" = "%lld diff lines · A %lld/%lld · B %lld/%lld";
 "%lld 个对照行 · A 共 %lld 行 · B 共 %lld 行" = "%lld diff rows · A %lld lines · B %lld lines";
@@ -18,6 +19,9 @@
 "【占位符预览】" = "[Placeholder preview]";
 "【占位符预览（c%lld）】" = "[Placeholder preview (c%lld)]";
 "【简要介绍一下提示词】" = "[Briefly describe this prompt]";
+"上传全部提示词" = "Upload all prompts";
+"上传全部提示词？" = "Upload all prompts?";
+"上传完整快照" = "Upload full snapshot";
 "下载全部提示词" = "Download All Prompts";
 "下载失败：%@" = "Download failed: %@";
 "下载提示词文件" = "Download Prompt Files";
@@ -42,6 +46,7 @@
 "全部展开" = "Expand All";
 "全部收起" = "Collapse All";
 "全部永久删除" = "Delete All Permanently";
+"全量同步到本机" = "Sync full library to this device";
 "关闭" = "Close";
 "关闭后快捷键不再响应，鼠标旁也不会弹出快捷球。" = "When off, the shortcut stops working and the Quick Ball will not appear next to the pointer.";
 "关闭此提示词窗格" = "Close this prompt pane";
@@ -122,6 +127,8 @@
 "对照" = "Compare";
 "对照中" = "Comparing";
 "导出到「下载/PromptShelf」，按软件中的文件夹层级存放。每个提示词是 Markdown（含 YAML 元数据）；不包含垃圾桶和版本历史，同名文件会覆盖。" = "Exports to Downloads/PromptShelf using the app's folder hierarchy. Each prompt is Markdown with YAML metadata; trash and version history are not included, and files with the same name are overwritten.";
+"将以 %@ 上传的 %lld 条提示词和 %lld 个版本覆盖本机全部内容。本机独有内容会删除，应用内无法撤销。" = "Replace this library with %@'s %lld prompts and %lld versions. Local-only content will be deleted. This cannot be undone in the app.";
+"将以本机全部提示词和版本树生成完整快照。另一台设备需要确认后才会覆盖。" = "A full snapshot of this device's prompts and version trees will be created. The other device must confirm before replacing its library.";
 "将建在所选文件夹内" = "Will be created in the selected folder";
 "将文件夹移入垃圾桶？" = "Move the folder to the trash?";
 "小改" = "Minor";
@@ -134,6 +141,7 @@
 "工作台是空的" = "The workbench is empty";
 "工作台没有内容" = "The workbench is empty";
 "工作台没有可预览的内容" = "The workbench has nothing to preview";
+"已上传 %lld 条提示词到本机共享文件夹；请在另一台设备确认覆盖。" = "Uploaded %lld prompts to the local shared folder. Confirm replacement on the other device.";
 "已上锁" = "Locked";
 "已上锁 · 只读" = "Locked · Read-only";
 "已上锁的节点不能作为工作起点" = "Locked nodes cannot be used as the working base";
@@ -276,18 +284,22 @@
 "暂存节点不能重命名，提交时再填写版本名" = "Pending nodes cannot be renamed. Enter a version name when committing.";
 "暂无标签" = "No tags";
 "暂无简介" = "No summary";
+"暂无需要处理" = "Nothing needs attention";
 "更多操作" = "More Actions";
 "替换内容" = "Replacement";
+"有可用完整快照，请确认是否覆盖本机。" = "A full snapshot is available. Confirm whether to replace this library.";
 "有未暂存修改" = "Unstaged changes";
 "未分类" = "Uncategorized";
 "未命名提示词" = "Untitled Prompt";
 "未设置" = "Not set";
+"本机已与最新完整快照对齐。" = "This device now matches the latest full snapshot.";
 "来源" = "Source";
 "来源提示词的副本，编辑不会改原提示词" = "A copy of the source prompt; edits do not change the original";
 "松开放入第 %lld 位" = "Release to assign to slot %lld";
 "松手移出编组" = "Release to remove from group";
 "松手编组" = "Release to group";
 "查看分支、节点与版本历史" = "Browse branches, nodes, and version history";
+"查看完整内容" = "View full content";
 "查看新提示词" = "View New Prompt";
 "标签名称" = "Tag name";
 "标签筛选" = "Tag Filter";
@@ -344,6 +356,7 @@
 "版本树" = "Version Tree";
 "生成预览" = "Generate Preview";
 "用于选中项、强调按钮、标签页和拖动指示；占位符颜色仍在「占位符设置」里单独调整。" = "Used for selections, accent buttons, tabs, and drag indicators. Placeholder colors are still adjusted separately in Placeholder Settings.";
+"用完整快照覆盖本机？" = "Replace this library with a full snapshot?";
 "目标分支不存在" = "Target branch not found";
 "目标分支末端已上锁，不能继续合并" = "The target branch tip is locked and cannot be merged into";
 "目标分支末端是灰色节点" = "The target branch tip is archived";
@@ -361,6 +374,8 @@
 "立即检查" = "Check now";
 "第 %lld 处" = "Occurrence %lld";
 "第一次单击会嵌在右侧功能区；拖出主窗口可独立打开。" = "The first click embeds it in the side panel; drag it out of the main window to open separately.";
+"等待传输：%lld 项" = "Waiting for files: %lld";
+"等待自动接收：%lld 项" = "Waiting to receive: %lld";
 "筛选标签：%@" = "Filter by tag: %@";
 "简介" = "Summary";
 "简介：写一段关于这条提示词的简短说明" = "Summary: a short description of this prompt";
@@ -384,6 +399,7 @@
 "虚节点已暂存" = "Pending node staged";
 "虚节点有未暂存修改" = "Pending node has unstaged changes";
 "要合并的版本不存在" = "The version to merge does not exist";
+"覆盖本机" = "Replace this device";
 "解散" = "Ungroup";
 "解散编组" = "Ungroup";
 "解锁节点" = "Unlock Node";

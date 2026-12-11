@@ -3,7 +3,7 @@ import type {
   Bootstrap, CompareResult, ExportResult, GraphSnapshot, LibrarySnapshot,
   PlaceholderAnalysis, Preferences, QuickBallItemsResult, QuickBallSettings,
   WorkbenchState,
-  SyncStatus, SyncScanResult,
+  SyncStatus, SyncScanResult, FullSnapshot,
 } from './types';
 
 // Thin typed facade over the generated Wails bindings. The bindings call Go
@@ -40,6 +40,9 @@ export const api = {
   syncConfigure: (kind: string, path: string) => S.SyncConfigure({ kind, path }) as Promise<SyncStatus>,
   syncDeactivate: () => S.SyncDeactivate() as Promise<SyncStatus>,
   syncScan: () => S.SyncScan() as Promise<SyncScanResult>,
+  syncFullSnapshots: () => S.SyncFullSnapshots() as Promise<FullSnapshot[] | null>,
+  syncPublishFull: () => S.SyncPublishFull() as Promise<FullSnapshot>,
+  syncApplyFull: (id: string) => S.SyncApplyFull(id) as Promise<FullSnapshot>,
   syncApply: (eventID: string, remoteFields: string[]) => S.SyncApply({ eventID, remoteFields }) as Promise<SyncStatus>,
   syncReject: (eventID: string) => S.SyncReject(eventID) as Promise<SyncStatus>,
 

@@ -33,7 +33,7 @@ final class GraphSync {
     }
 
     private func root(_ channel: SyncChannel) -> URL {
-        URL(fileURLWithPath: channel.path, isDirectory: true).appendingPathComponent("PromptShelfSync/v2", isDirectory: true)
+        channel.graphRoot
     }
 
     private func digest(_ data: Data) -> String {
@@ -109,6 +109,11 @@ final class GraphSync {
             tree.current = ["branch": try ref("branch", p.0), "base": try ref("revision", p.1), "next": String(p.2)]
         }
         return tree
+    }
+
+    func prepareFullSnapshotIDs(channel: SyncChannel) throws {
+        let ids = try db.query("SELECT id FROM prompts") { $0.int(0) }
+        for id in ids { _ = try snapshot(promptID: id, channel: channel) }
     }
 
     private func storedHead(_ channel: String, _ prompt: String) throws -> String {

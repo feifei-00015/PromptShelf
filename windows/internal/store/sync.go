@@ -20,9 +20,10 @@ import (
 // The v1 directory protocol is shared with macos/Sources/Core/SyncEngine.swift.
 // It transfers folders and current prompt drafts; version graphs remain local.
 type SyncChannel struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
-	Path string `json:"path"`
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Path  string `json:"path"`
+	Epoch string `json:"epoch,omitempty"`
 }
 
 type SyncEvent struct {
@@ -85,10 +86,21 @@ func (s *Store) ActiveSyncChannel() (*SyncChannel, error) {
 	if err != nil {
 		return nil, err
 	}
+	err = s.db.QueryRow("SELECT value FROM meta WHERE key=?", "sync_epoch:"+c.ID).Scan(&c.Epoch)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
 	return &c, nil
 }
 
 func syncRoot(path string) string { return filepath.Join(path, "PromptShelfSync", "v1") }
+
+func syncEventRoot(c *SyncChannel) string {
+	if c.Epoch == "" {
+		return syncRoot(c.Path)
+	}
+	return filepath.Join(c.Path, "PromptShelfSync", "epochs", c.Epoch, "v1")
+}
 
 func SyncFolderStatus(c *SyncChannel) string {
 	if c == nil {
@@ -465,7 +477,22 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 	if c == nil {
 		return result, domain.InvalidInput("请先选择同步目录")
 	}
-	manifestBytes, err := os.ReadFile(filepath.Join(syncRoot(c.Path), "manifest.json"))
+	if c.Epoch != "" {
+		root := syncEventRoot(c)
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return result, err
+		}
+		manifestPath := filepath.Join(root, "manifest.json")
+		if _, err := os.Stat(manifestPath); errors.Is(err, os.ErrNotExist) {
+			data, _ := json.Marshal(map[string]string{"version": "1", "channel": c.ID})
+			if err := graphWriteAtomic(manifestPath, data); err != nil {
+				return result, err
+			}
+		} else if err != nil {
+			return result, err
+		}
+	}
+	manifestBytes, err := os.ReadFile(filepath.Join(syncEventRoot(c), "manifest.json"))
 	if err != nil {
 		return result, err
 	}
@@ -480,7 +507,7 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 	if err != nil {
 		return result, err
 	}
-	root := filepath.Join(syncRoot(c.Path), "events")
+	root := filepath.Join(syncEventRoot(c), "events")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return result, err
 	}
@@ -599,6 +626,11 @@ func (s *Store) ScanSync() (SyncScanResult, error) {
 }
 
 func (s *Store) ScanSyncV2() (SyncScanResult, error) {
+	if pending, err := s.PendingFullSnapshot(); err != nil {
+		return SyncScanResult{}, err
+	} else if pending != nil {
+		return SyncScanResult{}, nil
+	}
 	v1, err := s.ScanSync()
 	if err != nil {
 		return v1, err

@@ -1,8 +1,8 @@
 import { api, errorMessage } from './api';
 import { t } from './i18n';
-import type { SyncIncoming, SyncStatus } from './types';
-import { notify, state } from './state';
-import { h } from './ui';
+import type { FullSnapshot, SyncIncoming, SyncStatus } from './types';
+import { notify, paneHasChanges, paneMetadataChanged, state } from './state';
+import { confirmDialog, h } from './ui';
 
 let draftPath = '';
 
@@ -17,6 +17,9 @@ export function renderSyncSettings(): HTMLElement {
   let failedPath = false;
   let initial = true;
   let refreshing = false;
+  let fullBusy = false;
+  let snapshots: FullSnapshot[] = [];
+  let notice = '';
   const choices = new Map<string, Set<string>>();
 
   const refresh = async () => {
@@ -24,6 +27,7 @@ export function renderSyncSettings(): HTMLElement {
     refreshing = true;
     try {
       status = await api.syncStatus();
+      snapshots = await api.syncFullSnapshots() ?? [];
       if (initial) draftPath = status.active?.path ?? '';
       initial = false;
       draw();
@@ -52,7 +56,33 @@ export function renderSyncSettings(): HTMLElement {
     }
   };
 
+  const runFull = async (action: () => Promise<FullSnapshot>, success: (item: FullSnapshot) => string) => {
+    if (fullBusy) return;
+    fullBusy = true;
+    message = '';
+    notice = '';
+    window.dispatchEvent(new Event('promptshelf:sync-full-begin'));
+    draw();
+    try {
+      const item = await action();
+      notice = success(item);
+      state.library = await api.getLibrary();
+      state.workbench = await api.getWorkbench();
+      state.quickBall = await api.getQuickBall();
+      notify();
+      await refresh();
+    } catch (error) { message = errorMessage(error); }
+    finally {
+      fullBusy = false;
+      window.dispatchEvent(new Event('promptshelf:sync-full-end'));
+      draw();
+    }
+  };
+
   const draw = () => {
+    const actionable = status?.incoming.filter((item) => item.status === 'conflict' || item.status === 'error') ?? [];
+    const waiting = status?.incoming.filter((item) => item.status === 'waiting') ?? [];
+    const ready = status?.incoming.filter((item) => item.status === 'ready') ?? [];
     const selectedHealth = !draftPath ? '' : failedPath ? 'red'
       : status?.active?.path === draftPath
         ? (state.syncError && status.health !== 'red' ? 'yellow' : status.health)
@@ -89,7 +119,32 @@ export function renderSyncSettings(): HTMLElement {
               } }, t('立即检查'))),
           h('div', { class: 'sync-path-value' },
             h('span', { class: 'sync-selected-path', title: draftPath }, draftPath || t('尚未选择目录')),
-            h('span', { class: `sync-light ${selectedHealth}`, title: healthText, role: 'img', 'aria-label': healthText })))));
+            h('span', { class: `sync-light ${selectedHealth}`, title: healthText, role: 'img', 'aria-label': healthText })),
+          h('div', { class: 'sync-path-actions' },
+            h('button', { type: 'button', disabled: !snapshots.length || fullBusy,
+              onclick: () => void (async () => {
+                const item = snapshots[0];
+                if (!item) return;
+                if (state.panes.length) { message = t('请先关闭所有编辑窗格，再覆盖本机内容'); draw(); return; }
+                const detail = `${snapshotLabel(item)}。${t('将以 %@ 上传的 %lld 条提示词和 %lld 个版本覆盖本机全部内容。本机独有内容会删除，应用内无法撤销。',
+                  item.name || item.device.slice(0, 8), item.prompts, item.revisions)}`;
+                if (!await confirmDialog(t('用完整快照覆盖本机？'), detail, t('覆盖本机'), true)) return;
+                await runFull(() => api.syncApplyFull(item.id), () => t('本机已与最新完整快照对齐。'));
+              })() }, t('全量同步到本机')),
+            h('button', { type: 'button', disabled: !status?.active || fullBusy,
+              onclick: () => void (async () => {
+                if (state.panes.some((pane) => paneHasChanges(pane) || paneMetadataChanged(pane) || pane.saveState === 'saving')) {
+                  message = t('请先暂存正在编辑的提示词'); draw(); return;
+                }
+                if (!await confirmDialog(t('上传全部提示词？'),
+                  t('将以本机全部提示词和版本树生成完整快照。另一台设备需要确认后才会覆盖。'), t('上传完整快照'))) return;
+                await runFull(() => api.syncPublishFull(),
+                  (item) => t('已上传 %lld 条提示词到本机共享文件夹；请在另一台设备确认覆盖。', item.prompts));
+              })() }, t('上传全部提示词'))),
+          ...(snapshots.length ? [h('p', { class: 'muted small' }, snapshotLabel(snapshots[0]))] : []),
+          ...(status?.pendingSnapshot ? [h('p', { class: 'sync-snapshot-notice' },
+            t('有可用完整快照，请确认是否覆盖本机。'))] : []),
+          ...(notice ? [h('p', { class: 'muted small' }, notice)] : []))));
     const pending = h('section', { class: 'sync-section' },
       h('h2', {}, t('待处理与异常')),
       h('div', { class: 'sync-card sync-incoming-list' },
@@ -97,8 +152,11 @@ export function renderSyncSettings(): HTMLElement {
         ...(state.syncError ? [h('div', { class: 'sync-error' },
           h('p', {}, state.syncError),
           h('button', { type: 'button', onclick: () => window.dispatchEvent(new Event('promptshelf:sync-retry')) }, t('重新检查')))] : []),
-        ...(status?.incoming.length ? status.incoming.map((item) => renderIncoming(item, choices, run))
-          : !message && !state.syncError ? [h('p', { class: 'muted' }, t('暂无'))] : [])));
+        ...(!actionable.length && !message && !state.syncError
+          ? [h('p', { class: 'muted' }, t('暂无需要处理'))] : []),
+        ...actionable.map((item) => renderIncoming(item, choices, run)),
+        ...(waiting.length ? [passiveGroup(t('等待传输：%lld 项', waiting.length), waiting)] : []),
+        ...(ready.length ? [passiveGroup(t('等待自动接收：%lld 项', ready.length), ready)] : [])));
     root.replaceChildren(folder, pending);
   };
 
@@ -108,6 +166,16 @@ export function renderSyncSettings(): HTMLElement {
     void refresh();
   }, 5_000);
   return root;
+}
+
+function snapshotLabel(item: FullSnapshot): string {
+  const name = item.name || item.device.slice(0, 8);
+  return `${name} · ${new Date(item.createdAt).toLocaleString()} · ${t('%lld 条提示词', item.prompts)}`;
+}
+
+function passiveGroup(label: string, items: SyncIncoming[]): HTMLElement {
+  return h('details', { class: 'sync-passive' }, h('summary', {}, label),
+    ...items.map((item) => h('p', { class: 'muted small' }, `${cardLocation(item)}：${t(cardExplanation(item))}`)));
 }
 
 function renderIncoming(item: SyncIncoming, choices: Map<string, Set<string>>,
@@ -144,8 +212,8 @@ function renderIncoming(item: SyncIncoming, choices: Map<string, Set<string>>,
       card.appendChild(comparison);
     }
     if (!item.conflicts.length) {
-      card.append(h('p', { class: 'small' }, `${t('本机')}：${summary(item.local, item.kind)}`),
-        h('p', { class: 'small' }, `${t('另一台设备')}：${summary(item.remote, item.kind)}`));
+      card.appendChild(details(t('查看完整内容'),
+        `${t('本机')}：${summary(item.local, item.kind)}\n${t('另一台设备')}：${summary(item.remote, item.kind)}`));
     }
     card.appendChild(h('div', { class: 'sync-decision' },
       h('button', { onclick: () => void run(async () => {

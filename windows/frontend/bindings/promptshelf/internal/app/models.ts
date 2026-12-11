@@ -271,6 +271,7 @@ export interface SyncStatusResult {
     "active": store$0.SyncChannel | null;
     "incoming": store$0.SyncIncoming[] | null;
     "health": string;
+    "pendingSnapshot"?: store$0.FullSnapshot | null;
 }
 
 export interface TextRequest {

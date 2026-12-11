@@ -341,6 +341,10 @@ export function SyncApply(req: $models.SyncApplyRequest): $CancellablePromise<$m
     return $Call.ByID(3919117765, req);
 }
 
+export function SyncApplyFull(id: string): $CancellablePromise<store$0.FullSnapshot> {
+    return $Call.ByID(2340970332, id);
+}
+
 export function SyncChooseDirectory(): $CancellablePromise<string> {
     return $Call.ByID(2707182525);
 }
@@ -351,6 +355,14 @@ export function SyncConfigure(req: $models.SyncConfigureRequest): $CancellablePr
 
 export function SyncDeactivate(): $CancellablePromise<$models.SyncStatusResult> {
     return $Call.ByID(1032343985);
+}
+
+export function SyncFullSnapshots(): $CancellablePromise<store$0.FullSnapshot[] | null> {
+    return $Call.ByID(3130631491);
+}
+
+export function SyncPublishFull(): $CancellablePromise<store$0.FullSnapshot> {
+    return $Call.ByID(39253387);
 }
 
 export function SyncReject(eventID: string): $CancellablePromise<$models.SyncStatusResult> {

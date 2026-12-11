@@ -27,6 +27,9 @@ type syncEventFile struct {
 }
 
 func maintenanceRoot(c *SyncChannel) string {
+	if c.Epoch != "" {
+		return filepath.Join(c.Path, "PromptShelfSync", "epochs", c.Epoch, "maintenance")
+	}
 	return filepath.Join(c.Path, "PromptShelfSync", "maintenance")
 }
 
@@ -57,8 +60,12 @@ func (s *Store) syncCleanup(c *SyncChannel, device string) error {
 	}
 	devicePath := filepath.Join(devices, device+".txt")
 	if _, err := os.Stat(devicePath); errors.Is(err, os.ErrNotExist) {
-		if err := graphWriteAtomic(devicePath, []byte(device)); err != nil { return err }
-	} else if err != nil { return err }
+		if err := graphWriteAtomic(devicePath, []byte(device)); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
 
 	drafts := map[string]string{}
 	rows, err := s.db.Query("SELECT kind,object_id,payload FROM sync_baselines WHERE channel_id=?", c.ID)
@@ -120,7 +127,9 @@ func (s *Store) syncCleanup(c *SyncChannel, device string) error {
 	receiptPath := filepath.Join(receipts, device+".json")
 	if previous, err := os.ReadFile(receiptPath); err == nil && string(previous) == string(data) {
 		// No new cloud write when the state is unchanged.
-	} else if err := graphWriteAtomic(receiptPath, data); err != nil { return err }
+	} else if err := graphWriteAtomic(receiptPath, data); err != nil {
+		return err
+	}
 
 	entries, err := os.ReadDir(devices)
 	if err != nil {
@@ -148,7 +157,11 @@ func (s *Store) syncCleanup(c *SyncChannel, device string) error {
 
 	groups := map[string][]syncEventFile{}
 	for _, version := range []string{"v1", "v2"} {
-		events := filepath.Join(c.Path, "PromptShelfSync", version, "events")
+		root := syncEventRoot(c)
+		if version == "v2" {
+			root = graphRoot(c)
+		}
+		events := filepath.Join(root, "events")
 		dirs, err := os.ReadDir(events)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -243,7 +256,11 @@ func (s *Store) syncCleanup(c *SyncChannel, device string) error {
 
 func (s *Store) compactSyncInbox(c *SyncChannel) error {
 	existing := func(version string) (map[string]bool, error) {
-		files, err := filepath.Glob(filepath.Join(c.Path, "PromptShelfSync", version, "events", "*", "*.json"))
+		root := syncEventRoot(c)
+		if version == "v2" {
+			root = graphRoot(c)
+		}
+		files, err := filepath.Glob(filepath.Join(root, "events", "*", "*.json"))
 		if err != nil {
 			return nil, err
 		}
@@ -302,9 +319,23 @@ func (s *Store) compactSyncInbox(c *SyncChannel) error {
 		return err
 	}
 	needsCompaction := false
-	for _, row := range v1 { if !v1Files[row.id] { needsCompaction = true; break } }
-	if !needsCompaction { for _, row := range v2 { if !v2Files[row.id] { needsCompaction = true; break } } }
-	if !needsCompaction { return nil }
+	for _, row := range v1 {
+		if !v1Files[row.id] {
+			needsCompaction = true
+			break
+		}
+	}
+	if !needsCompaction {
+		for _, row := range v2 {
+			if !v2Files[row.id] {
+				needsCompaction = true
+				break
+			}
+		}
+	}
+	if !needsCompaction {
+		return nil
+	}
 	return s.db.Transaction(func() error {
 		for _, row := range v1 {
 			if v1Files[row.id] {

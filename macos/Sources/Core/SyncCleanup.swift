@@ -37,8 +37,7 @@ final class SyncCleanup {
     }
 
     private func root(_ channel: SyncChannel) -> URL {
-        URL(fileURLWithPath: channel.path, isDirectory: true)
-            .appendingPathComponent("PromptShelfSync/maintenance", isDirectory: true)
+        channel.maintenanceRoot
     }
 
     func checkpointID(channel: SyncChannel, kind: String, object: String) -> String? {
@@ -91,7 +90,7 @@ final class SyncCleanup {
         guard all.allSatisfy({ $0.channel == channel.id && !$0.pending && $0.drafts == drafts && $0.graphs == graphs }) else { return }
 
         var groups = [String: [EventFile]]()
-        let transport = URL(fileURLWithPath: channel.path, isDirectory: true).appendingPathComponent("PromptShelfSync")
+        let transport = channel.eventRoot.deletingLastPathComponent()
         for version in ["v1", "v2"] {
             let events = transport.appendingPathComponent("\(version)/events", isDirectory: true)
             guard FileManager.default.fileExists(atPath: events.path) else { continue }
@@ -134,7 +133,7 @@ final class SyncCleanup {
     }
 
     private func compactInbox(channel: SyncChannel) throws {
-        let transport = URL(fileURLWithPath: channel.path, isDirectory: true).appendingPathComponent("PromptShelfSync")
+        let transport = channel.eventRoot.deletingLastPathComponent()
         func existing(_ version: String) throws -> Set<String> {
             let root = transport.appendingPathComponent("\(version)/events", isDirectory: true)
             guard FileManager.default.fileExists(atPath: root.path) else { return [] }

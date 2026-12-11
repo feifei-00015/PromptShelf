@@ -1558,4 +1558,70 @@ for alreadyWritten in [false, true] {
     check(pending == 0, "\(name) 发布后清空待发送记录")
 }
 
+// MARK: - 完整快照覆盖与旧事件隔离
+let fullDir = dir.appendingPathComponent("full-snapshot-test", isDirectory: true)
+try FileManager.default.createDirectory(at: fullDir, withIntermediateDirectories: true)
+let fullA = try LibraryStore(databaseURL: dir.appendingPathComponent("full-a.sqlite"))
+let fullB = try LibraryStore(databaseURL: dir.appendingPathComponent("full-b.sqlite"))
+_ = try SyncEngine(store: fullA).configure(kind: "cloud", path: fullDir.path)
+_ = try SyncEngine(store: fullB).configure(kind: "cloud", path: fullDir.path)
+let fullOldDevice = try SyncEngine(store: fullB).deviceID()
+let fullOld = try fullB.createDraftPrompt(folderID: nil, defaultTitle: "只在本机")
+_ = try fullB.commit(promptID: fullOld, versionName: "v1", note: "")
+_ = try SyncEngine(store: fullB).scanV2()
+let fullPrompt = try fullA.createDraftPrompt(folderID: nil, defaultTitle: "完整快照来源")
+_ = try fullA.commit(promptID: fullPrompt, versionName: "v1", note: "")
+let fullSnapshot = try FullSnapshotSync(store: fullA).publish()
+let listed = try FullSnapshotSync(store: fullB).available()
+check(listed.count == 1 && listed[0].id == fullSnapshot.id, "接收端看到完整快照")
+let fullPending = try FullSnapshotSync(store: fullB).pending()
+check(fullPending?.id == fullSnapshot.id, "完整快照等待本机确认")
+let fullScanBeforeApply = try SyncEngine(store: fullB).scanV2()
+check(fullScanBeforeApply.received == 0, "等待确认时暂停增量接收")
+_ = try FullSnapshotSync(store: fullB).apply(fullSnapshot.id)
+check(fullB.prompts.count == 1 && fullB.prompts[0].title == "完整快照来源", "完整快照替换本机独有内容")
+let fullNewDevice = try SyncEngine(store: fullB).deviceID()
+let fullNewChannel = try SyncEngine(store: fullB).activeChannel()
+check(fullNewDevice == fullOldDevice, "完整快照保留接收设备身份")
+check(fullNewChannel?.epoch == fullSnapshot.id, "完整快照切换事件代次")
+_ = try SyncEngine(store: fullB).scanV2()
+_ = try SyncEngine(store: fullA).scanV2()
+_ = try SyncEngine(store: fullB).scanV2()
+check(fullB.prompts.count == 1, "旧代次事件没有回灌")
+_ = try fullB.createDraftPrompt(folderID: nil, defaultTitle: "快照后的增量")
+_ = try SyncEngine(store: fullB).scanV2()
+_ = try SyncEngine(store: fullA).scanV2()
+for _ in 0..<10 {
+    guard let ready = try SyncEngine(store: fullA).incomingV2().first(where: { $0.status == "ready" }) else { break }
+    try SyncEngine(store: fullA).apply(ready.id)
+}
+check(fullA.prompts.count == 2, "完整快照之后仍能接收增量变更")
+let corruptFile = fullDir.appendingPathComponent("PromptShelfSync/full/\(fullSnapshot.device)/\(fullSnapshot.id)/prompts.sqlite")
+var corrupted = try Data(contentsOf: corruptFile)
+corrupted[corrupted.count - 1] ^= 1
+try corrupted.write(to: corruptFile)
+let beforeCorruptApply = fullB.prompts.map(\.title)
+check((try? FullSnapshotSync(store: fullB).apply(fullSnapshot.id)) == nil, "同尺寸损坏快照被拒绝")
+check(fullB.prompts.map(\.title) == beforeCorruptApply, "损坏快照不改动本机内容")
+
+if let crossRoot = ProcessInfo.processInfo.environment["PROMPTSHELF_FULL_CROSS_ROOT"] {
+    let root = URL(fileURLWithPath: crossRoot, isDirectory: true)
+    let shared = root.appendingPathComponent("shared", isDirectory: true)
+    try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+    if ProcessInfo.processInfo.environment["PROMPTSHELF_FULL_CROSS_APPLY"] == "1" {
+        let receiver = try LibraryStore(databaseURL: root.appendingPathComponent("mac-receiver.sqlite"))
+        _ = try SyncEngine(store: receiver).configure(kind: "cloud", path: shared.path)
+        let snapshots = try FullSnapshotSync(store: receiver).available()
+        guard let latest = snapshots.first else { fatalError("Go 完整快照未到达") }
+        _ = try FullSnapshotSync(store: receiver).apply(latest.id)
+        check(receiver.prompts.contains(where: { $0.title == "Go完整快照" }), "Mac 接收 Go 完整快照")
+    } else {
+        let sender = try LibraryStore(databaseURL: root.appendingPathComponent("mac-sender.sqlite"))
+        _ = try SyncEngine(store: sender).configure(kind: "cloud", path: shared.path)
+        let id = try sender.createDraftPrompt(folderID: nil, defaultTitle: "Swift完整快照")
+        _ = try sender.commit(promptID: id, versionName: "v1", note: "")
+        _ = try FullSnapshotSync(store: sender).publish()
+    }
+}
+
 print("Versioning tests passed")

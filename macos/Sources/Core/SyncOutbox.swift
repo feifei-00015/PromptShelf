@@ -21,9 +21,8 @@ final class SyncOutbox {
         for row in rows {
             let bytes = Data(row.2.utf8)
             let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-            let protocolVersion = kind == "graph" ? "v2" : "v1"
-            let dir = URL(fileURLWithPath: channel.path, isDirectory: true)
-                .appendingPathComponent("PromptShelfSync/\(protocolVersion)/events/\(device)", isDirectory: true)
+            let root = kind == "graph" ? channel.graphRoot : channel.eventRoot
+            let dir = root.appendingPathComponent("events/\(device)", isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let file = dir.appendingPathComponent("\(row.1)-\(digest).json")
             if FileManager.default.fileExists(atPath: file.path) {

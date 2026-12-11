@@ -16,11 +16,46 @@ type SyncApplyRequest struct {
 	RemoteFields []string `json:"remoteFields"`
 }
 
+func (s *Service) SyncFullSnapshots() ([]store.FullSnapshot, error) {
+	s.mu.Lock()
+	path := s.store.Path()
+	s.mu.Unlock()
+	worker, err := store.OpenStore(path, false)
+	if err != nil {
+		return nil, err
+	}
+	defer worker.Close()
+	return worker.ListFullSnapshots()
+}
+
+func (s *Service) SyncPublishFull() (store.FullSnapshot, error) {
+	s.syncScanMu.Lock()
+	defer s.syncScanMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.store.PublishFullSnapshot()
+}
+
+func (s *Service) SyncApplyFull(id string) (store.FullSnapshot, error) {
+	s.syncScanMu.Lock()
+	defer s.syncScanMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, err := s.store.ApplyFullSnapshot(id)
+	if err != nil {
+		return item, err
+	}
+	_ = s.store.LoadRevisions(nil)
+	s.emit("library:changed", "sync")
+	return item, nil
+}
+
 type SyncStatusResult struct {
-	Channels []store.SyncChannel  `json:"channels"`
-	Active   *store.SyncChannel   `json:"active"`
-	Incoming []store.SyncIncoming `json:"incoming"`
-	Health   string               `json:"health"`
+	Channels        []store.SyncChannel  `json:"channels"`
+	Active          *store.SyncChannel   `json:"active"`
+	Incoming        []store.SyncIncoming `json:"incoming"`
+	Health          string               `json:"health"`
+	PendingSnapshot *store.FullSnapshot  `json:"pendingSnapshot,omitempty"`
 }
 
 func (s *Service) SyncStatus() (SyncStatusResult, error) {
@@ -51,6 +86,14 @@ func syncStatusForStore(current *store.Store) (SyncStatusResult, error) {
 		return result, err
 	}
 	result.Health = store.SyncFolderStatus(result.Active)
+	result.PendingSnapshot, err = current.PendingFullSnapshot()
+	if err != nil {
+		return result, err
+	}
+	if result.PendingSnapshot != nil {
+		result.Incoming = []store.SyncIncoming{}
+		return result, nil
+	}
 	result.Incoming, err = current.SyncIncomingV2()
 	return result, err
 }

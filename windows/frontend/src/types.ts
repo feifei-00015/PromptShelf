@@ -262,12 +262,16 @@ export interface ExportResult {
 export const FUNCTION_PAGES = ['versionTree', 'workbench', 'quickBall', 'sync'] as const;
 export type FunctionPage = (typeof FUNCTION_PAGES)[number];
 
-export interface SyncChannel { id: string; kind: string; path: string }
+export interface SyncChannel { id: string; kind: string; path: string; epoch?: string }
+export interface FullSnapshot {
+  version: number; channel: string; id: string; device: string; name: string;
+  createdAt: number; size: number; sha256: string; prompts: number; revisions: number;
+}
 export interface SyncIncoming {
   id: string; kind: string; object: string; base: Record<string, string> | null;
   remote: Record<string, string> | null; local: Record<string, string> | null;
   conflicts: string[]; status: string; reason: string; title: string;
   localID?: string; folderID?: string; labels?: Record<string, string>;
 }
-export interface SyncStatus { channels: SyncChannel[]; active: SyncChannel | null; incoming: SyncIncoming[]; health: 'green' | 'yellow' | 'red' | '' }
+export interface SyncStatus { channels: SyncChannel[]; active: SyncChannel | null; incoming: SyncIncoming[]; health: 'green' | 'yellow' | 'red' | ''; pendingSnapshot?: FullSnapshot }
 export interface SyncScanResult { sent: number; received: number }

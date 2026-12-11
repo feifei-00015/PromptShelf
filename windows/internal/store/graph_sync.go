@@ -35,8 +35,13 @@ type GraphEvent struct {
 	PromptBase map[string]string `json:"promptBase,omitempty"`
 }
 
-func graphRoot(c *SyncChannel) string { return filepath.Join(c.Path, "PromptShelfSync", "v2") }
-func graphHash(b []byte) string       { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+func graphRoot(c *SyncChannel) string {
+	if c.Epoch == "" {
+		return filepath.Join(c.Path, "PromptShelfSync", "v2")
+	}
+	return filepath.Join(c.Path, "PromptShelfSync", "epochs", c.Epoch, "v2")
+}
+func graphHash(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 func graphEmpty() GraphTree {
 	return GraphTree{map[string]string{}, map[string]map[string]string{}, map[string]map[string]string{}, map[string]string{}}
 }

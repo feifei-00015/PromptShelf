@@ -854,6 +854,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .sync-path { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
 .sync-path-actions { display: flex; align-items: center; gap: 8px; }
 .sync-path-actions > button { white-space: nowrap; }
+.sync-snapshot-notice { color: #d7aa43; font-size: 12px; }
 .sync-path-value, .sync-decision { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .sync-selected-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .sync-light { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); }
@@ -867,6 +868,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 .sync-attention { position: absolute; top: -6px; right: -7px; width: 11px; height: 11px; border-radius: 50%; background: var(--danger); color: white; font-size: 9px; font-weight: 800; line-height: 11px; text-align: center; }
 .sync-path button, .sync-item button, .sync-error button { padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); color: var(--fg); cursor: pointer; }
 .sync-incoming-list { gap: 10px; }
+.sync-passive { color: var(--muted); font-size: 12px; }
+.sync-passive p { margin-top: 6px; }
 .sync-item { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; min-width: 0; padding: 10px; background: var(--surface-2); border-radius: 7px; width: 100%; }
 .sync-item-heading { overflow-wrap: anywhere; }
 .sync-item-heading.error { color: var(--danger); }

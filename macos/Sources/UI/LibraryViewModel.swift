@@ -58,6 +58,7 @@ private struct SyncWorkResult {
     let status: SyncFolderStatus?
     let incoming: [SyncIncoming]
     let applied: Bool
+    let pending: FullSnapshotInfo?
 }
 
 private struct SyncWorkFailure: Error {
@@ -101,6 +102,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var syncStatus: SyncFolderStatus?
     @Published var syncHasAttention = false
     @Published var syncIncoming: [SyncIncoming] = []
+    @Published var syncPendingSnapshot: FullSnapshotInfo?
     private var syncRunning = false
     private var syncRetryPending = false
     private var syncStartedAt = Date.distantPast
@@ -655,6 +657,7 @@ final class LibraryViewModel: ObservableObject {
                 syncHasAttention = false
                 syncMessage = nil
                 syncIncoming = []
+                syncPendingSnapshot = nil
                 return
             }
             if syncRunning {
@@ -674,11 +677,14 @@ final class LibraryViewModel: ObservableObject {
                     let worker = SyncEngine(store: workerStore)
                     do {
                         guard let workerChannel = try worker.activeChannel(), workerChannel.id == channel.id else {
-                            return SyncWorkResult(status: nil, incoming: [], applied: false)
+                            return SyncWorkResult(status: nil, incoming: [], applied: false, pending: nil)
+                        }
+                        if let pending = try FullSnapshotSync(store: workerStore).pending() {
+                            return SyncWorkResult(status: .yellow, incoming: [], applied: false, pending: pending)
                         }
                         _ = try worker.scanV2()
                         guard try worker.activeChannel()?.id == channel.id else {
-                            return SyncWorkResult(status: nil, incoming: [], applied: false)
+                            return SyncWorkResult(status: nil, incoming: [], applied: false, pending: nil)
                         }
                         let mayApply = DispatchQueue.main.sync { [weak self] in
                             self.map { !$0.sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) } ?? false
@@ -692,7 +698,7 @@ final class LibraryViewModel: ObservableObject {
                             }
                         }
                         return SyncWorkResult(status: worker.folderStatus(workerChannel),
-                                              incoming: try worker.incomingV2(), applied: applied)
+                                              incoming: try worker.incomingV2(), applied: applied, pending: nil)
                     } catch {
                         let status = (try? worker.activeChannel()).map { worker.folderStatus($0) } ?? .red
                         throw SyncWorkFailure(underlying: error, status: status)
@@ -718,6 +724,39 @@ final class LibraryViewModel: ObservableObject {
         autoSyncTick()
     }
 
+    func publishFullSnapshot() throws -> FullSnapshotInfo {
+        guard !sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) else {
+            throw StoreError.invalidInput("请先暂存正在编辑的提示词")
+        }
+        guard !syncRunning, SyncWorkerGate.begin() else {
+            throw StoreError.invalidInput("同步检查正在进行，请稍后重试")
+        }
+        defer { SyncWorkerGate.end() }
+        let item = try FullSnapshotSync(store: store).publish()
+        syncPendingSnapshot = nil
+        syncIncoming = []
+        DispatchQueue.main.async { [weak self] in self?.retrySyncNow() }
+        return item
+    }
+
+    func applyFullSnapshot(_ id: String) throws -> FullSnapshotInfo {
+        guard sessions.isEmpty else {
+            throw StoreError.invalidInput("请先关闭所有编辑窗格，再覆盖本机内容")
+        }
+        guard !syncRunning, SyncWorkerGate.begin() else {
+            throw StoreError.invalidInput("同步检查正在进行，请稍后重试")
+        }
+        defer { SyncWorkerGate.end() }
+        let item = try FullSnapshotSync(store: store).apply(id)
+        folderID = nil
+        workbench = (try? store.loadWorkbench()) ?? WorkbenchState()
+        quickBall = (try? store.loadQuickBall()) ?? QuickBallSettings()
+        syncPendingSnapshot = nil
+        syncIncoming = []
+        DispatchQueue.main.async { [weak self] in self?.retrySyncNow() }
+        return item
+    }
+
     private func finishSyncWork(_ result: Result<SyncWorkResult, Error>, channelID: String) {
         syncRunning = false
         if (try? SyncEngine(store: store).activeChannel())?.id != channelID {
@@ -731,6 +770,7 @@ final class LibraryViewModel: ObservableObject {
             syncFailures = 0
             nextSyncAttempt = .distantPast
             syncStatus = work.status
+            syncPendingSnapshot = work.pending
             syncIncoming = work.incoming
             syncHasAttention = work.incoming.contains { $0.status == "conflict" || $0.status == "error" }
             syncMessage = nil

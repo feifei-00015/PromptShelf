@@ -7,11 +7,18 @@ struct SyncSettingsView: View {
     @State private var items: [SyncIncoming] = []
     @State private var path = ""
     @State private var message = ""
+    @State private var notice = ""
     @State private var failedPath = false
     @State private var configuring = false
     @State private var remoteChoices: [String: Set<String>] = [:]
+    @State private var snapshots: [FullSnapshotInfo] = []
+    @State private var confirmUpload = false
+    @State private var confirmApply = false
 
     private var engine: SyncEngine { SyncEngine(store: model.store) }
+    private var actionableItems: [SyncIncoming] { items.filter { $0.status == "conflict" || $0.status == "error" } }
+    private var waitingItems: [SyncIncoming] { items.filter { $0.status == "waiting" } }
+    private var readyItems: [SyncIncoming] { items.filter { $0.status == "ready" } }
 
     var body: some View {
         ScrollView {
@@ -48,6 +55,20 @@ struct SyncSettingsView: View {
                                 .help(statusText)
                                 .accessibilityLabel(statusText)
                         }
+                        HStack(spacing: 8) {
+                            Button("全量同步到本机") { confirmApply = true }
+                                .disabled(snapshots.isEmpty || configuring)
+                            Button("上传全部提示词") { confirmUpload = true }
+                                .disabled(active == nil || configuring)
+                        }
+                        if let latest = snapshots.first {
+                            Text(snapshotLabel(latest)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        if model.syncPendingSnapshot != nil {
+                            Text("有可用完整快照，请确认是否覆盖本机。")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                        if !notice.isEmpty { Text(notice).font(.caption).foregroundStyle(.secondary) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } label: {
@@ -60,10 +81,20 @@ struct SyncSettingsView: View {
                             Text(syncMessage).font(.caption).foregroundStyle(.red)
                             Button("重新检查") { model.retrySyncNow() }
                         }
-                        if items.isEmpty && message.isEmpty && model.syncMessage == nil {
-                            Text("暂无").foregroundStyle(.secondary)
+                        if actionableItems.isEmpty && message.isEmpty && model.syncMessage == nil {
+                            Text("暂无需要处理").foregroundStyle(.secondary)
                         }
-                        ForEach(items) { item in incomingCard(item) }
+                        ForEach(actionableItems) { item in incomingCard(item) }
+                        if !waitingItems.isEmpty {
+                            DisclosureGroup(AppLocalization.format("等待传输：%lld 项", waitingItems.count)) {
+                                ForEach(waitingItems) { item in incomingCard(item) }
+                            }
+                        }
+                        if !readyItems.isEmpty {
+                            DisclosureGroup(AppLocalization.format("等待自动接收：%lld 项", readyItems.count)) {
+                                ForEach(readyItems) { item in incomingCard(item) }
+                            }
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } label: {
@@ -75,6 +106,42 @@ struct SyncSettingsView: View {
         }
         .onAppear { try? refresh() }
         .onReceive(model.$syncIncoming) { items = $0 }
+        .onReceive(model.$syncPendingSnapshot) { pending in
+            if let pending, snapshots.first?.id != pending.id { snapshots = [pending] }
+        }
+        .confirmationDialog("上传全部提示词？", isPresented: $confirmUpload, titleVisibility: .visible) {
+            Button("上传完整快照") {
+                perform {
+                    let item = try model.publishFullSnapshot()
+                    notice = AppLocalization.format("已上传 %lld 条提示词到本机共享文件夹；请在另一台设备确认覆盖。", item.prompts)
+                    try refresh()
+                }
+            }
+        } message: {
+            Text("将以本机全部提示词和版本树生成完整快照。另一台设备需要确认后才会覆盖。")
+        }
+        .confirmationDialog("用完整快照覆盖本机？", isPresented: $confirmApply, titleVisibility: .visible) {
+            Button("覆盖本机", role: .destructive) {
+                perform {
+                    guard let latest = snapshots.first else { return }
+                    _ = try model.applyFullSnapshot(latest.id)
+                    notice = AppLocalization.string("本机已与最新完整快照对齐。")
+                    try refresh()
+                }
+            }
+        } message: {
+            if let item = snapshots.first {
+                Text(snapshotLabel(item) + "。" + AppLocalization.format("将以 %@ 上传的 %lld 条提示词和 %lld 个版本覆盖本机全部内容。本机独有内容会删除，应用内无法撤销。",
+                                                               item.name.isEmpty ? String(item.device.prefix(8)) : item.name, item.prompts, item.revisions))
+            }
+        }
+    }
+
+    private func snapshotLabel(_ item: FullSnapshotInfo) -> String {
+        let date = Date(timeIntervalSince1970: Double(item.createdAt) / 1000)
+        let name = item.name.isEmpty ? String(item.device.prefix(8)) : item.name
+        return AppLocalization.format("%@ · %@ · %lld 条提示词", name,
+                                      date.formatted(date: .numeric, time: .shortened), item.prompts)
     }
 
     private func providerLogo(_ name: String, icon: String) -> some View {
@@ -135,10 +202,11 @@ struct SyncSettingsView: View {
                     fieldComparison(item, field: field)
                 }
                 if item.conflicts.isEmpty {
-                    Text("本机：\(summary(item.local, kind: item.kind))")
-                        .font(.caption2).lineLimit(4).textSelection(.enabled)
-                    Text("另一台设备：\(summary(item.remote, kind: item.kind))")
-                        .font(.caption2).lineLimit(4).textSelection(.enabled)
+                    DisclosureGroup("查看完整内容") {
+                        Text("本机：\(summary(item.local, kind: item.kind))")
+                        Text("另一台设备：\(summary(item.remote, kind: item.kind))")
+                    }
+                    .font(.caption2).textSelection(.enabled)
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Button(item.status == "conflict" ? (item.conflicts.isEmpty ? "确认合并结果" : "确认所选内容") : "接收此变更") {
@@ -402,6 +470,7 @@ struct SyncSettingsView: View {
         active = try engine.activeChannel()
         path = active?.path ?? ""
         items = model.syncIncoming
+        snapshots = try FullSnapshotSync(store: model.store).available()
     }
 
     private func perform(_ body: () throws -> Void) {

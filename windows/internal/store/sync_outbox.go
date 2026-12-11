@@ -43,7 +43,11 @@ func (s *Store) flushSyncOutbox(c *SyncChannel, kind string) (int, error) {
 	}
 	count := 0
 	for _, item := range items {
-		dir := filepath.Join(c.Path, "PromptShelfSync", protocol, "events", device)
+		root := syncEventRoot(c)
+		if protocol == "v2" {
+			root = graphRoot(c)
+		}
+		dir := filepath.Join(root, "events", device)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return count, err
 		}

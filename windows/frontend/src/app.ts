@@ -146,6 +146,11 @@ export function mountApp(): void {
         if (syncRunning) { syncRetryPending = true; return; }
         void autoSyncTick();
       });
+      window.addEventListener('promptshelf:sync-full-begin', () => { syncFullRunning = true; });
+      window.addEventListener('promptshelf:sync-full-end', () => {
+        syncFullRunning = false;
+        void autoSyncTick();
+      });
       // Reopen pages that were detached when the app last exited.
       if (!bootstrap.selfTest) {
         for (const page of bootstrap.preferences.preferredWindowPages) {
@@ -171,6 +176,7 @@ export function mountApp(): void {
 }
 
 let syncRunning = false;
+let syncFullRunning = false;
 let syncRetryPending = false;
 let syncRefreshPending = false;
 let syncFailures = 0;
@@ -215,7 +221,7 @@ async function refreshSyncedPanes(draftPanes: Set<string>): Promise<void> {
 }
 
 function updateSyncIndicator(status: SyncStatus | null, failed = false): void {
-  const health = status?.active ? (failed && status.health !== 'red' ? 'yellow' : status.health || 'yellow') : failed ? 'red' : null;
+  const health = status?.active ? (status.pendingSnapshot || failed && status.health !== 'red' ? 'yellow' : status.health || 'yellow') : failed ? 'red' : null;
   const attention = status?.incoming.some((item) => item.status === 'conflict' || item.status === 'error') ?? false;
   if (state.syncHealth !== health || state.syncAttention !== attention) {
     state.syncHealth = health;
@@ -225,7 +231,7 @@ function updateSyncIndicator(status: SyncStatus | null, failed = false): void {
 }
 
 async function autoSyncTick(): Promise<void> {
-  if (syncRunning || !state.ready || Date.now() < nextSyncAttempt) return;
+  if (syncRunning || syncFullRunning || !state.ready || Date.now() < nextSyncAttempt) return;
   syncRunning = true;
   let current: SyncStatus | null = null;
   const slowTimer = window.setTimeout(() => {
@@ -243,6 +249,7 @@ async function autoSyncTick(): Promise<void> {
     current = await api.syncStatus();
     updateSyncIndicator(current, state.syncError !== null);
     if (!current.active) { state.syncError = null; syncFailures = 0; nextSyncAttempt = 0; return; }
+    if (current.pendingSnapshot) { state.syncError = null; syncFailures = 0; nextSyncAttempt = 0; return; }
     await api.syncScan();
     state.syncError = null;
     syncFailures = 0;
