@@ -5,7 +5,7 @@ import {
 } from './state';
 import { openSettings } from './settings';
 import { QUICK_BALL_COLORS } from './quickball';
-import { renderVersionTree } from './graph';
+import { computeVisibleRows, renderVersionTree } from './graph';
 import { selectRevision } from './editor';
 import { t } from './i18n';
 import { confirmDialog, h, showModal, wait, toast } from './ui';
@@ -58,6 +58,16 @@ export async function runSelfTest(): Promise<void> {
       document.querySelectorAll('.hover-card:not(.graph-hover)').length === 0);
     check('graph rendered', document.querySelectorAll('.graph-node').length > 0,
       String(document.querySelectorAll('.graph-node').length));
+    const rowChild = pane?.graph?.revisions.find((revision) => revision.parentID &&
+      pane.graph?.revisions.some((parent) => parent.id === revision.parentID && parent.branchID === revision.branchID));
+    const rowParent = pane?.graph?.revisions.find((revision) => revision.id === rowChild?.parentID);
+    if (rowChild && rowParent) {
+      const rowSibling = { ...rowChild, id: 'same-lane-sibling', number: rowChild.number + 100 };
+      const rows = computeVisibleRows([rowParent, rowChild, rowSibling],
+        new Set([rowParent.id, rowChild.id, rowSibling.id]));
+      check('same-lane sibling nodes occupy distinct rows', rows.get(rowChild.id) !== rows.get(rowSibling.id));
+      check('sibling follows its parent', (rows.get(rowSibling.id) ?? 0) > (rows.get(rowParent.id) ?? 0));
+    }
     const graphScroller = document.querySelector<HTMLElement>('.graph-scroll');
     check('version tree fits panel without fixed inspector',
       !document.querySelector('.node-inspector') &&

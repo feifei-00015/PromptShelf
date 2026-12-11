@@ -52,7 +52,6 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
   const laneGap = branches.length < 2 ? 0 : Math.min(72,
     Math.max(12, (width - START_X - 44) / (branches.length - 1)));
 
-  const depths = computeDepths(graph.revisions);
   const visible = new Map<string, number>(); // revision id -> row depth
   const representative = new Map<string, string>(); // hidden id -> visible id
   const ordered = [...graph.revisions].sort((a, b) => a.number - b.number || a.id.localeCompare(b.id));
@@ -63,7 +62,7 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
       if (!representative.has(revision.id)) representative.set(revision.id, group.firstID);
       continue;
     }
-    visible.set(revision.id, depths.get(revision.id) ?? 0);
+    visible.set(revision.id, 0);
   }
   // Hidden parents map to the first visible member of their fold group.
   const resolveVisible = (id: string | null): string | null => {
@@ -73,6 +72,8 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
     if (direct && visible.has(direct)) return direct;
     return null;
   };
+  const rows = computeVisibleRows(graph.revisions, new Set(visible.keys()));
+  for (const [id, row] of rows) visible.set(id, row);
 
   const contentHeight = Math.max(...[...visible.values()].map((depth) => depth)) * ROW_HEIGHT +
     TOP_INSET * 2 + 20;
@@ -118,7 +119,12 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
       if (source) {
         const color = branchColor(revision.branchID,
           branches.find((branch) => branch.id === revision.branchID)?.originID === null);
-        svg.appendChild(connectionPath(source, target, color, false));
+        const crossesNode = source.x === target.x && [...visible.keys()].some((id) => {
+          if (id === revision.id || id === parentID) return false;
+          const between = position(id);
+          return between?.x === target.x && between.y > source.y && between.y < target.y;
+        });
+        svg.appendChild(connectionPath(source, target, color, false, crossesNode));
       }
     }
     if (revision.mergedFromID) {
@@ -220,6 +226,25 @@ function computeDepths(revisions: Revision[]): Map<string, number> {
   return cache;
 }
 
+export function computeVisibleRows(revisions: Revision[], visibleIDs: Set<string>): Map<string, number> {
+  const byID = new Map(revisions.map((revision) => [revision.id, revision]));
+  const depths = computeDepths(revisions);
+  const ordered = revisions.filter((revision) => visibleIDs.has(revision.id)).sort((a, b) =>
+    (depths.get(a.id) ?? 0) - (depths.get(b.id) ?? 0) || a.number - b.number || a.id.localeCompare(b.id));
+  const rows = new Map<string, number>();
+  const lastLaneRow = new Map<string, number>();
+  for (const revision of ordered) {
+    let parentID = revision.parentID;
+    while (parentID && !visibleIDs.has(parentID)) parentID = byID.get(parentID)?.parentID ?? null;
+    const lane = revision.branchID ?? '';
+    const row = Math.max(depths.get(revision.id) ?? 0, (parentID ? rows.get(parentID) ?? -1 : -1) + 1,
+      (lastLaneRow.get(lane) ?? -1) + 1);
+    rows.set(revision.id, row);
+    lastLaneRow.set(lane, row);
+  }
+  return rows;
+}
+
 function foldGroupFor(pane: PaneState, revision: Revision): FoldGroup | undefined {
   return pane.graph?.foldGroups.find((group) => {
     if (group.branchID !== revision.branchID) return false;
@@ -236,11 +261,14 @@ function numberInGraph(graph: NonNullable<PaneState['graph']>, id: string): numb
 
 function connectionPath(
   from: { x: number; y: number }, to: { x: number; y: number }, color: string, dashed: boolean,
+  bypass = false,
 ): SVGPathElement {
   const path = document.createElementNS(SVG_NS, 'path');
   const midY = (from.y + to.y) / 2;
   const d = from.x === to.x
-    ? `M ${from.x} ${from.y} L ${to.x} ${to.y}`
+    ? bypass
+      ? `M ${from.x} ${from.y} L ${from.x - 13} ${from.y + 10} L ${to.x - 13} ${to.y - 10} L ${to.x} ${to.y}`
+      : `M ${from.x} ${from.y} L ${to.x} ${to.y}`
     : `M ${from.x} ${from.y} C ${from.x} ${midY}, ${to.x} ${midY}, ${to.x} ${to.y}`;
   path.setAttribute('d', d);
   path.setAttribute('fill', 'none');

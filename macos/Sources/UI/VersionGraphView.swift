@@ -124,16 +124,33 @@ struct VersionGraphView: View {
                            showsVersionLabel: branchCount == 1 || gap >= 58)
     }
 
-    private func depth(of revision: Revision, cache: inout [Int: Int]) -> Int {
-        if let value = cache[revision.id] { return value }
-        guard let parentID = revision.parentID,
-              let parent = revisions.first(where: { $0.id == parentID }) else {
-            cache[revision.id] = 0
-            return 0
+    static func rowPositions(revisions: [Revision], visibleIDs: Set<Int>) -> [Int: Int] {
+        let byID = Dictionary(uniqueKeysWithValues: revisions.map { ($0.id, $0) })
+        var depths: [Int: Int] = [:]
+        func depth(_ revision: Revision) -> Int {
+            if let cached = depths[revision.id] { return cached }
+            let value = revision.parentID.flatMap { byID[$0] }.map { depth($0) + 1 } ?? 0
+            depths[revision.id] = value
+            return value
         }
-        let value = depth(of: parent, cache: &cache) + 1
-        cache[revision.id] = value
-        return value
+        let ordered = revisions.filter { visibleIDs.contains($0.id) }.sorted {
+            let left = depth($0), right = depth($1)
+            if left != right { return left < right }
+            if $0.number != $1.number { return $0.number < $1.number }
+            return $0.id < $1.id
+        }
+        var rows: [Int: Int] = [:]
+        var lastLaneRow: [Int: Int] = [:]
+        for revision in ordered {
+            var parentID = revision.parentID
+            while let id = parentID, !visibleIDs.contains(id) { parentID = byID[id]?.parentID }
+            let lane = revision.branchID ?? -1
+            let row = max(depth(revision), (parentID.flatMap { rows[$0] } ?? -1) + 1,
+                          (lastLaneRow[lane] ?? -1) + 1)
+            rows[revision.id] = row
+            lastLaneRow[lane] = row
+        }
+        return rows
     }
 
     /// 同一层级的主线和支线放在同一行，圆圈横向对齐；
@@ -143,16 +160,15 @@ struct VersionGraphView: View {
             if a.number != b.number { return a.number < b.number }
             return a.id < b.id
         }
-        var depths: [Int: Int] = [:]
-        for revision in revisions {
-            _ = depth(of: revision, cache: &depths)
-        }
+        let visibleIDs = Set(ordered.filter { revision in
+            guard let group = group(for: revision), !expandedGroups.contains(group.id) else { return true }
+            return revision.id == group.firstID
+        }.map(\.id))
+        let rows = Self.rowPositions(revisions: revisions, visibleIDs: visibleIDs)
 
         var result: [GraphItem] = []
         for revision in ordered {
-            if let group = group(for: revision), !expandedGroups.contains(group.id), revision.id != group.firstID {
-                continue
-            }
+            if !visibleIDs.contains(revision.id) { continue }
             let lane = metrics.branches.firstIndex(where: { $0.id == revision.branchID }) ?? 0
             let isRepresentative = group(for: revision).map { $0.firstID == revision.id } ?? false
             let itemGroup = isRepresentative ? group(for: revision) : nil
@@ -160,7 +176,7 @@ struct VersionGraphView: View {
                 revision: revision,
                 group: itemGroup,
                 x: metrics.startX + CGFloat(lane) * metrics.gap,
-                y: topInset + CGFloat(depths[revision.id] ?? 0) * rowHeight,
+                y: topInset + CGFloat(rows[revision.id] ?? 0) * rowHeight,
                 showsVersionLabel: metrics.showsVersionLabel
             ))
         }
@@ -258,7 +274,18 @@ struct VersionGraphView: View {
             let dashed = item.revision.archived || parent.revision.archived || ghost
             let branchColor = color(for: item.revision.branchID)
             var path = Path()
-            if abs(item.x - parent.x) < 0.5 {
+            let sameLane = abs(item.x - parent.x) < 0.5
+            let crossesNode = sameLane && items.contains {
+                $0.id != item.id && $0.id != parent.id && abs($0.x - item.x) < 0.5 &&
+                    $0.y > parent.y && $0.y < item.y
+            }
+            if crossesNode {
+                let bypassX = item.x - 13
+                path.move(to: CGPoint(x: parent.x, y: parent.y))
+                path.addLine(to: CGPoint(x: bypassX, y: parent.y + 10))
+                path.addLine(to: CGPoint(x: bypassX, y: item.y - 10))
+                path.addLine(to: CGPoint(x: item.x, y: item.y))
+            } else if sameLane {
                 path.move(to: CGPoint(x: item.x, y: item.y))
                 path.addLine(to: CGPoint(x: parent.x, y: parent.y))
             } else {

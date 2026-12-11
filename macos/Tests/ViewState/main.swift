@@ -31,6 +31,19 @@ for n in 1...5 {
     try store.saveDraft(promptID: id, title: "论文润色", body: "第 \(n) 稿", tags: "科研")
     _ = try store.commit(promptID: id, versionName: "v\(n)", summary: "提交 \(n)", details: "")
 }
+try store.loadRevisions(for: id)
+let rowParent = store.revisions[0]
+let rowChild = store.revisions[1]
+let rowSibling = Revision(id: -1, promptID: id, number: 99, title: rowChild.title,
+                          body: rowChild.body, tags: rowChild.tags, createdAt: rowChild.createdAt,
+                          parentID: rowParent.id, branchID: rowChild.branchID,
+                          versionName: "另一个节点", note: "", summary: "", details: "",
+                          archived: false, placeholderStyles: [], locked: false,
+                          mergedFromID: nil, pending: false)
+let siblingRows = VersionGraphView.rowPositions(revisions: [rowParent, rowChild, rowSibling],
+                                                 visibleIDs: Set([rowParent.id, rowChild.id, rowSibling.id]))
+check(siblingRows[rowChild.id] != siblingRows[rowSibling.id], "同分支同层级的两个节点不重叠")
+check((siblingRows[rowSibling.id] ?? 0) > (siblingRows[rowParent.id] ?? 0), "分叉子节点排在父节点下方")
 let otherID = try store.createDraftPrompt(folderID: nil)
 try store.loadRevisions(for: otherID)
 try store.saveDraft(promptID: otherID, title: "代码审查", body: "审查这段代码", tags: "编程")
