@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// migrate creates the base tables and walks the schema to user_version=15,
+// migrate creates the base tables and walks the schema to user_version=16,
 // exactly like macos/Sources/Core/Schema.swift. Each step keeps the pre-upgrade
 // snapshot the macOS version keeps.
 func (s *Store) migrate() error {
@@ -344,6 +344,23 @@ func (s *Store) migrateVersioning() error {
 		if err := s.stepTransaction(
 			`CREATE TABLE sync_outbox (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, event_id TEXT NOT NULL, payload TEXT NOT NULL, committed_value TEXT NOT NULL, PRIMARY KEY(channel_id, kind, object_id))`,
 			`PRAGMA user_version = 15`,
+		); err != nil {
+			return err
+		}
+	}
+	if version < 16 {
+		if version == 15 {
+			if err := s.backupBeforeMigration("v16"); err != nil {
+				return err
+			}
+		}
+		if err := s.stepTransaction(
+			`CREATE TABLE sync_mailbox_state (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, head_id TEXT NOT NULL DEFAULT '', local_hash TEXT NOT NULL DEFAULT '', PRIMARY KEY(channel_id,kind,object_id))`,
+			`CREATE TABLE sync_mailbox_outbox (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, snapshot_id TEXT NOT NULL, sequence INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(channel_id,kind,object_id))`,
+			`CREATE TABLE sync_mailbox_seen (channel_id TEXT NOT NULL, device_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, sequence INTEGER NOT NULL, snapshot_id TEXT NOT NULL, PRIMARY KEY(channel_id,device_id,kind,object_id))`,
+			`CREATE TABLE sync_mailbox_counter (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, sequence INTEGER NOT NULL, PRIMARY KEY(channel_id,kind,object_id))`,
+			`CREATE TABLE sync_mailbox_conflict (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'conflict', reason TEXT NOT NULL DEFAULT '', PRIMARY KEY(channel_id,kind,object_id))`,
+			`PRAGMA user_version = 16`,
 		); err != nil {
 			return err
 		}

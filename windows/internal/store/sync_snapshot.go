@@ -75,28 +75,30 @@ func (s *Store) PublishFullSnapshot() (FullSnapshot, error) {
 	if _, err = s.syncAllObjects("prompt"); err != nil {
 		return FullSnapshot{}, err
 	}
-	rows, err := s.db.Query("SELECT id FROM prompts")
-	if err != nil {
-		return FullSnapshot{}, err
-	}
-	ids := []int64{}
-	for rows.Next() {
-		var id int64
-		if err = rows.Scan(&id); err != nil {
-			break
-		}
-		ids = append(ids, id)
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
-	if err != nil {
-		return FullSnapshot{}, err
-	}
-	for _, id := range ids {
-		if _, err = s.graphSnapshot(id, c); err != nil {
+	for _, item := range []struct{ kind, table string }{{"revision", "revisions"}, {"branch", "branches"}, {"fold", "fold_groups"}} {
+		rows, err := s.db.Query("SELECT id FROM " + item.table)
+		if err != nil {
 			return FullSnapshot{}, err
+		}
+		ids := []int64{}
+		for rows.Next() {
+			var localID int64
+			if err = rows.Scan(&localID); err != nil {
+				break
+			}
+			ids = append(ids, localID)
+		}
+		if err == nil {
+			err = rows.Err()
+		}
+		rows.Close()
+		if err != nil {
+			return FullSnapshot{}, err
+		}
+		for _, localID := range ids {
+			if _, err = s.syncObjectID(item.kind, localID); err != nil {
+				return FullSnapshot{}, err
+			}
 		}
 	}
 	id := domain.NewUUID()
@@ -131,7 +133,7 @@ func (s *Store) PublishFullSnapshot() (FullSnapshot, error) {
 	if err != nil {
 		return FullSnapshot{}, err
 	}
-	if err = graphWriteAtomic(filepath.Join(dir, "manifest.json"), data); err != nil {
+	if err = mailboxWrite(filepath.Join(dir, "manifest.json"), data); err != nil {
 		return FullSnapshot{}, err
 	}
 	if err = s.db.Transaction(func() error { return s.activateSnapshotEpoch(c.ID, id) }); err != nil {
@@ -251,7 +253,7 @@ func (s *Store) ApplyFullSnapshot(id string) (FullSnapshot, error) {
 	if err != nil {
 		return FullSnapshot{}, err
 	}
-	if version != 15 {
+	if version != 15 && version != 16 {
 		return FullSnapshot{}, domain.InvalidInput("完整快照数据库版本不兼容")
 	}
 	if err = verifyDatabase(localCopy); err != nil {
@@ -271,7 +273,7 @@ func (s *Store) ApplyFullSnapshot(id string) (FullSnapshot, error) {
 }
 
 func (s *Store) activateSnapshotEpoch(channel, id string) error {
-	for _, table := range []string{"sync_inbox", "sync_graph_inbox", "sync_baselines", "sync_graph_heads", "sync_history", "sync_outbox"} {
+	for _, table := range []string{"sync_inbox", "sync_graph_inbox", "sync_baselines", "sync_graph_heads", "sync_history", "sync_outbox", "sync_mailbox_state", "sync_mailbox_outbox", "sync_mailbox_seen", "sync_mailbox_counter", "sync_mailbox_conflict"} {
 		if err := s.db.Exec("DELETE FROM "+table+" WHERE channel_id=?", channel); err != nil {
 			return err
 		}
@@ -299,7 +301,7 @@ func (s *Store) replaceContentFromSnapshot(path, channel, epoch string) error {
 				return err
 			}
 		}
-		for _, table := range []string{"sync_inbox", "sync_graph_inbox", "sync_baselines", "sync_graph_heads", "sync_history", "sync_outbox"} {
+		for _, table := range []string{"sync_inbox", "sync_graph_inbox", "sync_baselines", "sync_graph_heads", "sync_history", "sync_outbox", "sync_mailbox_state", "sync_mailbox_outbox", "sync_mailbox_seen", "sync_mailbox_counter", "sync_mailbox_conflict"} {
 			if err := s.db.Exec("DELETE FROM " + table); err != nil {
 				return err
 			}

@@ -250,7 +250,9 @@ async function autoSyncTick(): Promise<void> {
     updateSyncIndicator(current, state.syncError !== null);
     if (!current.active) { state.syncError = null; syncFailures = 0; nextSyncAttempt = 0; return; }
     if (current.pendingSnapshot) { state.syncError = null; syncFailures = 0; nextSyncAttempt = 0; return; }
-    await api.syncScan();
+    if (state.panes.some((pane) => paneHasChanges(pane) || paneMetadataChanged(pane) || pane.saveState === 'saving')) return;
+    const scan = await api.syncScan();
+    applied = scan.received > 0;
     state.syncError = null;
     syncFailures = 0;
     nextSyncAttempt = 0;

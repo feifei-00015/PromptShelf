@@ -85,7 +85,7 @@ func syncStatusForStore(current *store.Store) (SyncStatusResult, error) {
 	if err != nil {
 		return result, err
 	}
-	result.Health = store.SyncFolderStatus(result.Active)
+	result.Health = store.MailboxFolderStatus(result.Active)
 	result.PendingSnapshot, err = current.PendingFullSnapshot()
 	if err != nil {
 		return result, err

@@ -18,5 +18,6 @@ fi
 SOURCES=("${(@f)$(find Sources/Core -name '*.swift' | sort)}")
 xcrun swiftc "${FLAGS[@]}" -module-cache-path "$PWD/build/module-cache" "${SOURCES[@]}" Tests/main.swift -o build/store-tests
 build/store-tests
+./scripts/test-mailbox-default.sh
 # 视图模型交互测试（不渲染界面）
 ./scripts/test-viewmodel.sh

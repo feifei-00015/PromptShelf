@@ -877,6 +877,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 .sync-location { user-select: text; }
 .sync-item > p.small:not(.sync-location) { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; user-select: text; }
 .sync-diff { display: flex; flex-direction: column; gap: 5px; width: 100%; border-top: 1px solid var(--border); padding-top: 7px; font-size: 12px; }
+.sync-mailbox-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.sync-mailbox-versions .sync-diff { min-width: 0; border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
 .sync-diff p, .sync-details p { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .sync-diff > p { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .sync-choice { align-self: stretch; }

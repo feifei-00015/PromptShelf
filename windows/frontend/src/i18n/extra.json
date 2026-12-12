@@ -994,18 +994,46 @@
     "ja": "対応が必要な項目はありません",
     "ko": "처리할 항목이 없습니다"
   },
-  "全量同步到本机": { "en": "Sync full library to this device", "ja": "ライブラリ全体をこの端末に同期", "ko": "전체 라이브러리를 이 기기에 동기화" },
-  "上传全部提示词": { "en": "Upload all prompts", "ja": "すべてのプロンプトをアップロード", "ko": "모든 프롬프트 업로드" },
-  "上传全部提示词？": { "en": "Upload all prompts?", "ja": "すべてのプロンプトをアップロードしますか？", "ko": "모든 프롬프트를 업로드할까요?" },
-  "上传完整快照": { "en": "Upload full snapshot", "ja": "完全スナップショットをアップロード", "ko": "전체 스냅샷 업로드" },
+  "全量同步到本机": {
+    "en": "Sync full library to this device",
+    "ja": "ライブラリ全体をこの端末に同期",
+    "ko": "전체 라이브러리를 이 기기에 동기화"
+  },
+  "上传全部提示词": {
+    "en": "Upload all prompts",
+    "ja": "すべてのプロンプトをアップロード",
+    "ko": "모든 프롬프트 업로드"
+  },
+  "上传全部提示词？": {
+    "en": "Upload all prompts?",
+    "ja": "すべてのプロンプトをアップロードしますか？",
+    "ko": "모든 프롬프트를 업로드할까요?"
+  },
+  "上传完整快照": {
+    "en": "Upload full snapshot",
+    "ja": "完全スナップショットをアップロード",
+    "ko": "전체 스냅샷 업로드"
+  },
   "将以本机全部提示词和版本树生成完整快照。另一台设备需要确认后才会覆盖。": {
     "en": "A full snapshot of this device's prompts and version trees will be created. The other device must confirm before replacing its library.",
     "ja": "この端末のすべてのプロンプトとバージョンツリーから完全スナップショットを作成します。別の端末で確認してから上書きされます。",
     "ko": "이 기기의 모든 프롬프트와 버전 트리로 전체 스냅샷을 만듭니다. 다른 기기에서 확인해야 덮어씁니다."
   },
-  "用完整快照覆盖本机？": { "en": "Replace this library with a full snapshot?", "ja": "完全スナップショットでこの端末を上書きしますか？", "ko": "전체 스냅샷으로 이 기기를 덮어쓸까요?" },
-  "覆盖本机": { "en": "Replace this device", "ja": "この端末を上書き", "ko": "이 기기 덮어쓰기" },
-  "本机已与最新完整快照对齐。": { "en": "This device now matches the latest full snapshot.", "ja": "この端末を最新の完全スナップショットに合わせました。", "ko": "이 기기를 최신 전체 스냅샷에 맞췄습니다." },
+  "用完整快照覆盖本机？": {
+    "en": "Replace this library with a full snapshot?",
+    "ja": "完全スナップショットでこの端末を上書きしますか？",
+    "ko": "전체 스냅샷으로 이 기기를 덮어쓸까요?"
+  },
+  "覆盖本机": {
+    "en": "Replace this device",
+    "ja": "この端末を上書き",
+    "ko": "이 기기 덮어쓰기"
+  },
+  "本机已与最新完整快照对齐。": {
+    "en": "This device now matches the latest full snapshot.",
+    "ja": "この端末を最新の完全スナップショットに合わせました。",
+    "ko": "이 기기를 최신 전체 스냅샷에 맞췄습니다."
+  },
   "已上传 %lld 条提示词到本机共享文件夹；请在另一台设备确认覆盖。": {
     "en": "Uploaded %lld prompts to the local shared folder. Confirm replacement on the other device.",
     "ja": "%lld 件のプロンプトをローカル共有フォルダにアップロードしました。別の端末で上書きを確認してください。",
@@ -1016,10 +1044,26 @@
     "ja": "%@ がアップロードした %lld 件のプロンプトと %lld 個のバージョンでこの端末を上書きします。この端末だけの内容は削除され、アプリ内では元に戻せません。",
     "ko": "%@님이 업로드한 프롬프트 %lld개와 버전 %lld개로 이 기기를 덮어씁니다. 이 기기에만 있는 내용은 삭제되며 앱에서 되돌릴 수 없습니다."
   },
-  "有可用完整快照，请确认是否覆盖本机。": { "en": "A full snapshot is available. Confirm whether to replace this library.", "ja": "完全スナップショットがあります。この端末を上書きするか確認してください。", "ko": "전체 스냅샷을 사용할 수 있습니다. 이 기기를 덮어쓸지 확인하세요." },
-  "请先关闭所有编辑窗格，再覆盖本机内容": { "en": "Close all editor panes before replacing this library.", "ja": "上書きする前にすべての編集ペインを閉じてください。", "ko": "이 라이브러리를 덮어쓰기 전에 모든 편집 창을 닫으세요." },
-  "请先暂存正在编辑的提示词": { "en": "Save the prompt you are editing first.", "ja": "編集中のプロンプトを先に保存してください。", "ko": "편집 중인 프롬프트를 먼저 저장하세요." },
-  "%lld 条提示词": { "en": "%lld prompts", "ja": "%lld 件のプロンプト", "ko": "프롬프트 %lld개" },
+  "有可用完整快照，请确认是否覆盖本机。": {
+    "en": "A full snapshot is available. Confirm whether to replace this library.",
+    "ja": "完全スナップショットがあります。この端末を上書きするか確認してください。",
+    "ko": "전체 스냅샷을 사용할 수 있습니다. 이 기기를 덮어쓸지 확인하세요."
+  },
+  "请先关闭所有编辑窗格，再覆盖本机内容": {
+    "en": "Close all editor panes before replacing this library.",
+    "ja": "上書きする前にすべての編集ペインを閉じてください。",
+    "ko": "이 라이브러리를 덮어쓰기 전에 모든 편집 창을 닫으세요."
+  },
+  "请先暂存正在编辑的提示词": {
+    "en": "Save the prompt you are editing first.",
+    "ja": "編集中のプロンプトを先に保存してください。",
+    "ko": "편집 중인 프롬프트를 먼저 저장하세요."
+  },
+  "%lld 条提示词": {
+    "en": "%lld prompts",
+    "ja": "%lld 件のプロンプト",
+    "ko": "프롬프트 %lld개"
+  },
   "等待传输：%lld 项": {
     "en": "Waiting for files: %lld",
     "ja": "ファイル待ち：%lld 件",
@@ -1230,11 +1274,6 @@
     "ja": "再確認",
     "ko": "다시 확인"
   },
-  "立即检查": {
-    "en": "Check now",
-    "ja": "今すぐ確認",
-    "ko": "지금 확인"
-  },
   "检查已保存的本机变更和已到达共享目录的远端变更；传输由同步软件负责": {
     "en": "Check saved local changes and remote changes already in the shared folder. The sync app handles transfer.",
     "ja": "保存済みのローカル変更と共有フォルダに届いた変更を確認します。転送は同期アプリが行います。",
@@ -1279,5 +1318,60 @@
     "en": "(empty)",
     "ja": "（空）",
     "ko": "(비어 있음)"
+  },
+  "%lld 个版本节点": {
+    "en": "%lld version nodes",
+    "ja": "%lld 個のバージョンノード",
+    "ko": "%lld개 버전 노드"
+  },
+  "《%@》需要选择完整版本": {
+    "en": "Choose a complete version for “%@”",
+    "ja": "「%@」の完全なバージョンを選択",
+    "ko": "“%@”의 전체 버전을 선택하세요"
+  },
+  "个版本节点": {
+    "en": "version nodes",
+    "ja": "個のバージョンノード",
+    "ko": "개 버전 노드"
+  },
+  "使用另一台设备整份内容": {
+    "en": "Use the other device’s complete version",
+    "ja": "他の端末の完全な内容を使用",
+    "ko": "다른 기기의 전체 내용 사용"
+  },
+  "使用另一台设备整份内容？": {
+    "en": "Use the other device’s complete version?",
+    "ja": "他の端末の完全な内容を使用しますか？",
+    "ko": "다른 기기의 전체 내용을 사용하시겠습니까?"
+  },
+  "保留本机整份内容": {
+    "en": "Keep this device’s complete version",
+    "ja": "この端末の完全な内容を保持",
+    "ko": "이 기기의 전체 내용 유지"
+  },
+  "同步快照无法处理": {
+    "en": "Could not process sync snapshot",
+    "ja": "同期スナップショットを処理できません",
+    "ko": "동기화 스냅샷을 처리할 수 없습니다"
+  },
+  "本机此提示词的当前内容和版本树将被另一台设备的完整版本替换。": {
+    "en": "The current content and version tree of this prompt will be replaced by the other device’s complete version.",
+    "ja": "このプロンプトの現在の内容とバージョンツリーは、他の端末の完全なバージョンに置き換わります。",
+    "ko": "이 프롬프트의 현재 내용과 버전 트리가 다른 기기의 전체 버전으로 대체됩니다."
+  },
+  "查看完整内容与版本": {
+    "en": "View full content and versions",
+    "ja": "全文とバージョンを表示",
+    "ko": "전체 내용과 버전 보기"
+  },
+  "请先暂存或关闭正在编辑的提示词，再选择完整版本": {
+    "en": "Save or close the prompt being edited before choosing a complete version",
+    "ja": "完全なバージョンを選ぶ前に編集中のプロンプトを保存または閉じてください",
+    "ko": "전체 버전을 선택하기 전에 편집 중인 프롬프트를 저장하거나 닫으세요"
+  },
+  "需要选择完整版本": {
+    "en": "needs a complete version choice",
+    "ja": "完全なバージョンの選択が必要",
+    "ko": "전체 버전을 선택해야 합니다"
   }
 }

@@ -198,6 +198,17 @@ extension Database {
                 try execute("PRAGMA user_version = 15")
             }
         }
+        if version < 16 {
+            if version == 15 { try backupBeforeMigration(label: "v16") }
+            try transaction {
+                try execute("CREATE TABLE sync_mailbox_state (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, head_id TEXT NOT NULL DEFAULT '', local_hash TEXT NOT NULL DEFAULT '', PRIMARY KEY(channel_id,kind,object_id))")
+                try execute("CREATE TABLE sync_mailbox_outbox (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, snapshot_id TEXT NOT NULL, sequence INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(channel_id,kind,object_id))")
+                try execute("CREATE TABLE sync_mailbox_seen (channel_id TEXT NOT NULL, device_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, sequence INTEGER NOT NULL, snapshot_id TEXT NOT NULL, PRIMARY KEY(channel_id,device_id,kind,object_id))")
+                try execute("CREATE TABLE sync_mailbox_counter (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, sequence INTEGER NOT NULL, PRIMARY KEY(channel_id,kind,object_id))")
+                try execute("CREATE TABLE sync_mailbox_conflict (channel_id TEXT NOT NULL, kind TEXT NOT NULL, object_id TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'conflict', reason TEXT NOT NULL DEFAULT '', PRIMARY KEY(channel_id,kind,object_id))")
+                try execute("PRAGMA user_version = 16")
+            }
+        }
     }
 
     /// 升级前备份。写盘与原子替换统一交给 `Database.backup(to:)`，避免两份实现。

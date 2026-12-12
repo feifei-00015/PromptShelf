@@ -818,6 +818,29 @@ waitFor { refreshSession.draftBody == "第三版正文" }
 check(refreshSession.revisionID == previewID && refreshSession.draftBody == "第三版正文",
       "同步刷新保留用户主动查看的旧版本")
 
+let mailboxRefreshRoot = dir.appendingPathComponent("editor-mailbox", isDirectory: true)
+try FileManager.default.createDirectory(at: mailboxRefreshRoot, withIntermediateDirectories: true)
+let mailboxSender = try LibraryStore(databaseURL: dir.appendingPathComponent("editor-mailbox-a.sqlite"))
+let mailboxReceiver = try LibraryStore(databaseURL: dir.appendingPathComponent("editor-mailbox-b.sqlite"))
+let mailboxSenderEngine = SyncEngine(store: mailboxSender)
+_ = try mailboxSenderEngine.configure(kind: "cloud", path: mailboxRefreshRoot.path)
+_ = try SyncEngine(store: mailboxReceiver).configure(kind: "cloud", path: mailboxRefreshRoot.path)
+let mailboxRefreshID = try mailboxSender.createDraftPrompt(folderID: nil, defaultTitle: "邮箱编辑器")
+try mailboxSender.saveDraft(promptID: mailboxRefreshID, title: "邮箱编辑器", body: "初始", tags: "")
+_ = try mailboxSender.commit(promptID: mailboxRefreshID, versionName: "v1", note: "")
+_ = try mailboxSenderEngine.scanV2()
+let mailboxRefreshModel = LibraryViewModel(store: mailboxReceiver)
+mailboxRefreshModel.autoSyncTick()
+waitFor { mailboxReceiver.prompts.count == 1 }
+mailboxRefreshModel.openPrompt(mailboxReceiver.prompts[0].id)
+let mailboxRefreshSession = mailboxRefreshModel.activeSession!
+try mailboxSender.saveDraft(promptID: mailboxRefreshID, title: "邮箱编辑器", body: "远端新正文", tags: "")
+_ = try mailboxSender.commit(promptID: mailboxRefreshID, versionName: "v2", note: "")
+_ = try mailboxSenderEngine.scanV2()
+mailboxRefreshModel.retrySyncNow()
+waitFor { mailboxRefreshSession.draftBody == "远端新正文" }
+check(mailboxRefreshSession.draftBody == "远端新正文", "邮箱快照接收后当前编辑器原位刷新")
+
 // Mac 与 Go 在 macOS 上可直接打开同一个数据库；另一进程的写入没有同步事件。
 let sharedURL = dir.appendingPathComponent("shared-process.sqlite")
 let sharedWriter = try LibraryStore(databaseURL: sharedURL)

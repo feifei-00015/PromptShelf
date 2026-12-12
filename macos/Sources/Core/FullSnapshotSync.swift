@@ -117,7 +117,7 @@ final class FullSnapshotSync {
         do {
             let sourceDB = try Database(url: localCopy)
             let version = try sourceDB.query("PRAGMA user_version") { $0.int(0) }.first
-            guard version == 15 else { throw StoreError.invalidInput("完整快照数据库版本不兼容") }
+            guard version == 15 || version == 16 else { throw StoreError.invalidInput("完整快照数据库版本不兼容") }
             let integrity = try sourceDB.query("PRAGMA integrity_check") { $0.text(0) }
             guard integrity == ["ok"] else { throw StoreError.invalidInput("完整快照数据库校验失败") }
         }
@@ -130,7 +130,7 @@ final class FullSnapshotSync {
     }
 
     private func activateEpoch(channel: String, id: String) throws {
-        for table in ["sync_inbox", "sync_graph_inbox", "sync_baselines", "sync_graph_heads", "sync_history", "sync_outbox"] {
+        for table in ["sync_inbox", "sync_graph_inbox", "sync_baselines", "sync_graph_heads", "sync_history", "sync_outbox", "sync_mailbox_state", "sync_mailbox_outbox", "sync_mailbox_seen", "sync_mailbox_counter", "sync_mailbox_conflict"] {
             try db.execute("DELETE FROM \(table) WHERE channel_id = ?", [channel])
         }
         try db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", ["sync_epoch:\(channel)", id])
@@ -148,7 +148,7 @@ final class FullSnapshotSync {
             for table in ["folders", "prompts", "branches", "revisions", "fold_groups", "workbench", "quick_ball", "sync_objects"] {
                 try db.execute("INSERT INTO main.\(table) SELECT * FROM incoming.\(table)")
             }
-            for table in ["sync_inbox", "sync_graph_inbox", "sync_baselines", "sync_graph_heads", "sync_history", "sync_outbox"] {
+            for table in ["sync_inbox", "sync_graph_inbox", "sync_baselines", "sync_graph_heads", "sync_history", "sync_outbox", "sync_mailbox_state", "sync_mailbox_outbox", "sync_mailbox_seen", "sync_mailbox_counter", "sync_mailbox_conflict"] {
                 try db.execute("DELETE FROM \(table)")
             }
             try db.execute("DELETE FROM meta WHERE key LIKE 'sync_epoch:%'")

@@ -2313,5 +2313,60 @@
     "en": ", pending node",
     "ja": "、一時保存ノード",
     "ko": ", 임시 저장 노드"
+  },
+  "%lld 个版本节点": {
+    "en": "%lld version nodes",
+    "ja": "%lld 個のバージョンノード",
+    "ko": "%lld개 버전 노드"
+  },
+  "《%@》需要选择完整版本": {
+    "en": "Choose a complete version for “%@”",
+    "ja": "「%@」の完全なバージョンを選択",
+    "ko": "“%@”의 전체 버전을 선택하세요"
+  },
+  "个版本节点": {
+    "en": "version nodes",
+    "ja": "個のバージョンノード",
+    "ko": "개 버전 노드"
+  },
+  "使用另一台设备整份内容": {
+    "en": "Use the other device’s complete version",
+    "ja": "他の端末の完全な内容を使用",
+    "ko": "다른 기기의 전체 내용 사용"
+  },
+  "使用另一台设备整份内容？": {
+    "en": "Use the other device’s complete version?",
+    "ja": "他の端末の完全な内容を使用しますか？",
+    "ko": "다른 기기의 전체 내용을 사용하시겠습니까?"
+  },
+  "保留本机整份内容": {
+    "en": "Keep this device’s complete version",
+    "ja": "この端末の完全な内容を保持",
+    "ko": "이 기기의 전체 내용 유지"
+  },
+  "同步快照无法处理": {
+    "en": "Could not process sync snapshot",
+    "ja": "同期スナップショットを処理できません",
+    "ko": "동기화 스냅샷을 처리할 수 없습니다"
+  },
+  "本机此提示词的当前内容和版本树将被另一台设备的完整版本替换。": {
+    "en": "The current content and version tree of this prompt will be replaced by the other device’s complete version.",
+    "ja": "このプロンプトの現在の内容とバージョンツリーは、他の端末の完全なバージョンに置き換わります。",
+    "ko": "이 프롬프트의 현재 내용과 버전 트리가 다른 기기의 전체 버전으로 대체됩니다."
+  },
+  "查看完整内容与版本": {
+    "en": "View full content and versions",
+    "ja": "全文とバージョンを表示",
+    "ko": "전체 내용과 버전 보기"
+  },
+  "请先暂存或关闭正在编辑的提示词，再选择完整版本": {
+    "en": "Save or close the prompt being edited before choosing a complete version",
+    "ja": "完全なバージョンを選ぶ前に編集中のプロンプトを保存または閉じてください",
+    "ko": "전체 버전을 선택하기 전에 편집 중인 프롬프트를 저장하거나 닫으세요"
+  },
+  "需要选择完整版本": {
+    "en": "needs a complete version choice",
+    "ja": "完全なバージョンの選択が必要",
+    "ko": "전체 버전을 선택해야 합니다"
   }
 }

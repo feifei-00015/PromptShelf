@@ -682,20 +682,22 @@ final class LibraryViewModel: ObservableObject {
                         if let pending = try FullSnapshotSync(store: workerStore).pending() {
                             return SyncWorkResult(status: .yellow, incoming: [], applied: false, pending: pending)
                         }
-                        _ = try worker.scanV2()
-                        guard try worker.activeChannel()?.id == channel.id else {
-                            return SyncWorkResult(status: nil, incoming: [], applied: false, pending: nil)
-                        }
                         let mayApply = DispatchQueue.main.sync { [weak self] in
                             self.map { !$0.sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) } ?? false
                         }
-                        var applied = false
-                        if mayApply {
-                            for _ in 0..<100 {
-                                guard let item = try worker.incomingV2().first(where: { $0.status == "ready" }) else { break }
-                                try worker.apply(item.id)
-                                applied = true
-                            }
+                        if !mayApply {
+                            return SyncWorkResult(status: worker.folderStatus(workerChannel),
+                                                  incoming: try worker.incomingV2(), applied: false, pending: nil)
+                        }
+                        let scan = try worker.scanV2()
+                        guard try worker.activeChannel()?.id == channel.id else {
+                            return SyncWorkResult(status: nil, incoming: [], applied: false, pending: nil)
+                        }
+                        var applied = scan.received > 0
+                        for _ in 0..<100 {
+                            guard let item = try worker.incomingV2().first(where: { $0.status == "ready" }) else { break }
+                            try worker.apply(item.id)
+                            applied = true
                         }
                         return SyncWorkResult(status: worker.folderStatus(workerChannel),
                                               incoming: try worker.incomingV2(), applied: applied, pending: nil)

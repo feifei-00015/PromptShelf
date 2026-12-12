@@ -728,7 +728,7 @@ check(mergeSchema.contains("locked") && mergeSchema.contains("merged_from_id") &
       "合并、锁定与虚节点字段已迁移")
 
 let schemaVersion = try store.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(schemaVersion == 15, "schema reaches v15")
+check(schemaVersion == 16, "schema reaches v16")
 
 // MARK: - 旧库迁移
 
@@ -751,7 +751,7 @@ check(migrated.prompts.first?.body == "新内容" && migrated.branches.first?.na
 let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
 check(files.contains { $0.hasPrefix("prompts.pre-v2-") }, "migration backup")
 let migratedVersion = try migrated.database.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
-check(migratedVersion == 15, "old fixture migrates to v15")
+check(migratedVersion == 16, "old fixture migrates to v16")
 
 // MARK: - 数据库快照（更换存储位置）
 
@@ -763,489 +763,7 @@ try migrated.snapshotDatabase(to: snapshotURL)
 let snapshotStore = try LibraryStore(databaseURL: snapshotURL)
 check(snapshotStore.prompts.count == migrated.prompts.count, "snapshot keeps prompts")
 let snapshotVersion = try snapshotStore.database.query("PRAGMA user_version") { $0.int(0) }.first
-check(snapshotVersion == 15, "snapshot keeps schema version")
-
-// MARK: - 共享目录同步 v1
-
-let syncDir = dir.appendingPathComponent("sync-test", isDirectory: true)
-try FileManager.default.createDirectory(at: syncDir, withIntermediateDirectories: true)
-let syncA = try LibraryStore(databaseURL: dir.appendingPathComponent("sync-a.sqlite"))
-let syncB = try LibraryStore(databaseURL: dir.appendingPathComponent("sync-b.sqlite"))
-let engineA = SyncEngine(store: syncA)
-let engineB = SyncEngine(store: syncB)
-let syncChannel = try engineA.configure(kind: "cloud", path: syncDir.path)
-_ = try engineB.configure(kind: "tailscale", path: syncDir.path)
-check(engineA.folderStatus(syncChannel) == .green, "有效同步目录显示绿色")
-check(engineA.folderStatus(SyncChannel(id: syncChannel.id, kind: "cloud", path: dir.appendingPathComponent("missing-sync").path)) == .red,
-      "丢失的同步目录显示红色")
-let brokenV1Dir = syncDir.appendingPathComponent("PromptShelfSync/v1/events/test-peer", isDirectory: true)
-try FileManager.default.createDirectory(at: brokenV1Dir, withIntermediateDirectories: true)
-let brokenV1File = brokenV1Dir.appendingPathComponent("broken.json")
-try Data("{".utf8).write(to: brokenV1File)
-_ = try engineA.scan()
-let brokenV1Items = try engineA.incoming()
-check(brokenV1Items.contains { $0.status == "error" }, "损坏的同步文件显示异常")
-try FileManager.default.removeItem(at: brokenV1File)
-_ = try engineA.scan()
-let repairedV1Items = try engineA.incoming()
-check(!repairedV1Items.contains { $0.status == "error" }, "修复后重新检查会清除异常")
-let sharedFolderID = try syncA.addFolder(name: "同步文件夹", parentID: nil)
-let sharedPromptID = try syncA.createDraftPrompt(folderID: sharedFolderID)
-_ = try syncA.saveDraft(promptID: sharedPromptID, title: "同步标题", body: "第一版正文", tags: "tag")
-let firstSent = try engineA.scan()
-check(firstSent.sent == 2, "同步发布文件夹和草稿")
-let firstReceived = try engineB.scan()
-check(firstReceived.received == 2, "另一设备收到两项变更")
-check(syncB.prompts.isEmpty, "待处理变更未自动写入业务表")
-let waitingItems = try engineB.incoming()
-check(waitingItems.contains { $0.kind == "prompt" && $0.status == "waiting" }, "提示词等待引用的文件夹")
-for item in try engineB.incoming().filter({ $0.kind == "folder" }) { try engineB.apply(item.id) }
-let readyItems = try engineB.incoming()
-check(readyItems.contains { $0.kind == "prompt" && $0.status == "ready" }, "文件夹应用后提示词可处理")
-for item in try engineB.incoming().filter({ $0.kind == "prompt" }) { try engineB.apply(item.id) }
-check(syncB.prompts.first?.body == "第一版正文" && syncB.folders.first?.name == "同步文件夹", "确认后导入草稿和文件夹")
-let repeatedSync = try engineB.scan()
-check(repeatedSync.sent == 0 && repeatedSync.received == 0, "重复扫描不会回传已应用内容")
-_ = try syncA.saveDraft(promptID: sharedPromptID, title: "同步标题", body: "来自 A", tags: "tag")
-let promptBID = syncB.prompts.first!.id
-_ = try syncB.saveDraft(promptID: promptBID, title: "同步标题", body: "来自 B", tags: "tag")
-_ = try engineA.scan()
-_ = try engineB.scan()
-let conflict = try engineB.incoming().first { $0.kind == "prompt" && $0.conflicts.contains("body") }
-check(conflict != nil, "同一字段的离线修改显示冲突")
-if let conflict { try engineB.apply(conflict.id, remoteFields: ["body"]) }
-check(syncB.prompts.first?.body == "来自 A", "冲突可选择远端字段")
-_ = try syncA.saveDraft(promptID: sharedPromptID, title: "A 的新标题", body: "来自 A", tags: "tag")
-_ = try syncB.saveDraft(promptID: promptBID, title: "同步标题", body: "B 的新正文", tags: "tag")
-_ = try engineA.scan()
-_ = try engineB.scan()
-try syncB.database.execute("UPDATE sync_inbox SET status = 'conflict', reason = '旧的冲突提示' WHERE kind = 'prompt' AND status = 'ready'")
-if let independent = try engineB.incoming().first(where: { $0.kind == "prompt" }) {
-    check(independent.conflicts.isEmpty, "不同字段的并发修改不算冲突")
-    check(independent.status == "ready", "不同字段的并发修改可自动接收")
-    check(independent.reason.isEmpty, "已解决的冲突不保留旧提示")
-    try engineB.apply(independent.id)
-}
-check(syncB.prompts.first?.title == "A 的新标题" && syncB.prompts.first?.body == "B 的新正文", "无冲突字段合并后都保留")
-_ = try syncA.saveDraft(promptID: sharedPromptID, title: "A 的新标题", body: "A 再次修改", tags: "tag")
-_ = try engineA.scan()
-_ = try engineB.scan()
-if let rejected = try engineB.incoming().first(where: { $0.kind == "prompt" }) {
-    try engineB.reject(rejected.id)
-}
-check(syncB.prompts.first?.body == "B 的新正文", "拒绝整项不改本地内容")
-let rejectedSync = try engineB.scan()
-check(rejectedSync.sent == 1, "拒绝后发布保留本地的解决事件")
-let otherSyncDir = dir.appendingPathComponent("sync-other", isDirectory: true)
-try FileManager.default.createDirectory(at: otherSyncDir, withIntermediateDirectories: true)
-_ = try engineB.configure(kind: "cloud", path: otherSyncDir.path)
-let switchedSync = try engineB.scan()
-check(switchedSync.received == 0, "切换通道后不读取旧目录")
-
-// MARK: - V2 内容对象与并发分叉
-
-let reusedDir = dir.appendingPathComponent("sync-reused-id", isDirectory: true)
-try FileManager.default.createDirectory(at: reusedDir, withIntermediateDirectories: true)
-let reusedA = try LibraryStore(databaseURL: dir.appendingPathComponent("reused-a.sqlite"))
-let reusedB = try LibraryStore(databaseURL: dir.appendingPathComponent("reused-b.sqlite"))
-let reusedSender = SyncEngine(store: reusedA), reusedReceiver = SyncEngine(store: reusedB)
-_ = try reusedSender.configure(kind: "cloud", path: reusedDir.path)
-_ = try reusedReceiver.configure(kind: "cloud", path: reusedDir.path)
-for kind in ["folder", "prompt", "branch", "revision"] {
-    try reusedB.database.execute("INSERT INTO sync_objects(kind, local_id, object_id) VALUES (?, 1, ?)",
-                                 [kind, UUID().uuidString.lowercased()])
-}
-let reusedFolder = try reusedA.addFolder(name: "重新导入", parentID: nil)
-let reusedPrompt = try reusedA.createDraftPrompt(folderID: reusedFolder)
-_ = try reusedA.saveDraft(promptID: reusedPrompt, title: "重新导入", body: "正文", tags: "")
-_ = try reusedA.commit(promptID: reusedPrompt, versionName: "", note: "")
-_ = try reusedSender.scanV2()
-_ = try reusedReceiver.scanV2()
-for kind in ["folder", "prompt", "graph"] {
-    for item in try reusedReceiver.incomingV2().filter({ $0.kind == kind && $0.status == "ready" }) {
-        try reusedReceiver.apply(item.id)
-    }
-}
-check(reusedB.folders.first?.id == 2 && reusedB.prompts.first?.id == 2, "同步导入避开已删除对象的历史 ID")
-try reusedB.loadRevisions(for: reusedB.prompts.first!.id)
-check(reusedB.revisions.first?.id == 2 && reusedB.branches.first?.id == 2, "版本树导入避开历史 ID")
-let reusedLocal = try LibraryStore(databaseURL: dir.appendingPathComponent("reused-local.sqlite"))
-for kind in ["folder", "prompt", "branch", "revision"] {
-    try reusedLocal.database.execute("INSERT INTO sync_objects(kind, local_id, object_id) VALUES (?, 1, ?)",
-                                     [kind, UUID().uuidString.lowercased()])
-}
-let localFolder = try reusedLocal.addFolder(name: "本地新建", parentID: nil)
-let localPrompt = try reusedLocal.createDraftPrompt(folderID: localFolder)
-_ = try reusedLocal.saveDraft(promptID: localPrompt, title: "本地新建", body: "正文", tags: "")
-let localRevision = try reusedLocal.commit(promptID: localPrompt, versionName: "", note: "")
-check(localFolder == 2 && localPrompt == 2 && localRevision == 2, "本地新建也避开已删除对象的历史 ID")
-
-let v2Dir = dir.appendingPathComponent("sync-v2", isDirectory: true)
-try FileManager.default.createDirectory(at: v2Dir, withIntermediateDirectories: true)
-let v2A = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-a.sqlite"))
-let v2B = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-b.sqlite"))
-let graphA = SyncEngine(store: v2A), graphB = SyncEngine(store: v2B)
-_ = try graphA.configure(kind: "cloud", path: v2Dir.path)
-_ = try graphB.configure(kind: "cloud", path: v2Dir.path)
-let brokenV2Dir = v2Dir.appendingPathComponent("PromptShelfSync/v2/events/test-peer", isDirectory: true)
-try FileManager.default.createDirectory(at: brokenV2Dir, withIntermediateDirectories: true)
-let brokenV2File = brokenV2Dir.appendingPathComponent("broken.json")
-try Data("{".utf8).write(to: brokenV2File)
-_ = try graphA.scanV2()
-let brokenV2Items = try graphA.incomingV2()
-check(brokenV2Items.contains { $0.kind == "graph" && $0.status == "error" }, "损坏的版本树文件显示异常")
-try FileManager.default.removeItem(at: brokenV2File)
-_ = try graphA.scanV2()
-let repairedV2Items = try graphA.incomingV2()
-check(!repairedV2Items.contains { $0.kind == "graph" && $0.status == "error" }, "版本树文件修复后清除异常")
-let graphPrompt = try v2A.createDraftPrompt(folderID: nil)
-for number in 1...3 {
-    _ = try v2A.saveDraft(promptID: graphPrompt, title: "版本对象", body: "正文 \(number)", tags: "")
-    _ = try v2A.commit(promptID: graphPrompt, versionName: "v\(number)", note: "")
-}
-let v2First = try graphA.scanV2()
-check(v2First.sent == 2, "三次提交一次扫描只发布草稿和树头")
-let objectDir = v2Dir.appendingPathComponent("PromptShelfSync/v2/objects")
-func objectCount() throws -> Int {
-    guard let enumerator = FileManager.default.enumerator(at: objectDir, includingPropertiesForKeys: nil) else { return 0 }
-    return enumerator.allObjects.compactMap { $0 as? URL }.filter { $0.pathExtension == "json" }.count
-}
-let firstObjectCount = try objectCount()
-check(firstObjectCount == 4, "三个版本节点和一个树对象")
-_ = try graphB.scanV2()
-for item in try graphB.incomingV2().filter({ $0.kind == "prompt" }) { try graphB.apply(item.id) }
-for item in try graphB.incomingV2().filter({ $0.kind == "graph" }) { try graphB.apply(item.id) }
-let graphPromptB = v2B.prompts.first!.id
-try v2B.loadRevisions(for: graphPromptB)
-check(v2B.revisions.count == 3 && v2B.branches.count == 1, "V2 首次导入保留版本和主分支")
-let importedRescan = try graphB.scanV2()
-check(importedRescan.sent == 0, "导入后不回传相同对象")
-_ = try v2A.saveDraft(promptID: graphPrompt, title: "版本对象", body: "来自 A", tags: "")
-_ = try v2A.commit(promptID: graphPrompt, versionName: "v4a", note: "")
-let incrementalScan = try graphA.scanV2()
-check(incrementalScan.sent == 2, "A 新提交产生草稿和树头")
-let secondObjectCount = try objectCount()
-check(secondObjectCount == 6, "新提交只增加版本对象和树对象")
-_ = try v2B.saveDraft(promptID: graphPromptB, title: "版本对象", body: "来自 B", tags: "")
-_ = try v2B.commit(promptID: graphPromptB, versionName: "v4b", note: "")
-_ = try graphB.scanV2()
-let divergedGraph = try graphB.incomingV2().first { $0.kind == "graph" }!
-check(divergedGraph.status == "conflict", "不同版本节点并发提交也需确认")
-try graphB.apply(divergedGraph.id)
-try v2B.loadRevisions(for: graphPromptB)
-check(v2B.revisions.count == 5 && v2B.branches.count == 2, "并发提交保留两个版本和分叉")
-
-let deletionDir = dir.appendingPathComponent("sync-v2-deletion", isDirectory: true)
-try FileManager.default.createDirectory(at: deletionDir, withIntermediateDirectories: true)
-let deletionA = try LibraryStore(databaseURL: dir.appendingPathComponent("deletion-a.sqlite"))
-let deletionB = try LibraryStore(databaseURL: dir.appendingPathComponent("deletion-b.sqlite"))
-let deletionEngineA = SyncEngine(store: deletionA), deletionEngineB = SyncEngine(store: deletionB)
-_ = try deletionEngineA.configure(kind: "cloud", path: deletionDir.path)
-_ = try deletionEngineB.configure(kind: "cloud", path: deletionDir.path)
-let deletionPrompt = try deletionA.createDraftPrompt(folderID: nil)
-let deletionRevision = try deletionA.commit(promptID: deletionPrompt, versionName: "v1", note: "")
-_ = try deletionEngineA.scanV2()
-_ = try deletionEngineB.scanV2()
-for _ in 0..<10 {
-    guard let ready = try deletionEngineB.incomingV2().first(where: { $0.status == "ready" }) else { break }
-    try deletionEngineB.apply(ready.id)
-}
-let deletionInitialCount = try deletionB.database.query("SELECT COUNT(*) FROM revisions") { $0.int(0) }.first ?? -1
-check(deletionInitialCount == 1, "删除测试先导入一个版本节点")
-try deletionA.database.transaction {
-    try deletionA.database.execute("UPDATE branches SET tip_id = NULL WHERE prompt_id = ?", [String(deletionPrompt)])
-    try deletionA.database.execute("UPDATE prompts SET base_revision_id = NULL WHERE id = ?", [String(deletionPrompt)])
-    try deletionA.database.execute("DELETE FROM revisions WHERE id = ?", [String(deletionRevision)])
-}
-_ = try deletionEngineA.scanV2()
-_ = try deletionEngineB.scanV2()
-let remoteDeletion = try deletionEngineB.incomingV2().first(where: { $0.kind == "graph" && $0.status == "ready" })
-check(remoteDeletion != nil, "版本节点删除可自动接收")
-try deletionEngineB.apply(remoteDeletion!.id)
-let deletionRemoteCount = try deletionB.database.query("SELECT COUNT(*) FROM revisions") { $0.int(0) }.first ?? -1
-check(deletionRemoteCount == 0, "版本节点删除真实写入接收端")
-for _ in 0..<10 {
-    let first = try deletionEngineA.scanV2()
-    let second = try deletionEngineB.scanV2()
-    check(first.sent == 0, "删除后 Mac 不重复发布")
-    check(second.sent == 0, "删除后接收端不回传旧节点")
-}
-let deletionBranch = try deletionA.database.query("SELECT id FROM branches WHERE prompt_id = ?", [String(deletionPrompt)]) { $0.int(0) }.first!
-try deletionA.database.transaction {
-    try deletionA.database.execute("INSERT INTO revisions(id, prompt_id, number, title, body, tags, created_at, branch_id, version_name) VALUES (?, ?, 1, '删除测试', '恢复正文', '', 0, ?, 'v1')", [String(deletionRevision), String(deletionPrompt), String(deletionBranch)])
-    try deletionA.database.execute("UPDATE branches SET tip_id = ? WHERE id = ?", [String(deletionRevision), String(deletionBranch)])
-    try deletionA.database.execute("UPDATE prompts SET base_revision_id = ? WHERE id = ?", [String(deletionRevision), String(deletionPrompt)])
-}
-_ = try deletionEngineA.scanV2()
-_ = try deletionEngineB.scanV2()
-let remoteRestore = try deletionEngineB.incomingV2().first(where: { $0.kind == "graph" && $0.status == "ready" })
-check(remoteRestore != nil, "删除后的节点恢复可接收")
-try deletionEngineB.apply(remoteRestore!.id)
-let restoredCount = try deletionB.database.query("SELECT COUNT(*) FROM revisions WHERE body = '恢复正文'") { $0.int(0) }.first ?? -1
-check(restoredCount == 1, "保留历史映射的节点能真实恢复")
-for _ in 0..<10 {
-    let first = try deletionEngineA.scanV2()
-    let second = try deletionEngineB.scanV2()
-    check(first.sent == 0 && second.sent == 0, "恢复后双端不回传旧快照")
-}
-let bRevision = try deletionB.database.query("SELECT id FROM revisions WHERE body = '恢复正文'") { $0.int(0) }.first!
-try deletionB.database.execute("UPDATE revisions SET body = 'B 离线编辑' WHERE id = ?", [String(bRevision)])
-try deletionA.database.transaction {
-    try deletionA.database.execute("UPDATE branches SET tip_id = NULL WHERE prompt_id = ?", [String(deletionPrompt)])
-    try deletionA.database.execute("UPDATE prompts SET base_revision_id = NULL WHERE id = ?", [String(deletionPrompt)])
-    try deletionA.database.execute("DELETE FROM revisions WHERE id = ?", [String(deletionRevision)])
-}
-_ = try deletionEngineA.scanV2()
-_ = try deletionEngineB.scanV2()
-let deleteEdit = try deletionEngineB.incomingV2().first(where: { $0.kind == "graph" && $0.status == "conflict" && !$0.conflicts.isEmpty })
-check(deleteEdit?.conflicts.first.flatMap { deleteEdit?.remote?[$0] } == "已删除", "删除与编辑并发时展示节点冲突")
-try deletionEngineB.apply(deleteEdit!.id, remoteFields: Set(deleteEdit!.conflicts))
-let aEditConflict = try deletionEngineA.scanV2()
-check(aEditConflict.received > 0, "删除端看到另一台设备的离线编辑")
-let editDelete = try deletionEngineA.incomingV2().first(where: { $0.kind == "graph" && $0.status == "conflict" && !$0.conflicts.isEmpty })
-check(editDelete != nil, "编辑与删除并发时保留本机删除选项")
-try deletionEngineA.apply(editDelete!.id)
-for _ in 0..<20 {
-    _ = try deletionEngineA.scanV2()
-    _ = try deletionEngineB.scanV2()
-    for engine in [deletionEngineA, deletionEngineB] {
-        for item in try engine.incomingV2().filter({ $0.kind == "graph" && $0.status == "ready" }) {
-            try engine.apply(item.id)
-        }
-    }
-}
-for (store, engine) in [(deletionA, deletionEngineA), (deletionB, deletionEngineB)] {
-    let revisions = try store.database.query("SELECT COUNT(*) FROM revisions") { $0.int(0) }.first ?? -1
-    let branches = try store.database.query("SELECT COUNT(*) FROM branches") { $0.int(0) }.first ?? -1
-    check(revisions == 0 && branches == 1, "并发删除合并后不产生多余版本或分支")
-    let scan = try engine.scanV2()
-    check(scan.sent == 0, "并发删除合并后不再回传")
-}
-
-let conflictDir = dir.appendingPathComponent("sync-v2-conflict", isDirectory: true)
-try FileManager.default.createDirectory(at: conflictDir, withIntermediateDirectories: true)
-let conflictA = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-conflict-a.sqlite"))
-let conflictB = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-conflict-b.sqlite"))
-let conflictEngineA = SyncEngine(store: conflictA), conflictEngineB = SyncEngine(store: conflictB)
-_ = try conflictEngineA.configure(kind: "cloud", path: conflictDir.path)
-_ = try conflictEngineB.configure(kind: "cloud", path: conflictDir.path)
-let conflictPromptA = try conflictA.createDraftPrompt(folderID: nil)
-_ = try conflictA.saveDraft(promptID: conflictPromptA, title: "版本冲突", body: "共同正文", tags: "")
-_ = try conflictA.commit(promptID: conflictPromptA, versionName: "共同版本", note: "")
-_ = try conflictEngineA.scanV2()
-_ = try conflictEngineB.scanV2()
-for item in try conflictEngineB.incomingV2().filter({ $0.kind == "prompt" }) { try conflictEngineB.apply(item.id) }
-for item in try conflictEngineB.incomingV2().filter({ $0.kind == "graph" }) { try conflictEngineB.apply(item.id) }
-let conflictPromptB = conflictB.prompts.first!.id
-try conflictA.loadRevisions(for: conflictPromptA)
-try conflictB.loadRevisions(for: conflictPromptB)
-let sharedARevision = conflictA.revisions.first!.id, sharedBRevision = conflictB.revisions.first!.id
-try conflictA.renameRevision(promptID: conflictPromptA, revisionID: sharedARevision, name: "A 版本名")
-try conflictB.renameRevision(promptID: conflictPromptB, revisionID: sharedBRevision, name: "B 版本名")
-_ = try conflictEngineA.scanV2()
-_ = try conflictEngineB.scanV2()
-let graphConflict = try conflictEngineB.incomingV2().first { $0.kind == "graph" && !$0.conflicts.isEmpty }
-check(graphConflict != nil && graphConflict?.status == "conflict", "同一版本节点并发修改显示冲突")
-if let graphConflict, let field = graphConflict.conflicts.first {
-    check(graphConflict.local?[field]?.contains("B 版本名") == true && graphConflict.remote?[field]?.contains("A 版本名") == true,
-          "版本节点冲突展示本地和远端内容")
-    try conflictEngineB.apply(graphConflict.id, remoteFields: [field])
-    try conflictB.loadRevisions(for: conflictPromptB)
-    check(conflictB.revisions.first { $0.id == sharedBRevision }?.versionName == "A 版本名", "冲突可选远端版本节点")
-}
-
-let metadataDir = dir.appendingPathComponent("sync-metadata-version", isDirectory: true)
-try FileManager.default.createDirectory(at: metadataDir, withIntermediateDirectories: true)
-let metadataA = try LibraryStore(databaseURL: dir.appendingPathComponent("metadata-a.sqlite"))
-let metadataB = try LibraryStore(databaseURL: dir.appendingPathComponent("metadata-b.sqlite"))
-let metadataEngineA = SyncEngine(store: metadataA), metadataEngineB = SyncEngine(store: metadataB)
-_ = try metadataEngineA.configure(kind: "cloud", path: metadataDir.path)
-_ = try metadataEngineB.configure(kind: "cloud", path: metadataDir.path)
-let metadataPromptA = try metadataA.createDraftPrompt(folderID: nil)
-_ = try metadataA.saveDraft(promptID: metadataPromptA, title: "说明与版本", body: "起点", tags: "")
-_ = try metadataA.commit(promptID: metadataPromptA, versionName: "v1", note: "")
-_ = try metadataEngineA.scanV2()
-_ = try metadataEngineB.scanV2()
-for _ in 0..<10 {
-    guard let ready = try metadataEngineB.incomingV2().first(where: { $0.status == "ready" }) else { break }
-    try metadataEngineB.apply(ready.id)
-}
-let metadataPromptB = metadataB.prompts.first!.id
-try metadataA.saveMetadata(promptID: metadataPromptA, summary: "A 的简介", author: "")
-_ = try metadataB.saveDraft(promptID: metadataPromptB, title: "说明与版本", body: "B 的正文", tags: "")
-_ = try metadataB.commit(promptID: metadataPromptB, versionName: "v2", note: "")
-_ = try metadataEngineA.scanV2()
-_ = try metadataEngineB.scanV2()
-let metadataReady = try metadataEngineB.incomingV2().first(where: { $0.kind == "prompt" })
-check(metadataReady?.status == "ready" && metadataReady?.conflicts.isEmpty == true, "独立简介修改不阻挡版本提交")
-try metadataEngineB.apply(metadataReady!.id)
-check(metadataB.prompts.first?.summary == "A 的简介" && metadataB.prompts.first?.body == "B 的正文", "简介与正文自动合并")
-for item in try metadataEngineA.incomingV2().filter({ $0.kind == "prompt" && $0.status == "ready" }) { try metadataEngineA.apply(item.id) }
-_ = try metadataEngineA.scanV2()
-for item in try metadataEngineA.incomingV2().filter({ $0.kind == "prompt" && $0.status == "ready" }) { try metadataEngineA.apply(item.id) }
-let metadataGraph = try metadataEngineA.incomingV2().first(where: { $0.kind == "graph" })
-check(metadataGraph?.status == "ready", "简介差异不要求人工确认版本树：\(metadataGraph?.status ?? "nil") \(metadataGraph?.reason ?? "nil") \(metadataGraph?.conflicts ?? [])")
-try metadataEngineA.apply(metadataGraph!.id)
-for _ in 0..<20 {
-    for engine in [metadataEngineA, metadataEngineB] {
-        _ = try engine.scanV2()
-        for _ in 0..<10 {
-            let incoming = try engine.incomingV2()
-            check(!incoming.contains(where: { $0.status == "conflict" || $0.status == "error" }), "独立简介和版本变化不需人工确认")
-            guard let ready = incoming.first(where: { $0.status == "ready" }) else { break }
-            try engine.apply(ready.id)
-        }
-    }
-}
-for (engine, store, promptID) in [(metadataEngineA, metadataA, metadataPromptA), (metadataEngineB, metadataB, metadataPromptB)] {
-    let result = try engine.scanV2()
-    check(result.sent == 0, "独立简介和版本变化已收敛")
-    check(store.prompts.first?.summary == "A 的简介" && store.prompts.first?.body == "B 的正文", "两端保留简介和正文")
-    try store.loadRevisions(for: promptID)
-    check(store.revisions.count == 2, "两端保留两个版本")
-}
-
-let sequenceDir = dir.appendingPathComponent("sync-v2-sequence", isDirectory: true)
-try FileManager.default.createDirectory(at: sequenceDir, withIntermediateDirectories: true)
-let sequenceA = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-sequence-a.sqlite"))
-let sequenceB = try LibraryStore(databaseURL: dir.appendingPathComponent("v2-sequence-b.sqlite"))
-let sequenceEngineA = SyncEngine(store: sequenceA), sequenceEngineB = SyncEngine(store: sequenceB)
-_ = try sequenceEngineA.configure(kind: "cloud", path: sequenceDir.path)
-_ = try sequenceEngineB.configure(kind: "cloud", path: sequenceDir.path)
-let sequencePrompt = try sequenceA.createDraftPrompt(folderID: nil)
-for number in 1...2 {
-    _ = try sequenceA.saveDraft(promptID: sequencePrompt, title: "顺序测试", body: "第 \(number) 版", tags: "")
-    _ = try sequenceA.commit(promptID: sequencePrompt, versionName: "v\(number)", note: "")
-    _ = try sequenceEngineA.scanV2()
-}
-_ = try sequenceEngineB.scanV2()
-for item in try sequenceEngineB.incomingV2().filter({ $0.kind == "prompt" && $0.status == "ready" }) { try sequenceEngineB.apply(item.id) }
-let waitingSequence = try sequenceEngineB.incomingV2().filter { $0.kind == "graph" && $0.status == "waiting" }
-check(waitingSequence.count == 1, "后续树事件等待前置事件")
-for _ in 1...3 {
-    let ready = try sequenceEngineB.incomingV2().first { $0.status == "ready" }
-    check(ready != nil, "草稿和版本树事件按依赖顺序可处理")
-    if let ready { try sequenceEngineB.apply(ready.id) }
-}
-try sequenceB.loadRevisions(for: sequenceB.prompts.first!.id)
-check(sequenceB.revisions.count == 2 && sequenceB.branches.count == 1, "连续事件导入后树完整")
-
-let cleanupDir = dir.appendingPathComponent("sync-v3-cleanup", isDirectory: true)
-try FileManager.default.createDirectory(at: cleanupDir, withIntermediateDirectories: true)
-let cleanupA = try LibraryStore(databaseURL: dir.appendingPathComponent("cleanup-a.sqlite"))
-let cleanupB = try LibraryStore(databaseURL: dir.appendingPathComponent("cleanup-b.sqlite"))
-let cleanupEngineA = SyncEngine(store: cleanupA), cleanupEngineB = SyncEngine(store: cleanupB)
-_ = try cleanupEngineA.configure(kind: "cloud", path: cleanupDir.path)
-_ = try cleanupEngineB.configure(kind: "cloud", path: cleanupDir.path)
-let cleanupPrompt = try cleanupA.createDraftPrompt(folderID: nil)
-_ = try cleanupEngineA.scanV2()
-_ = try cleanupEngineB.scanV2()
-for _ in 1...2 {
-    if let ready = try cleanupEngineB.incomingV2().first(where: { $0.status == "ready" }) { try cleanupEngineB.apply(ready.id) }
-}
-for number in 1...3 {
-    _ = try cleanupA.saveDraft(promptID: cleanupPrompt, title: "清理测试", body: "第 \(number) 次", tags: "")
-    _ = try cleanupEngineA.scanV2()
-}
-_ = try cleanupEngineB.scanV2()
-for _ in 1...3 {
-    if let ready = try cleanupEngineB.incomingV2().first(where: { $0.status == "ready" }) { try cleanupEngineB.apply(ready.id) }
-}
-for _ in 1...5 { _ = try cleanupEngineA.scanV2(); _ = try cleanupEngineB.scanV2() }
-let cleanupEvents = cleanupDir.appendingPathComponent("PromptShelfSync/v1/events")
-let remainingEvents = (FileManager.default.enumerator(at: cleanupEvents, includingPropertiesForKeys: nil)?.allObjects ?? [])
-    .compactMap { $0 as? URL }.filter { $0.pathExtension == "json" }
-check(remainingEvents.count == 1, "双端确认后只保留最新草稿事件")
-let cleanupC = try LibraryStore(databaseURL: dir.appendingPathComponent("cleanup-c.sqlite"))
-let cleanupEngineC = SyncEngine(store: cleanupC)
-_ = try cleanupEngineC.configure(kind: "cloud", path: cleanupDir.path)
-_ = try cleanupEngineC.scanV2()
-for _ in 1...2 {
-    if let ready = try cleanupEngineC.incomingV2().first(where: { $0.status == "ready" }) { try cleanupEngineC.apply(ready.id) }
-}
-check(cleanupC.prompts.first?.body == "第 3 次", "新设备可从清理后的检查点恢复")
-
-if let crossRoot = ProcessInfo.processInfo.environment["PROMPTSHELF_CROSS_SYNC_DIR"] {
-    let root = URL(fileURLWithPath: crossRoot, isDirectory: true)
-    let shared = root.appendingPathComponent("transport", isDirectory: true)
-    try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
-    let mode = ProcessInfo.processInfo.environment["PROMPTSHELF_CROSS_SYNC_MODE"]
-    let macStore = try LibraryStore(databaseURL: root.appendingPathComponent("mac.sqlite"),
-                                    seedExampleData: mode == "complex-publish" || mode == "complex-v2-publish")
-    let macEngine = SyncEngine(store: macStore)
-    _ = try macEngine.configure(kind: "cloud", path: shared.path)
-    if mode == "complex-v2-publish" {
-        let weekly = macStore.prompts.first { $0.title == "周报生成" }!
-        try macStore.loadRevisions(for: weekly.id)
-        check(macStore.revisions.count == 15 && macStore.branches.count == 4 && macStore.foldGroups.count == 2,
-              "V2 复杂树测试数据完整")
-        let result = try macEngine.scanV2()
-        check(result.sent == 5, "V2 发布两条提示词版本树")
-    } else if mode == "complex-publish" {
-        let weekly = macStore.prompts.first { $0.title == "周报生成" }!
-        try macStore.loadRevisions(for: weekly.id)
-        check(macStore.revisions.count == 15 && macStore.branches.count == 4 && macStore.foldGroups.count == 2,
-              "复杂树包含 15 个节点、4 条分支和 2 个折叠组")
-        check(macStore.revisions.contains { $0.archived } && macStore.revisions.contains { $0.mergedFromID != nil } &&
-              macStore.revisions.contains { $0.locked }, "复杂树包含灰色、合并和上锁节点")
-        let first = try macEngine.scan()
-        check(first.sent == 3, "复杂树初次发布只产生文件夹和两条提示词变更")
-        let originalFold = macStore.foldGroups.first!
-        try macStore.unfold(originalFold.id, promptID: weekly.id)
-        let unfolded = try macEngine.scan()
-        check(unfolded.sent == 0, "解除折叠只改版本树，不发布草稿变更")
-        try macStore.fold(promptID: weekly.id, ids: [originalFold.firstID, originalFold.lastID])
-        let refolded = try macEngine.scan()
-        check(refolded.sent == 0 && macStore.foldGroups.count == 2, "重新折叠也不发布草稿变更")
-        let choices = macStore.revisions.filter { !$0.archived && !$0.locked && !$0.pending && $0.body != weekly.body }
-        check(choices.count >= 2 && choices.first!.body != choices.last!.body, "复杂树有两个可切换的不同节点")
-        for revision in [choices.first!, choices.last!] {
-            try macStore.checkout(promptID: weekly.id, revisionID: revision.id)
-            let result = try macEngine.scan()
-            check(result.sent == 1, "切换工作节点后只发布最新草稿")
-            check(macStore.revisions.count == 15 && macStore.branches.count == 4 && macStore.foldGroups.count == 2,
-                  "重复发布不改变复杂版本树")
-        }
-        let unchanged = try macEngine.scan()
-        check(unchanged.sent == 0, "复杂树未变化时不重复生成事件")
-    } else if mode == "multi-publish" {
-        let sequential = try macStore.createDraftPrompt(folderID: nil)
-        for number in 1...3 {
-            _ = try macStore.saveDraft(promptID: sequential, title: "逐次发布", body: "第\(number)稿", tags: "")
-            _ = try macStore.commit(promptID: sequential, versionName: "v\(number)", note: "第\(number)次提交")
-            let result = try macEngine.scan()
-            check(result.sent == 1, "逐次提交后每次扫描发布一份变更")
-        }
-        let batched = try macStore.createDraftPrompt(folderID: nil)
-        for number in 1...3 {
-            _ = try macStore.saveDraft(promptID: batched, title: "集中发布", body: "第\(number)稿", tags: "")
-            _ = try macStore.commit(promptID: batched, versionName: "v\(number)", note: "第\(number)次提交")
-        }
-        let result = try macEngine.scan()
-        check(result.sent == 1, "多次提交后只扫描一次发布一份变更")
-        let revisions = try macStore.database.query("SELECT COUNT(*) FROM revisions WHERE prompt_id = ?", [String(sequential)]) { $0.int(0) }.first
-        check(revisions == 3, "发布不删除 Mac 版本树")
-    } else if mode == "multi-conflict" {
-        let sequential = macStore.prompts.first { $0.title == "逐次发布" }!.id
-        _ = try macStore.saveDraft(promptID: sequential, title: "逐次发布", body: "Mac 离线修改", tags: "")
-        _ = try macStore.commit(promptID: sequential, versionName: "v4", note: "Mac 冲突修改")
-        let result = try macEngine.scan()
-        check(result.sent == 1, "Mac 冲突修改发布一份变更")
-        let revisions = try macStore.database.query("SELECT COUNT(*) FROM revisions WHERE prompt_id = ?", [String(sequential)]) { $0.int(0) }.first
-        check(revisions == 4, "再次发布后 Mac 版本树保留四个节点")
-    } else if mode == "verify" {
-        _ = try macEngine.scan()
-        for item in try macEngine.incoming().filter({ $0.kind == "prompt" }) {
-            try macEngine.apply(item.id)
-        }
-        check(macStore.prompts.first?.body == "来自 Go", "Go 变更返回 Mac")
-    } else {
-        let folderID = try macStore.addFolder(name: "跨平台文件夹", parentID: nil)
-        let promptID = try macStore.createDraftPrompt(folderID: folderID)
-        _ = try macStore.saveDraft(promptID: promptID, title: "跨平台提示词", body: "来自 Swift", tags: "sync")
-        _ = try macEngine.scan()
-    }
-}
+check(snapshotVersion == 16, "snapshot keeps schema version")
 
 // MARK: - 导出可读提示词文件
 
@@ -1503,124 +1021,85 @@ check(seeded.prompts.isEmpty, "示例提示词可以全部删除")
 let reopenedSeeded = try LibraryStore(databaseURL: seedURL, seedExampleData: true)
 check(reopenedSeeded.prompts.isEmpty, "删除示例后不再写回")
 
-for alreadyWritten in [false, true] {
-    let name = alreadyWritten ? "after-file" : "before-file"
-    let shared = dir.appendingPathComponent("outbox-\(name)", isDirectory: true)
-    try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
-    let databaseURL = dir.appendingPathComponent("outbox-\(name).sqlite")
-    let eventID = UUID().uuidString.lowercased()
-    let device: String
-    let channelID: String
-    let expectedFile: String
-    do {
-        let local = try LibraryStore(databaseURL: databaseURL)
-        let engine = SyncEngine(store: local)
-        let channel = try engine.configure(kind: "cloud", path: shared.path)
-        channelID = channel.id
-        device = try engine.deviceID()
-        let folder = try local.addFolder(name: "待发布", parentID: nil)
-        let object = UUID().uuidString.lowercased()
-        try local.database.execute("INSERT INTO sync_objects(kind, local_id, object_id) VALUES ('folder', ?, ?)",
-                                   [String(folder), object])
-        let value = try engine.current(kind: "folder", object: object)
-        let event = SyncEvent(version: 1, channel: channelID, device: device, id: eventID,
-                              kind: "folder", object: object, base: nil, data: value, graphBase: nil)
-        let bytes = try JSONEncoder().encode(event)
-        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-        expectedFile = "\(eventID)-\(digest).json"
-        try SyncOutbox(store: local).enqueue(channel: channelID, kind: "folder", object: object,
-                                              id: eventID, bytes: bytes, committedValue: engine.json(value))
-        if alreadyWritten {
-            let events = shared.appendingPathComponent("PromptShelfSync/v1/events/\(device)", isDirectory: true)
-            try FileManager.default.createDirectory(at: events, withIntermediateDirectories: true)
-            try bytes.write(to: events.appendingPathComponent(expectedFile))
-        } else {
-            let blocked = shared.appendingPathComponent("PromptShelfSync/v1/events/\(device)")
-            try FileManager.default.createDirectory(at: blocked.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data("offline".utf8).write(to: blocked)
-            do {
-                _ = try SyncOutbox(store: local).flush(channel: channel, kind: "folder")
-                fatalError("阻断的事件目录不应发布成功")
-            } catch { }
-            try FileManager.default.removeItem(at: blocked)
-        }
-    }
-    let restarted = try LibraryStore(databaseURL: databaseURL)
-    let restartedEngine = SyncEngine(store: restarted)
-    let retry = try restartedEngine.scanV2()
-    check(retry.sent == 1, "\(name) 重启重试只发布一次")
-    let repeated = try restartedEngine.scanV2()
-    check(repeated.sent == 0, "\(name) 重复扫描不再发布")
-    let events = shared.appendingPathComponent("PromptShelfSync/v1/events/\(device)", isDirectory: true)
-    let files = try FileManager.default.contentsOfDirectory(atPath: events.path).filter { $0.hasSuffix(".json") }
-    check(files == [expectedFile], "\(name) 保持原事件编号和内容")
-    let pending = try restarted.database.query("SELECT COUNT(*) FROM sync_outbox WHERE channel_id = ?", [channelID]) { $0.int(0) }.first ?? -1
-    check(pending == 0, "\(name) 发布后清空待发送记录")
-}
+let mailboxDir = dir.appendingPathComponent("sync-mailbox", isDirectory: true)
+try FileManager.default.createDirectory(at: mailboxDir, withIntermediateDirectories: true)
+let mailboxA = try LibraryStore(databaseURL: dir.appendingPathComponent("mailbox-a.sqlite"))
+let mailboxB = try LibraryStore(databaseURL: dir.appendingPathComponent("mailbox-b.sqlite"))
+let mailboxEngineA = SyncEngine(store: mailboxA), mailboxEngineB = SyncEngine(store: mailboxB)
+_ = try mailboxEngineA.configure(kind: "cloud", path: mailboxDir.path)
+_ = try mailboxEngineB.configure(kind: "cloud", path: mailboxDir.path)
+let mailboxPrompt = try mailboxA.createDraftPrompt(folderID: nil, defaultTitle: "快照邮箱")
+_ = try mailboxA.commit(promptID: mailboxPrompt, versionName: "v1", note: "")
+_ = try mailboxEngineA.scanV2()
+_ = try mailboxEngineB.scanV2()
+let mailboxRevisionCount = try mailboxB.database.query("SELECT COUNT(*) FROM revisions") { $0.int(0) }.first ?? -1
+check(mailboxB.prompts.count == 1 && mailboxRevisionCount == 1,
+      "整份快照自动导入提示词和版本树")
+_ = try mailboxEngineA.scanV2()
+let mailboxObject = try mailboxEngineA.objectID(kind: "prompt", localID: mailboxPrompt)
+let mailboxSlot = mailboxDir.appendingPathComponent("PromptShelfSync/v3/pending/\(try mailboxEngineA.deviceID())/prompt/\(mailboxObject).json")
+check(!FileManager.default.fileExists(atPath: mailboxSlot.path), "对端应用后清理发送槽")
+_ = try mailboxA.saveDraft(promptID: mailboxPrompt, title: "快照邮箱", body: "第一次", tags: "")
+_ = try mailboxEngineA.scanV2()
+let firstMailboxBytes = try Data(contentsOf: mailboxSlot)
+_ = try mailboxA.saveDraft(promptID: mailboxPrompt, title: "快照邮箱", body: "第二次", tags: "")
+_ = try mailboxEngineA.scanV2()
+let secondMailboxBytes = try Data(contentsOf: mailboxSlot)
+check(secondMailboxBytes != firstMailboxBytes, "连续修改覆盖同一个发送槽")
+_ = try mailboxEngineB.scanV2()
+_ = try mailboxEngineA.scanV2()
+check(mailboxB.prompts.first?.body == "第二次" && !FileManager.default.fileExists(atPath: mailboxSlot.path),
+      "最新快照应用后清理")
+_ = try mailboxA.saveDraft(promptID: mailboxPrompt, title: "快照邮箱", body: "Mac 版本", tags: "")
+_ = try mailboxB.saveDraft(promptID: mailboxB.prompts.first!.id, title: "快照邮箱", body: "Windows 版本", tags: "")
+_ = try mailboxEngineA.scanV2()
+_ = try mailboxEngineB.scanV2()
+_ = try mailboxEngineA.scanV2()
+let mailboxConflicts = try mailboxEngineB.incomingV2()
+check(mailboxConflicts.count == 1 && mailboxConflicts.first?.status == "conflict", "两端分叉只显示一条整份状态冲突")
+try mailboxEngineB.apply("mailbox:prompt:\(mailboxObject)", remoteFields: ["snapshot"])
+for _ in 0..<3 { _ = try mailboxEngineA.scanV2(); _ = try mailboxEngineB.scanV2() }
+check(mailboxA.prompts.first?.body == "Mac 版本" && mailboxB.prompts.first?.body == "Mac 版本",
+      "冲突选择后两端收敛")
+let mailboxRemainingA = try mailboxEngineA.incomingV2(), mailboxRemainingB = try mailboxEngineB.incomingV2()
+check(mailboxRemainingA.isEmpty && mailboxRemainingB.isEmpty,
+      "已解决冲突不会反复出现")
+let mailboxFull = try FullSnapshotSync(store: mailboxA).publish()
+_ = try FullSnapshotSync(store: mailboxB).apply(mailboxFull.id)
+_ = try mailboxEngineA.scanV2()
+_ = try mailboxEngineB.scanV2()
+let mailboxChannelA = try mailboxEngineA.activeChannel()!
+let mailboxChannelB = try mailboxEngineB.activeChannel()!
+check(mailboxEngineA.folderStatus(mailboxChannelA) == .green && mailboxEngineB.folderStatus(mailboxChannelB) == .green,
+      "新版同步在完整快照切换代次后继续可用")
 
-// MARK: - 完整快照覆盖与旧事件隔离
-let fullDir = dir.appendingPathComponent("full-snapshot-test", isDirectory: true)
-try FileManager.default.createDirectory(at: fullDir, withIntermediateDirectories: true)
-let fullA = try LibraryStore(databaseURL: dir.appendingPathComponent("full-a.sqlite"))
-let fullB = try LibraryStore(databaseURL: dir.appendingPathComponent("full-b.sqlite"))
-_ = try SyncEngine(store: fullA).configure(kind: "cloud", path: fullDir.path)
-_ = try SyncEngine(store: fullB).configure(kind: "cloud", path: fullDir.path)
-let fullOldDevice = try SyncEngine(store: fullB).deviceID()
-let fullOld = try fullB.createDraftPrompt(folderID: nil, defaultTitle: "只在本机")
-_ = try fullB.commit(promptID: fullOld, versionName: "v1", note: "")
-_ = try SyncEngine(store: fullB).scanV2()
-let fullPrompt = try fullA.createDraftPrompt(folderID: nil, defaultTitle: "完整快照来源")
-_ = try fullA.commit(promptID: fullPrompt, versionName: "v1", note: "")
-let fullSnapshot = try FullSnapshotSync(store: fullA).publish()
-let listed = try FullSnapshotSync(store: fullB).available()
-check(listed.count == 1 && listed[0].id == fullSnapshot.id, "接收端看到完整快照")
-let fullPending = try FullSnapshotSync(store: fullB).pending()
-check(fullPending?.id == fullSnapshot.id, "完整快照等待本机确认")
-let fullScanBeforeApply = try SyncEngine(store: fullB).scanV2()
-check(fullScanBeforeApply.received == 0, "等待确认时暂停增量接收")
-_ = try FullSnapshotSync(store: fullB).apply(fullSnapshot.id)
-check(fullB.prompts.count == 1 && fullB.prompts[0].title == "完整快照来源", "完整快照替换本机独有内容")
-let fullNewDevice = try SyncEngine(store: fullB).deviceID()
-let fullNewChannel = try SyncEngine(store: fullB).activeChannel()
-check(fullNewDevice == fullOldDevice, "完整快照保留接收设备身份")
-check(fullNewChannel?.epoch == fullSnapshot.id, "完整快照切换事件代次")
-_ = try SyncEngine(store: fullB).scanV2()
-_ = try SyncEngine(store: fullA).scanV2()
-_ = try SyncEngine(store: fullB).scanV2()
-check(fullB.prompts.count == 1, "旧代次事件没有回灌")
-_ = try fullB.createDraftPrompt(folderID: nil, defaultTitle: "快照后的增量")
-_ = try SyncEngine(store: fullB).scanV2()
-_ = try SyncEngine(store: fullA).scanV2()
-for _ in 0..<10 {
-    guard let ready = try SyncEngine(store: fullA).incomingV2().first(where: { $0.status == "ready" }) else { break }
-    try SyncEngine(store: fullA).apply(ready.id)
-}
-check(fullA.prompts.count == 2, "完整快照之后仍能接收增量变更")
-let corruptFile = fullDir.appendingPathComponent("PromptShelfSync/full/\(fullSnapshot.device)/\(fullSnapshot.id)/prompts.sqlite")
-var corrupted = try Data(contentsOf: corruptFile)
-corrupted[corrupted.count - 1] ^= 1
-try corrupted.write(to: corruptFile)
-let beforeCorruptApply = fullB.prompts.map(\.title)
-check((try? FullSnapshotSync(store: fullB).apply(fullSnapshot.id)) == nil, "同尺寸损坏快照被拒绝")
-check(fullB.prompts.map(\.title) == beforeCorruptApply, "损坏快照不改动本机内容")
-
-if let crossRoot = ProcessInfo.processInfo.environment["PROMPTSHELF_FULL_CROSS_ROOT"] {
+if let crossRoot = ProcessInfo.processInfo.environment["PROMPTSHELF_MAILBOX_CROSS_ROOT"] {
+    let mode = ProcessInfo.processInfo.environment["PROMPTSHELF_MAILBOX_CROSS_MODE"] ?? ""
     let root = URL(fileURLWithPath: crossRoot, isDirectory: true)
     let shared = root.appendingPathComponent("shared", isDirectory: true)
     try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
-    if ProcessInfo.processInfo.environment["PROMPTSHELF_FULL_CROSS_APPLY"] == "1" {
-        let receiver = try LibraryStore(databaseURL: root.appendingPathComponent("mac-receiver.sqlite"))
-        _ = try SyncEngine(store: receiver).configure(kind: "cloud", path: shared.path)
-        let snapshots = try FullSnapshotSync(store: receiver).available()
-        guard let latest = snapshots.first else { fatalError("Go 完整快照未到达") }
-        _ = try FullSnapshotSync(store: receiver).apply(latest.id)
-        check(receiver.prompts.contains(where: { $0.title == "Go完整快照" }), "Mac 接收 Go 完整快照")
-    } else {
-        let sender = try LibraryStore(databaseURL: root.appendingPathComponent("mac-sender.sqlite"))
-        _ = try SyncEngine(store: sender).configure(kind: "cloud", path: shared.path)
-        let id = try sender.createDraftPrompt(folderID: nil, defaultTitle: "Swift完整快照")
-        _ = try sender.commit(promptID: id, versionName: "v1", note: "")
-        _ = try FullSnapshotSync(store: sender).publish()
+    let crossStore = try LibraryStore(databaseURL: root.appendingPathComponent("mac.sqlite"))
+    let crossEngine = SyncEngine(store: crossStore)
+    _ = try crossEngine.configure(kind: "cloud", path: shared.path)
+    switch mode {
+    case "swift-send":
+        let id = try crossStore.createDraftPrompt(folderID: nil, defaultTitle: "Swift 邮箱测试")
+        _ = try crossStore.saveDraft(promptID: id, title: "Swift 邮箱测试", body: "来自 Swift 的完整正文", tags: "跨端")
+        _ = try crossStore.commit(promptID: id, versionName: "Swift v1", note: "")
+        _ = try crossEngine.scanV2()
+    case "swift-receive":
+        _ = try crossEngine.scanV2()
+        let count = try crossStore.database.query("SELECT COUNT(*) FROM revisions") { $0.int(0) }.first ?? 0
+        check(crossStore.prompts.count == 1 && crossStore.prompts[0].body == "来自 Go 的完整正文" && count == 1,
+              "Swift 接收 Go 邮箱快照和版本树")
+    case "swift-ack":
+        _ = try crossEngine.scanV2()
+        let device = try crossEngine.deviceID()
+        let pending = shared.appendingPathComponent("PromptShelfSync/v3/pending/\(device)/prompt")
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: pending.path)) ?? []
+        check(files.filter { $0.hasSuffix(".json") }.isEmpty, "Swift 收到 Go 回执后删除发送槽")
+    default:
+        fatalError("无效的跨端邮箱测试模式：\(mode)")
     }
 }
 
