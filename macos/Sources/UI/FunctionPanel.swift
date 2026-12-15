@@ -53,6 +53,7 @@ enum FunctionPanelMetrics {
 private struct SyncStatusIcon: View {
     let status: SyncFolderStatus?
     let hasAttention: Bool
+    let defaultColor: Color
 
     var body: some View {
         Image(systemName: "wifi")
@@ -72,7 +73,7 @@ private struct SyncStatusIcon: View {
         case .green: .green
         case .yellow: .yellow
         case .red: .red
-        case nil: .secondary
+        case nil: defaultColor
         }
     }
 }
@@ -165,7 +166,8 @@ struct FunctionPanelView: View {
         let windowed = model.isFunctionPageWindowed(page)
         return HStack(spacing: 4) {
             if page == .sync {
-                SyncStatusIcon(status: model.syncStatus, hasAttention: model.syncHasAttention)
+                SyncStatusIcon(status: model.syncStatus, hasAttention: model.syncHasAttention,
+                               defaultColor: active ? accent : .primary)
             } else {
                 Image(systemName: page.systemImage)
             }
@@ -227,7 +229,8 @@ struct FunctionPanelView: View {
                 let windowed = model.isFunctionPageWindowed(page)
                 Group {
                     if page == .sync {
-                        SyncStatusIcon(status: model.syncStatus, hasAttention: model.syncHasAttention)
+                        SyncStatusIcon(status: model.syncStatus, hasAttention: model.syncHasAttention,
+                                       defaultColor: active ? accent : .primary)
                     } else {
                         Image(systemName: page.systemImage)
                     }
@@ -316,7 +319,8 @@ struct FunctionWorkspaceChooser: View {
         return HStack(spacing: 10) {
             Group {
                 if page == .sync {
-                    SyncStatusIcon(status: model.syncStatus, hasAttention: model.syncHasAttention)
+                    SyncStatusIcon(status: model.syncStatus, hasAttention: model.syncHasAttention,
+                                   defaultColor: active ? accent : .primary)
                 } else {
                     Image(systemName: page.systemImage)
                 }

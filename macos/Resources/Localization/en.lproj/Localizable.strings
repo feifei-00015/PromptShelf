@@ -24,6 +24,7 @@
 "上传全部提示词" = "Upload all prompts";
 "上传全部提示词？" = "Upload all prompts?";
 "上传完整快照" = "Upload full snapshot";
+"上传提示词" = "Upload prompts";
 "下载全部提示词" = "Download All Prompts";
 "下载失败：%@" = "Download failed: %@";
 "下载提示词文件" = "Download Prompt Files";
@@ -101,9 +102,11 @@
 "合并会在目标分支末端新建一个节点，复制来源节点的标题、正文、占位符与备注，并用虚线连接来源节点。新节点会按目标分支与来源分支各占一半颜色。" = "Merging adds a node at the target branch tip that copies the source node's title, body, placeholders, and note, and links back to the source with a dashed line. The new node is colored half in the target branch color and half in the source branch color.";
 "合并分支" = "Merge Branch";
 "合并到" = "Merge into";
+"同步已关闭" = "Sync is off";
 "同步快照无法处理" = "Could not process sync snapshot";
 "同步文件夹响应缓慢，正在等待本次检查结束" = "Sync folder is responding slowly; waiting for the current check to finish";
 "向下滚动查看全部" = "Scroll down to see all";
+"启动同步" = "Enable sync";
 "启用快捷球" = "Enable Quick Ball";
 "回到主线" = "Back to mainline";
 "回到工作台添加或填入模块后再生成预览。" = "Add or fill modules in the workbench, then generate a preview.";
@@ -206,6 +209,7 @@
 "把修改暂存到这个虚节点" = "Stage changes into this pending node";
 "把多个提示词模块拼接起来" = "Combine several prompt modules";
 "把这个节点的内容并入其他分支" = "Merge this node's content into another branch";
+"抓取远端提示词" = "Fetch remote prompts";
 "折叠中间 %lld 个节点" = "Fold %lld Node(s) in Between";
 "折叠了 %lld 个版本" = "%lld versions folded";
 "折叠右侧功能区" = "Collapse side panel";
@@ -289,11 +293,13 @@
 "暂存节点不能合并，请先提交" = "Pending nodes cannot be merged. Commit first.";
 "暂存节点不能移除，请放弃暂存" = "Pending nodes cannot be removed. Discard the pending changes first.";
 "暂存节点不能重命名，提交时再填写版本名" = "Pending nodes cannot be renamed. Enter a version name when committing.";
+"暂无" = "None yet";
 "暂无标签" = "No tags";
 "暂无简介" = "No summary";
 "暂无需要处理" = "Nothing needs attention";
 "更多操作" = "More Actions";
 "替换内容" = "Replacement";
+"最近完整快照" = "Latest full snapshot";
 "有可用完整快照，请确认是否覆盖本机。" = "A full snapshot is available. Confirm whether to replace this library.";
 "有未暂存修改" = "Unstaged changes";
 "未分类" = "Uncategorized";

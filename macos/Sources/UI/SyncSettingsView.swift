@@ -15,9 +15,15 @@ struct SyncSettingsView: View {
     @State private var confirmApply = false
     @State private var confirmMailboxRemote = false
     @State private var mailboxRemoteItem: SyncIncoming?
+    @State private var pendingExpanded = false
+    @State private var localDeviceID = ""
 
     private var engine: SyncEngine { SyncEngine(store: model.store) }
     private var actionableItems: [SyncIncoming] { items.filter { $0.status == "conflict" || $0.status == "error" } }
+    private var remoteSnapshot: FullSnapshotInfo? {
+        guard !localDeviceID.isEmpty else { return nil }
+        return snapshots.first { $0.device != localDeviceID }
+    }
 
     var body: some View {
         ScrollView {
@@ -33,19 +39,27 @@ struct SyncSettingsView: View {
                             providerLogo("iCloud Drive", icon: "SyncICloud")
                             providerLogo("Syncthing", icon: "SyncSyncthing")
                         }
+                        Toggle("启动同步", isOn: Binding(get: { model.syncEnabled }, set: { enabled in
+                            model.setSyncEnabled(enabled)
+                            if enabled { try? refresh() }
+                            else { snapshots = []; items = []; notice = ""; message = "" }
+                        }))
+                            .font(.callout.weight(.semibold))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
                         HStack(spacing: 8) {
                             Button("选择文件夹…") { chooseDirectory() }
-                                .disabled(configuring)
+                                .disabled(!model.syncEnabled || configuring)
                             Button("立即检查") { model.retrySyncNow() }
-                                .disabled(active == nil || configuring)
+                                .disabled(!model.syncEnabled || active == nil || configuring)
                                 .help("检查已保存的本机变更和已到达共享目录的远端变更；传输由同步软件负责")
                         }
                         HStack(spacing: 8) {
                             Text(path.isEmpty ? "尚未选择目录" : path)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .help(path)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Circle()
@@ -55,14 +69,14 @@ struct SyncSettingsView: View {
                                 .accessibilityLabel(statusText)
                         }
                         HStack(spacing: 8) {
-                            Button("全量同步到本机") { confirmApply = true }
-                                .disabled(snapshots.isEmpty || configuring)
-                            Button("上传全部提示词") { confirmUpload = true }
-                                .disabled(active == nil || configuring)
+                            Button("上传提示词") { confirmUpload = true }
+                                .disabled(!model.syncEnabled || active == nil || configuring)
+                            Button("抓取远端提示词") { confirmApply = true }
+                                .disabled(!model.syncEnabled || remoteSnapshot == nil || configuring)
                         }
-                        if let latest = snapshots.first {
-                            Text(snapshotLabel(latest)).font(.caption).foregroundStyle(.secondary)
-                        }
+                        Text(AppLocalization.string("最近完整快照") + "：" +
+                             (snapshots.first.map(snapshotLabel) ?? AppLocalization.string("暂无")))
+                            .font(.caption).foregroundStyle(.secondary)
                         if model.syncPendingSnapshot != nil {
                             Text("有可用完整快照，请确认是否覆盖本机。")
                                 .font(.caption).foregroundStyle(.orange)
@@ -71,9 +85,9 @@ struct SyncSettingsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } label: {
-                    Text("同步文件夹").font(.system(size: 22, weight: .semibold))
+                    Text("同步文件夹").font(.callout.weight(.semibold))
                 }
-                GroupBox {
+                DisclosureGroup(isExpanded: $pendingExpanded) {
                     VStack(alignment: .leading, spacing: 8) {
                         if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.red) }
                         if let syncMessage = model.syncMessage {
@@ -87,16 +101,25 @@ struct SyncSettingsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } label: {
-                    Text("待处理与异常").font(.system(size: 22, weight: .semibold))
+                    HStack {
+                        Text("待处理与异常").font(.callout.weight(.semibold))
+                        if !actionableItems.isEmpty || !message.isEmpty || model.syncMessage != nil {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .foregroundStyle(.red)
+                                .accessibilityLabel("有待处理的同步异常")
+                        }
+                    }
                 }
+                .padding(10)
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { try? refresh() }
-        .onReceive(model.$syncIncoming) { items = $0 }
+        .onReceive(model.$syncIncoming) { items = model.syncEnabled ? $0 : [] }
         .onReceive(model.$syncPendingSnapshot) { pending in
-            if let pending, snapshots.first?.id != pending.id { snapshots = [pending] }
+            if model.syncEnabled, let pending, snapshots.first?.id != pending.id { snapshots = [pending] }
         }
         .confirmationDialog("上传全部提示词？", isPresented: $confirmUpload, titleVisibility: .visible) {
             Button("上传完整快照") {
@@ -112,14 +135,14 @@ struct SyncSettingsView: View {
         .confirmationDialog("用完整快照覆盖本机？", isPresented: $confirmApply, titleVisibility: .visible) {
             Button("覆盖本机", role: .destructive) {
                 perform {
-                    guard let latest = snapshots.first else { return }
+                    guard let latest = remoteSnapshot else { return }
                     _ = try model.applyFullSnapshot(latest.id)
                     notice = AppLocalization.string("本机已与最新完整快照对齐。")
                     try refresh()
                 }
             }
         } message: {
-            if let item = snapshots.first {
+            if let item = remoteSnapshot {
                 Text(snapshotLabel(item) + "。" + AppLocalization.format("将以 %@ 上传的 %lld 条提示词和 %lld 个版本覆盖本机全部内容。本机独有内容会删除，应用内无法撤销。",
                                                                item.name.isEmpty ? String(item.device.prefix(8)) : item.name, item.prompts, item.revisions))
             }
@@ -157,6 +180,7 @@ struct SyncSettingsView: View {
     }
 
     private var displayedStatus: SyncFolderStatus? {
+        guard model.syncEnabled else { return nil }
         guard !path.isEmpty else { return nil }
         if failedPath { return .red }
         if active?.path == path { return model.syncStatus }
@@ -173,7 +197,8 @@ struct SyncSettingsView: View {
     }
 
     private var statusText: String {
-        switch displayedStatus {
+        if !model.syncEnabled { return "同步已关闭" }
+        return switch displayedStatus {
         case .green: "本机目录可读写，同步检查正常；未验证远端状态"
         case .yellow: "目录可访问，同步尚未就绪"
         case .red: "同步目录或协议无效"
@@ -318,8 +343,9 @@ struct SyncSettingsView: View {
     private func refresh() throws {
         active = try engine.activeChannel()
         path = active?.path ?? ""
-        items = model.syncIncoming
-        snapshots = try FullSnapshotSync(store: model.store).available()
+        localDeviceID = active == nil ? "" : try engine.deviceID()
+        items = model.syncEnabled ? model.syncIncoming : []
+        snapshots = model.syncEnabled ? try FullSnapshotSync(store: model.store).available() : []
     }
 
     private func perform(_ body: () throws -> Void) {

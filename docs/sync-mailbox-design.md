@@ -20,7 +20,7 @@ PromptShelfSync/v3/                    # 未使用完整快照代次时
   receipts/<receiver-device>/<sender-device>/<kind>/<object-uuid>.json
 ```
 
-使用“上传全部提示词”切换代次后，同样的布局位于 `PromptShelfSync/epochs/<代次>/v3/`。
+使用“上传提示词”切换代次后，同样的布局位于 `PromptShelfSync/epochs/<代次>/v3/`。
 
 各设备只写自己的 `pending/<device>` 和 `receipts/<device>`。写文件先写同目录临时文件再原子替换。`pending` 可包含 `prompt` 和 `folder` 两种对象；提示词包含草稿、元数据、完整版本树、各节点与分支的稳定 UUID。删除业务对象用一个待确认的墓碑快照。
 

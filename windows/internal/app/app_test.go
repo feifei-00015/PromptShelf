@@ -76,8 +76,12 @@ func TestBusySyncScanLeavesAppResponsive(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("busy scan blocked the caller")
 	}
-	if _, err := service.SyncStatus(); err != nil {
+	result, err := service.SyncStatus()
+	if err != nil {
 		t.Fatalf("status blocked by a scan: %v", err)
+	}
+	if result.Device == "" {
+		t.Fatal("sync status must identify this device so the UI can select a remote snapshot")
 	}
 }
 

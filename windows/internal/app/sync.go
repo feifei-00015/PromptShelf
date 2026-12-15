@@ -53,6 +53,7 @@ func (s *Service) SyncApplyFull(id string) (store.FullSnapshot, error) {
 type SyncStatusResult struct {
 	Channels        []store.SyncChannel  `json:"channels"`
 	Active          *store.SyncChannel   `json:"active"`
+	Device          string               `json:"device"`
 	Incoming        []store.SyncIncoming `json:"incoming"`
 	Health          string               `json:"health"`
 	PendingSnapshot *store.FullSnapshot  `json:"pendingSnapshot,omitempty"`
@@ -82,6 +83,10 @@ func syncStatusForStore(current *store.Store) (SyncStatusResult, error) {
 		return result, err
 	}
 	result.Active, err = current.ActiveSyncChannel()
+	if err != nil {
+		return result, err
+	}
+	result.Device, err = current.SyncDeviceID()
 	if err != nil {
 		return result, err
 	}

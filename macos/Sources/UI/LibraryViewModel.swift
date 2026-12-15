@@ -99,6 +99,7 @@ final class LibraryViewModel: ObservableObject {
     @Published var renamingPromptID: Int?
     @Published var errorMessage: String?
     @Published var syncMessage: String?
+    @Published var syncEnabled = false
     @Published var syncStatus: SyncFolderStatus?
     @Published var syncHasAttention = false
     @Published var syncIncoming: [SyncIncoming] = []
@@ -138,11 +139,26 @@ final class LibraryViewModel: ObservableObject {
 
     // 右侧功能区：nil 表示显示“选择工作区”页面；折叠后缩成只有图标的竖栏。
     @Published var functionPage: FunctionPanelPage?
-    @Published var functionPanelCollapsed = false {
-        didSet {
-            UserDefaults.standard.set(functionPanelCollapsed,
-                                      forKey: Self.functionPanelCollapsedKey)
+    @Published private var widePanelCollapsed = false
+    @Published private var compactPanelCollapsed: Bool?
+    var compactLayout: Bool { compactPanelCollapsed != nil }
+
+    var functionPanelCollapsed: Bool {
+        get { compactPanelCollapsed ?? widePanelCollapsed }
+        set {
+            if compactLayout {
+                compactPanelCollapsed = newValue
+            } else {
+                widePanelCollapsed = newValue
+                UserDefaults.standard.set(newValue, forKey: Self.functionPanelCollapsedKey)
+            }
         }
+    }
+
+    func updateWindowLayout(width: CGFloat, screenWidth: CGFloat) {
+        let compact = width <= max(980, screenWidth / 2 + 12)
+        guard compact != compactLayout else { return }
+        compactPanelCollapsed = compact ? true : nil
     }
     @Published var detachedFunctionPages: Set<FunctionPanelPage> = []
     /// 曾经以独立窗口打开过的页面。下次单击时继续用窗口打开，并记住上次的位置；
@@ -183,6 +199,7 @@ final class LibraryViewModel: ObservableObject {
     private static let tagPanelHeightKey = "PromptShelf.tagPanelHeight"
     private static let functionPanelCollapsedKey = "PromptShelf.functionPanelCollapsed"
     private static let preferredWindowPagesKey = "PromptShelf.functionPreferredWindows"
+    private static let syncEnabledKey = "PromptShelf.syncEnabled"
     private static let windowFrameKeyPrefix = "PromptShelf.functionWindowFrame."
 
     init(store: LibraryStore) {
@@ -190,12 +207,13 @@ final class LibraryViewModel: ObservableObject {
         self.placeholderPalette = Self.loadPlaceholderPalette()
         self.workbench = (try? store.loadWorkbench()) ?? WorkbenchState()
         self.quickBall = (try? store.loadQuickBall()) ?? QuickBallSettings()
+        self.syncEnabled = UserDefaults.standard.bool(forKey: Self.syncEnabledKey)
         self.expandedFolders = Set(store.folders.map(\.id))
         self.sidebarWidth = Self.savedWidth(Self.sidebarWidthKey, fallback: 200)
         self.historyWidth = Self.savedWidth(Self.historyWidthKey, fallback: FunctionPanelMetrics.defaultPanelWidth)
         self.workbenchPanelWidth = Self.savedWidth(Self.workbenchPanelWidthKey, fallback: FunctionPanelMetrics.defaultPanelWidth)
         self.tagPanelHeight = Self.savedWidth(Self.tagPanelHeightKey, fallback: 150)
-        self.functionPanelCollapsed = UserDefaults.standard.bool(forKey: Self.functionPanelCollapsedKey)
+        self.widePanelCollapsed = UserDefaults.standard.bool(forKey: Self.functionPanelCollapsedKey)
         self.preferredWindowPages = Self.loadPreferredWindowPages()
         // 视图只观察本对象；持久数据变化时转发，避免只改 store 的操作不刷新界面。
         storeCancellable = store.objectWillChange.sink { [weak self] _ in
@@ -652,6 +670,7 @@ final class LibraryViewModel: ObservableObject {
                     }
                 }
             }
+            guard syncEnabled else { return }
             guard let channel = try SyncEngine(store: store).activeChannel() else {
                 syncStatus = nil
                 syncHasAttention = false
@@ -679,17 +698,23 @@ final class LibraryViewModel: ObservableObject {
                         guard let workerChannel = try worker.activeChannel(), workerChannel.id == channel.id else {
                             return SyncWorkResult(status: nil, incoming: [], applied: false, pending: nil)
                         }
+                        guard DispatchQueue.main.sync(execute: { [weak self] in self?.syncEnabled ?? false }) else {
+                            return SyncWorkResult(status: nil, incoming: [], applied: false, pending: nil)
+                        }
                         if let pending = try FullSnapshotSync(store: workerStore).pending() {
                             return SyncWorkResult(status: .yellow, incoming: [], applied: false, pending: pending)
                         }
                         let mayApply = DispatchQueue.main.sync { [weak self] in
-                            self.map { !$0.sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) } ?? false
+                            self.map { $0.syncEnabled && !$0.sessions.contains(where: { $0.hasChanges || $0.metadataChanged }) } ?? false
                         }
                         if !mayApply {
                             return SyncWorkResult(status: worker.folderStatus(workerChannel),
                                                   incoming: try worker.incomingV2(), applied: false, pending: nil)
                         }
                         let scan = try worker.scanV2()
+                        guard DispatchQueue.main.sync(execute: { [weak self] in self?.syncEnabled ?? false }) else {
+                            return SyncWorkResult(status: nil, incoming: [], applied: false, pending: nil)
+                        }
                         guard try worker.activeChannel()?.id == channel.id else {
                             return SyncWorkResult(status: nil, incoming: [], applied: false, pending: nil)
                         }
@@ -718,6 +743,7 @@ final class LibraryViewModel: ObservableObject {
     }
 
     func retrySyncNow() {
+        guard syncEnabled else { return }
         nextSyncAttempt = .distantPast
         if syncRunning {
             syncRetryPending = true
@@ -761,6 +787,7 @@ final class LibraryViewModel: ObservableObject {
 
     private func finishSyncWork(_ result: Result<SyncWorkResult, Error>, channelID: String) {
         syncRunning = false
+        guard syncEnabled else { return }
         if (try? SyncEngine(store: store).activeChannel())?.id != channelID {
             nextSyncAttempt = .distantPast
             syncRetryPending = false
@@ -796,6 +823,22 @@ final class LibraryViewModel: ObservableObject {
         if syncRetryPending {
             syncRetryPending = false
             retrySyncNow()
+        }
+    }
+
+    func setSyncEnabled(_ enabled: Bool) {
+        guard syncEnabled != enabled else { return }
+        syncEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: Self.syncEnabledKey)
+        if enabled {
+            retrySyncNow()
+        } else {
+            syncRetryPending = false
+            syncStatus = nil
+            syncHasAttention = false
+            syncMessage = nil
+            syncIncoming = []
+            syncPendingSnapshot = nil
         }
     }
 
@@ -893,6 +936,20 @@ final class LibraryViewModel: ObservableObject {
         functionPage == .workbench ? workbenchPanelWidth : historyWidth
     }
 
+    func workspaceWidths(for width: CGFloat) -> (sidebar: CGFloat, sidebarLimit: CGFloat, panel: CGFloat, panelLimit: CGFloat) {
+        let rail = FunctionPanelMetrics.collapsedWidth
+        let minimum = functionPage == .workbench ? FunctionPanelMetrics.minWorkbenchWidth
+                                                 : FunctionPanelMetrics.minHistoryWidth
+        // Reserve the editor and both drag handles before allocating the resizable columns.
+        let reserved = compactLayout || functionPanelCollapsed ? rail + 6 : minimum + 12
+        let sidebarLimit = min(460, max(170, width - 384 - reserved))
+        let sidebar = min(sidebarWidth, sidebarLimit)
+        let panelLimit = compactLayout ? min(420, max(minimum, width - sidebar - 6))
+                                       : min(FunctionPanelMetrics.maxWidth, max(minimum, width - sidebar - 396))
+        let panel = functionPanelCollapsed ? rail : min(max(minimum, functionPanelWidth), panelLimit)
+        return (sidebar, sidebarLimit, panel, panelLimit)
+    }
+
     /// 页面当前是否正显示在右侧功能区或独立窗口里。独立窗口打开时按钮也保持高亮。
     func isFunctionPageActive(_ page: FunctionPanelPage) -> Bool {
         functionPage == page || detachedFunctionPages.contains(page)
@@ -914,7 +971,7 @@ final class LibraryViewModel: ObservableObject {
             functionWindows.hide(page)
             return
         }
-        if functionPage == page {
+        if functionPage == page && !functionPanelCollapsed {
             selectFunctionPage(nil)
             return
         }
@@ -992,8 +1049,7 @@ final class LibraryViewModel: ObservableObject {
     func functionPanelScreenRect(for window: NSWindow) -> CGRect? {
         guard let content = window.contentView else { return nil }
         let contentRect = window.convertToScreen(content.convert(content.bounds, to: nil))
-        let width = min(functionPanelCollapsed ? FunctionPanelMetrics.collapsedWidth : functionPanelWidth,
-                        contentRect.width)
+        let width = workspaceWidths(for: contentRect.width).panel
         return CGRect(x: contentRect.maxX - width,
                       y: contentRect.minY,
                       width: width,

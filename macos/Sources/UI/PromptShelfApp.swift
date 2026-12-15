@@ -50,9 +50,10 @@ struct PromptShelfApp: App {
                                                description: Text(LocalizedStringKey(error.localizedDescription)))
                     }
                 }
-                .frame(minWidth: 980, minHeight: 620)
+                .frame(minWidth: 560, minHeight: 290)
             }
         }
+        .defaultSize(width: 1180, height: 760)
         .windowStyle(.titleBar)
         .commands {
             CommandGroup(replacing: .newItem) { }

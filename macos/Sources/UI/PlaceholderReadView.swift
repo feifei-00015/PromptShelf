@@ -66,7 +66,7 @@ struct PlaceholderReadView: NSViewRepresentable {
     }
 }
 
-/// 卡片收起时的两三行预览：保留占位符颜色，但去掉隐藏的 `（cN）` 后缀。
+/// 只读预览保留占位符颜色，但去掉隐藏的 `（cN）` 后缀。
 enum PlaceholderPreviewText {
     static func attributed(_ body: String, styles: [PlaceholderStyle], palette: [String]) -> AttributedString {
         guard !body.isEmpty else { return AttributedString() }

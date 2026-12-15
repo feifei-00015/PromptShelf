@@ -20,24 +20,25 @@ export function renderSyncSettings(): HTMLElement {
   let fullBusy = false;
   let snapshots: FullSnapshot[] = [];
   let notice = '';
+  let pendingExpanded = false;
 
   const refresh = async () => {
     if (refreshing) return;
     refreshing = true;
     try {
       status = await api.syncStatus();
-      snapshots = await api.syncFullSnapshots() ?? [];
+      snapshots = state.syncEnabled ? await api.syncFullSnapshots() ?? [] : [];
       if (initial) draftPath = status.active?.path ?? '';
       initial = false;
       draw();
-      const health = status.active ? (state.syncError && status.health !== 'red' ? 'yellow' : status.health || 'yellow') : null;
-      const attention = status.incoming.some((item) => item.status === 'conflict' || item.status === 'error');
+      const health = state.syncEnabled && status.active ? (state.syncError && status.health !== 'red' ? 'yellow' : status.health || 'yellow') : null;
+      const attention = state.syncEnabled && status.incoming.some((item) => item.status === 'conflict' || item.status === 'error');
       if (state.syncHealth !== health || state.syncAttention !== attention) {
         state.syncHealth = health;
         state.syncAttention = attention;
         notify();
       }
-    } catch (error) { message = errorMessage(error); draw(); }
+    } catch (error) { message = state.syncEnabled ? errorMessage(error) : ''; draw(); }
     finally { refreshing = false; }
   };
 
@@ -79,12 +80,13 @@ export function renderSyncSettings(): HTMLElement {
   };
 
   const draw = () => {
-    const actionable = status?.incoming.filter((item) => item.status === 'conflict' || item.status === 'error') ?? [];
-    const selectedHealth = !draftPath ? '' : failedPath ? 'red'
+    const actionable = state.syncEnabled ? status?.incoming.filter((item) => item.status === 'conflict' || item.status === 'error') ?? [] : [];
+    const remoteSnapshot = snapshots.find((item) => item.device !== status?.device);
+    const selectedHealth = !state.syncEnabled || !draftPath ? '' : failedPath ? 'red'
       : status?.active?.path === draftPath
         ? (state.syncError && status.health !== 'red' ? 'yellow' : status.health)
         : 'yellow';
-    const healthText = selectedHealth === 'green' ? t('本机目录可读写，同步检查正常；未验证远端状态')
+    const healthText = !state.syncEnabled ? t('同步已关闭') : selectedHealth === 'green' ? t('本机目录可读写，同步检查正常；未验证远端状态')
       : selectedHealth === 'yellow' ? t('目录可访问，同步尚未就绪')
         : selectedHealth === 'red' ? t('同步目录或协议无效') : t('尚未选择目录');
     const logos = h('div', { class: 'sync-logos', 'aria-label': t('同步文件夹') },
@@ -98,8 +100,26 @@ export function renderSyncSettings(): HTMLElement {
       h('h2', {}, t('同步文件夹')),
       h('div', { class: 'sync-card' }, logos,
         h('div', { class: 'sync-path' },
+          h('label', { class: 'sync-toggle-row' },
+            h('strong', {}, t('启动同步')),
+            h('input', { type: 'checkbox', role: 'switch', checked: state.syncEnabled, disabled: fullBusy,
+              onchange: (event: Event) => {
+                state.syncEnabled = (event.target as HTMLInputElement).checked;
+                localStorage.setItem('PromptShelf.syncEnabled', String(state.syncEnabled));
+                state.syncHealth = null;
+                state.syncAttention = false;
+                state.syncError = null;
+                message = '';
+                notice = '';
+                snapshots = [];
+                notify();
+                if (state.syncEnabled) {
+                  window.dispatchEvent(new Event('promptshelf:sync-retry'));
+                }
+                void refresh();
+              } })),
           h('div', { class: 'sync-path-actions' },
-            h('button', { type: 'button', onclick: () => void (async () => {
+            h('button', { type: 'button', disabled: !state.syncEnabled, onclick: () => void (async () => {
               try {
                 const chosen = await api.syncChooseDirectory();
                 if (chosen) {
@@ -108,7 +128,7 @@ export function renderSyncSettings(): HTMLElement {
                 }
               } catch (error) { message = errorMessage(error); draw(); }
             })() }, t('选择文件夹…')),
-            h('button', { type: 'button', disabled: !status?.active,
+            h('button', { type: 'button', disabled: !state.syncEnabled || !status?.active,
               title: t('检查已保存的本机变更和已到达共享目录的远端变更；传输由同步软件负责'),
               onclick: () => {
                 window.addEventListener('promptshelf:sync-updated', () => { void refresh(); }, { once: true });
@@ -118,17 +138,7 @@ export function renderSyncSettings(): HTMLElement {
             h('span', { class: 'sync-selected-path', title: draftPath }, draftPath || t('尚未选择目录')),
             h('span', { class: `sync-light ${selectedHealth}`, title: healthText, role: 'img', 'aria-label': healthText })),
           h('div', { class: 'sync-path-actions' },
-            h('button', { type: 'button', disabled: !snapshots.length || fullBusy,
-              onclick: () => void (async () => {
-                const item = snapshots[0];
-                if (!item) return;
-                if (state.panes.length) { message = t('请先关闭所有编辑窗格，再覆盖本机内容'); draw(); return; }
-                const detail = `${snapshotLabel(item)}。${t('将以 %@ 上传的 %lld 条提示词和 %lld 个版本覆盖本机全部内容。本机独有内容会删除，应用内无法撤销。',
-                  item.name || item.device.slice(0, 8), item.prompts, item.revisions)}`;
-                if (!await confirmDialog(t('用完整快照覆盖本机？'), detail, t('覆盖本机'), true)) return;
-                await runFull(() => api.syncApplyFull(item.id), () => t('本机已与最新完整快照对齐。'));
-              })() }, t('全量同步到本机')),
-            h('button', { type: 'button', disabled: !status?.active || fullBusy,
+            h('button', { type: 'button', disabled: !state.syncEnabled || !status?.active || fullBusy,
               onclick: () => void (async () => {
                 if (state.panes.some((pane) => paneHasChanges(pane) || paneMetadataChanged(pane) || pane.saveState === 'saving')) {
                   message = t('请先暂存正在编辑的提示词'); draw(); return;
@@ -137,13 +147,28 @@ export function renderSyncSettings(): HTMLElement {
                   t('将以本机全部提示词和版本树生成完整快照。另一台设备需要确认后才会覆盖。'), t('上传完整快照'))) return;
                 await runFull(() => api.syncPublishFull(),
                   (item) => t('已上传 %lld 条提示词到本机共享文件夹；请在另一台设备确认覆盖。', item.prompts));
-              })() }, t('上传全部提示词'))),
-          ...(snapshots.length ? [h('p', { class: 'muted small' }, snapshotLabel(snapshots[0]))] : []),
-          ...(status?.pendingSnapshot ? [h('p', { class: 'sync-snapshot-notice' },
+              })() }, t('上传提示词')),
+            h('button', { type: 'button', disabled: !state.syncEnabled || !remoteSnapshot || fullBusy,
+              onclick: () => void (async () => {
+                const item = remoteSnapshot;
+                if (!item) return;
+                if (state.panes.length) { message = t('请先关闭所有编辑窗格，再覆盖本机内容'); draw(); return; }
+                const detail = `${snapshotLabel(item)}。${t('将以 %@ 上传的 %lld 条提示词和 %lld 个版本覆盖本机全部内容。本机独有内容会删除，应用内无法撤销。',
+                  item.name || item.device.slice(0, 8), item.prompts, item.revisions)}`;
+                if (!await confirmDialog(t('用完整快照覆盖本机？'), detail, t('覆盖本机'), true)) return;
+                await runFull(() => api.syncApplyFull(item.id), () => t('本机已与最新完整快照对齐。'));
+              })() }, t('抓取远端提示词'))),
+          h('p', { class: 'sync-latest muted small' },
+            snapshots.length ? `${t('最近完整快照')}：${snapshotLabel(snapshots[0])}` : `${t('最近完整快照')}：${t('暂无')}`),
+          ...(state.syncEnabled && status?.pendingSnapshot ? [h('p', { class: 'sync-snapshot-notice' },
             t('有可用完整快照，请确认是否覆盖本机。'))] : []),
           ...(notice ? [h('p', { class: 'muted small' }, notice)] : []))));
-    const pending = h('section', { class: 'sync-section' },
-      h('h2', {}, t('待处理与异常')),
+    const existingPending = root.querySelector<HTMLDetailsElement>('.sync-pending');
+    if (existingPending) pendingExpanded = existingPending.open;
+    const hasIssues = actionable.length > 0 || !!message || !!state.syncError;
+    const pending = h('details', { class: 'sync-pending', open: pendingExpanded },
+      h('summary', {}, h('span', {}, t('待处理与异常')),
+        hasIssues ? h('span', { class: 'sync-pending-alert', role: 'img', 'aria-label': t('有待处理的同步异常') }, '!') : null),
       h('div', { class: 'sync-card sync-incoming-list' },
         ...(message ? [h('p', { class: 'sync-message' }, message)] : []),
         ...(state.syncError ? [h('div', { class: 'sync-error' },
@@ -155,10 +180,24 @@ export function renderSyncSettings(): HTMLElement {
     root.replaceChildren(folder, pending);
   };
 
+  draw();
   void refresh();
+  const onPreferenceChanged = (event: StorageEvent) => {
+    if (event.key !== 'PromptShelf.syncEnabled') return;
+    state.syncEnabled = event.newValue === 'true';
+    snapshots = [];
+    message = '';
+    draw();
+    if (state.syncEnabled) void refresh();
+  };
+  window.addEventListener('storage', onPreferenceChanged);
   const timer = window.setInterval(() => {
-    if (!root.isConnected) { window.clearInterval(timer); return; }
-    void refresh();
+    if (!root.isConnected) {
+      window.clearInterval(timer);
+      window.removeEventListener('storage', onPreferenceChanged);
+      return;
+    }
+    if (state.syncEnabled) void refresh();
   }, 5_000);
   return root;
 }

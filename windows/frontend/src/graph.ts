@@ -47,7 +47,7 @@ export function renderVersionTree(pane: PaneState): HTMLElement {
   const laneOf = new Map<string, number>();
   branches.forEach((branch, index) => laneOf.set(branch.id, index));
   const width = Math.max(240, Math.floor(document.querySelector<HTMLElement>(
-    pane.id === 'detached' ? '.detached-body' : '.function-panel')?.clientWidth ??
+    pane.id === 'detached' ? '.detached-body' : '.panel-host')?.clientWidth ??
     (pane.id === 'detached' ? window.innerWidth : state.right.width)) - 1);
   const laneGap = branches.length < 2 ? 0 : Math.min(72,
     Math.max(12, (width - START_X - 44) / (branches.length - 1)));

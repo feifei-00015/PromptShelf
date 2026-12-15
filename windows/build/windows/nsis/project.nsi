@@ -82,6 +82,14 @@ ShowInstDetails show # This will always show the installation details.
 
 Function .onInit
    !insertmacro wails.checkArchitecture
+   SetRegView 64
+   !if "${WAILS_INSTALL_SCOPE}" == "user"
+       ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
+   !else
+       ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
+   !endif
+   StrCmp $0 "" +2
+   StrCpy $INSTDIR $0
 FunctionEnd
 
 Section
@@ -100,14 +108,27 @@ Section
     !insertmacro wails.associateCustomProtocols
     
     !insertmacro wails.writeUninstaller
+    SetRegView 64
+    !if "${WAILS_INSTALL_SCOPE}" == "user"
+        WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+    !else
+        WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+    !endif
 SectionEnd
 
 Section "uninstall" 
     !insertmacro wails.setShellContext
 
-    RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
+    IfFileExists "$INSTDIR\${PRODUCT_EXECUTABLE}" 0 app_closed
+    app_in_use:
+        ClearErrors
+        Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
+        IfErrors 0 app_closed
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "请先退出 PromptShelf，再重试卸载。" IDRETRY app_in_use
+        Abort
+    app_closed:
 
-    RMDir /r $INSTDIR
+    RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
@@ -116,4 +137,6 @@ Section "uninstall"
     !insertmacro wails.unassociateCustomProtocols
 
     !insertmacro wails.deleteUninstaller
+    ; The selected installation directory may also contain user files.
+    RMDir "$INSTDIR"
 SectionEnd

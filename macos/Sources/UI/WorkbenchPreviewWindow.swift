@@ -190,9 +190,7 @@ private struct WorkbenchPreviewView: View {
             let local = NSRange(location: placeholder.range.location - segment.range.location,
                                 length: placeholder.range.length)
             guard let range = attributedRange(local, in: source, attributed: attributed) else { continue }
-            let color = color(hex: placeholder.color)
-            attributed[range].backgroundColor = color.opacity(0.24)
-            attributed[range].foregroundColor = color
+            attributed[range].foregroundColor = color(hex: placeholder.color)
         }
         return attributed
     }

@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime';
 import { api, errorMessage } from './api';
-import { notify, promptByID, saveLayout, state } from './state';
+import { notify, panelCollapsed, promptByID, setPanelCollapsed, state } from './state';
 import { t } from './i18n';
 import type { FunctionPage } from './types';
 import type { PaneState } from './state';
@@ -29,16 +29,30 @@ const PAGE_META: Record<FunctionPage, { icon: string; label: string; hint: strin
   },
 };
 
+// The SVG uses pixel coordinates. Reflow it once dragging settles, including detached trees.
+export function observeTreeWidth(host: HTMLElement, render: () => void): void {
+  let timer = 0;
+  let width = host.clientWidth;
+  new ResizeObserver(() => {
+    if (width === host.clientWidth) return;
+    width = host.clientWidth;
+    window.clearTimeout(timer);
+    if (!host.querySelector('.graph-svg')) return;
+    timer = window.setTimeout(() => {
+      if (host.querySelector('.graph-svg')) render();
+    }, 100);
+  }).observe(host);
+}
+
 export function renderFunctionPanel(): HTMLElement {
-  const collapsed = state.right.collapsed;
+  const collapsed = panelCollapsed();
   const panel = h('aside', { class: `function-panel${collapsed ? ' collapsed' : ''}` });
   if (collapsed) {
     const rail = h('div', { class: 'panel-rail' });
     rail.appendChild(h('button', {
       class: 'rail-button', title: t('展开功能区'),
       onclick: () => {
-        state.right.collapsed = false;
-        void saveLayout({ functionPanelCollapsed: false });
+        setPanelCollapsed(false);
         notify();
       },
     }, icon('expand', 18)));
@@ -72,8 +86,7 @@ export function renderFunctionPanel(): HTMLElement {
     h('button', {
       class: 'icon-btn subtle', title: t('折叠功能区'),
       onclick: () => {
-        state.right.collapsed = true;
-        void saveLayout({ functionPanelCollapsed: true });
+        setPanelCollapsed(true);
         notify();
       },
     }, icon('collapse', 15)));
@@ -138,7 +151,7 @@ function togglePage(page: FunctionPage): void {
     notify();
     return;
   }
-  if (state.right.page === page) {
+  if (state.right.page === page && !panelCollapsed()) {
     state.right.page = null;
     notify();
     return;
@@ -150,7 +163,7 @@ function togglePage(page: FunctionPage): void {
     return;
   }
   state.right.page = page;
-  state.right.collapsed = false;
+  setPanelCollapsed(false);
   if (page === 'sync') resetSyncDraft();
   if (page === 'quickBall') {
     void api.setActivePrompt(state.panes.find((pane) =>
@@ -257,6 +270,7 @@ export function mountDetachedWindow(page: string): void {
     body.replaceChildren(renderVersionTree(pane));
   };
 
+  if (page === 'versionTree') observeTreeWidth(body, render);
   let selectionSerial = 0;
   let selectionSeen = false;
   let selectedPromptID: string | null = null;

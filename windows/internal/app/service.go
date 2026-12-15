@@ -16,7 +16,7 @@ import (
 )
 
 // Version is shown in the settings page and the installer.
-const Version = "1.0.1"
+const Version = "1.0.11"
 
 // Host is the small platform surface the service needs. main_wails implements
 // it with Wails; tests use a fake so the whole service runs headless.

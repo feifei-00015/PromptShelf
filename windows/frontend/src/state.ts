@@ -52,6 +52,7 @@ export interface ExplorerState {
 export interface RightState {
   page: FunctionPage | null;
   collapsed: boolean;
+  compactCollapsed: boolean | null;
   width: number;
   workbenchWidth: number;
   detached: Set<FunctionPage>;
@@ -74,6 +75,7 @@ export interface AppState {
   paletteVersion: number;
   editorContentVersion: number;
   syncError: string | null;
+  syncEnabled: boolean;
   syncHealth: 'green' | 'yellow' | 'red' | null;
   syncAttention: boolean;
 }
@@ -89,7 +91,7 @@ export const state: AppState = {
     selectedTags: new Set(), selectedFolderID: null, selectedPromptID: null,
   },
   right: {
-    page: null, collapsed: false, width: 320, workbenchWidth: 320,
+    page: null, collapsed: false, compactCollapsed: null, width: 320, workbenchWidth: 320,
     detached: new Set(),
   },
   workbench: { cards: [] },
@@ -101,6 +103,7 @@ export const state: AppState = {
   paletteVersion: 0,
   editorContentVersion: 0,
   syncError: null,
+  syncEnabled: localStorage.getItem('PromptShelf.syncEnabled') === 'true',
   syncHealth: null,
   syncAttention: false,
 };
@@ -346,6 +349,21 @@ export async function updatePreferences(patch: Partial<Preferences>): Promise<vo
   }
 }
 
+// Compact windows have a temporary rail state, independent of the saved desktop layout.
+export function panelCollapsed(): boolean {
+  return state.right.compactCollapsed ?? state.right.collapsed;
+}
+
+export function setPanelCollapsed(collapsed: boolean): void {
+  if (panelCollapsed() === collapsed) return;
+  if (state.right.compactCollapsed !== null) {
+    state.right.compactCollapsed = collapsed;
+  } else {
+    state.right.collapsed = collapsed;
+    void saveLayout({ functionPanelCollapsed: collapsed });
+  }
+}
+
 export async function saveLayout(partial: Partial<Preferences['layout']>): Promise<void> {
   if (!state.prefs) return;
   const layout = { ...state.prefs.layout, ...partial };
@@ -428,7 +446,7 @@ export async function openPrompt(promptID: string): Promise<PaneState | undefine
   state.explorer.selectedPromptID = promptID;
   revealFolder(prompt.folderID);
   await loadPaneGraph(pane);
-  if (pane.graph && state.right.page === null && !state.right.collapsed &&
+  if (pane.graph && state.right.page === null && !panelCollapsed() &&
       !state.right.detached.has('versionTree') &&
       !(state.prefs?.preferredWindowPages.includes('versionTree') ?? false)) {
     state.right.page = 'versionTree';

@@ -16,13 +16,13 @@ struct MultiEditorView: View {
             GeometryReader { geometry in
                 let count = max(model.sessions.count, 1)
                 let available = geometry.size.width - CGFloat(count + 1) * gutterWidth
-                let paneWidth = max(360, available / CGFloat(count))
+                let paneWidth = count == 1 ? max(0, available) : max(360, available / CGFloat(count))
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: model.sessions.count > 1) {
                         HStack(spacing: 0) {
                             ForEach(Array(model.sessions.enumerated()), id: \.element.id) { index, session in
                                 EditorDropGutter(model: model, index: index, width: gutterWidth, showsLine: index > 0)
-                                EditorPane(model: model, session: session,
+                                EditorPane(model: model, session: session, shortWindow: geometry.size.height <= 540,
                                            onActivate: {
                                                if model.activeSessionID != session.id { model.activateSession(session) }
                                            },
@@ -31,6 +31,11 @@ struct MultiEditorView: View {
                                     .id(session.id)
                             }
                             EditorDropGutter(model: model, index: model.sessions.count, width: gutterWidth, showsLine: false)
+                        }
+                    }
+                    .onChange(of: geometry.size.width) { _, _ in
+                        if count > 1, let id = model.activeSessionID {
+                            proxy.scrollTo(id, anchor: .center)
                         }
                     }
                     .onChange(of: model.activeSessionID) { _, id in

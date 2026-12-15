@@ -49,8 +49,8 @@ struct PlaceholderSettingsView: View {
             HStack(spacing: 6) {
                 Text("预览：").foregroundStyle(.secondary)
                 Text("【占位符预览】")
-                    .padding(.horizontal, 4).padding(.vertical, 1)
-                    .background(activeColor.opacity(0.3), in: RoundedRectangle(cornerRadius: 4))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(activeColor)
                 Spacer()
                 Text("【占位符预览（c\(model.placeholderActiveIndex)）】")
                     .font(.caption.monospaced())

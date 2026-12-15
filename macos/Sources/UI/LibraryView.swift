@@ -9,23 +9,29 @@ struct LibraryView: View {
             let minPanel = model.functionPage == .workbench
                 ? FunctionPanelMetrics.minWorkbenchWidth
                 : FunctionPanelMetrics.minHistoryWidth
-            let maxPanel = max(minPanel + 40,
-                               min(FunctionPanelMetrics.maxWidth, geometry.size.width - 360))
-            let panelWidth = min(model.functionPanelWidth, maxPanel)
+            let sizes = model.workspaceWidths(for: geometry.size.width)
+            let overlay = model.compactLayout && !model.functionPanelCollapsed
+            let reserved = overlay ? FunctionPanelMetrics.collapsedWidth : sizes.panel
 
             HStack(spacing: 0) {
-                ExplorerPane(model: model).frame(width: model.sidebarWidth)
-                ResizeHandle(width: $model.sidebarWidth, range: 170...460, direction: 1)
+                ExplorerPane(model: model).frame(width: sizes.sidebar)
+                ResizeHandle(width: Binding(get: { sizes.sidebar }, set: { model.sidebarWidth = $0 }),
+                             range: 170...sizes.sidebarLimit, direction: 1)
                 MultiEditorView(model: model)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(nsColor: .textBackgroundColor))
-                if !model.functionPanelCollapsed {
-                    ResizeHandle(width: panelWidthBinding(limit: maxPanel),
-                                 range: minPanel...maxPanel,
+                if !model.functionPanelCollapsed && !overlay {
+                    ResizeHandle(width: panelWidthBinding(limit: sizes.panelLimit),
+                                 range: minPanel...sizes.panelLimit,
                                  direction: -1)
                 }
-                FunctionPanelView(model: model, width: panelWidth)
             }
+            .padding(.trailing, reserved)
+            .overlay(alignment: .trailing) {
+                FunctionPanelView(model: model, width: sizes.panel)
+                    .shadow(color: .black.opacity(overlay ? 0.18 : 0), radius: 8, x: -3)
+            }
+            .background(WindowLayoutObserver(model: model))
             .background(Color(nsColor: .windowBackgroundColor))
             .overlay(alignment: .bottomTrailing) {
                 if model.functionPage == .versionTree,
@@ -120,5 +126,40 @@ struct LibraryView: View {
                 }
             }
         )
+    }
+}
+
+// Use the main library window’s own display, even when a detached window has focus.
+private struct WindowLayoutObserver: NSViewRepresentable {
+    let model: LibraryViewModel
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.model = model
+        return view
+    }
+
+    func updateNSView(_ view: ObserverView, context: Context) {}
+
+    final class ObserverView: NSView {
+        weak var model: LibraryViewModel?
+        private var subscription: AnyCancellable?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            subscription = nil
+            guard let window else { return }
+            let center = NotificationCenter.default
+            subscription = center.publisher(for: NSWindow.didResizeNotification, object: window)
+                .merge(with: center.publisher(for: NSWindow.didChangeScreenNotification, object: window))
+                .map { _ in () }
+                .prepend(())
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self, weak window] in
+                    guard let window else { return }
+                    self?.model?.updateWindowLayout(width: window.frame.width,
+                                                    screenWidth: window.screen?.visibleFrame.width ?? 0)
+                }
+        }
     }
 }

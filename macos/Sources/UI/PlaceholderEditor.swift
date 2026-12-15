@@ -19,7 +19,7 @@ final class TokenTextView: NSTextView {
     private var lastAppliedPalette: [String] = []
     private var lastHiddenSuffixes: Set<Int> = []
 
-    private var baseFont: NSFont { font ?? .monospacedSystemFont(ofSize: 14, weight: .regular) }
+    private lazy var baseFont = font ?? NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
 
     override func becomeFirstResponder() -> Bool {
         let focused = super.becomeFirstResponder()
@@ -75,8 +75,13 @@ final class TokenTextView: NSTextView {
         storage.addAttribute(.font, value: baseFont, range: full)
         storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: full)
         storage.removeAttribute(.placeholderColor, range: full)
+        let tokenFont = NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .semibold)
         for (index, token) in tokens.enumerated() {
-            storage.addAttribute(.placeholderColor, value: colors[index], range: token.range)
+            storage.addAttributes([
+                .placeholderColor: colors[index],
+                .foregroundColor: NSColor(hex: colors[index], fallback: 0xE85D5D),
+                .font: tokenFont
+            ], range: token.range)
             if let suffix = token.suffixRange, hidden.contains(suffix.location) {
                 storage.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 0.1, weight: .regular), range: suffix)
                 storage.addAttribute(.foregroundColor, value: NSColor.clear, range: suffix)
@@ -110,53 +115,6 @@ final class TokenTextView: NSTextView {
         let range = selectedRange()
         let selected = range.length > 0 ? (string as NSString).substring(with: range) : string
         Clipboard.copy(selected)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        if let layoutManager, let textContainer, let storage = textStorage {
-            for token in PlaceholderSyntax.tokens(in: string) {
-                let glyphs = layoutManager.glyphRange(forCharacterRange: token.range, actualCharacterRange: nil)
-                let textRect = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
-                let hex = (storage.attribute(.placeholderColor, at: token.range.location, effectiveRange: nil) as? String)
-                    ?? palette.first ?? PlaceholderPalette.defaults[0]
-                let color = NSColor(hex: hex, fallback: 0xE85D5D)
-
-                if token.isBlock {
-                    let startsLine = token.range.location == 0
-                        || (string as NSString).character(at: token.range.location - 1) == 10
-                    let rect: NSRect
-                    if startsLine {
-                        rect = NSRect(x: textContainerOrigin.x + 2,
-                                      y: textRect.minY + textContainerOrigin.y - 3,
-                                      width: max(0, textContainer.size.width - 4),
-                                      height: textRect.height + 6)
-                    } else {
-                        rect = NSRect(x: textRect.minX + textContainerOrigin.x - 4,
-                                      y: textRect.minY + textContainerOrigin.y - 3,
-                                      width: textRect.width + 8,
-                                      height: textRect.height + 6)
-                    }
-                    guard rect.intersects(dirtyRect) else { continue }
-                    color.withAlphaComponent(0.10).setFill()
-                    color.withAlphaComponent(0.35).setStroke()
-                    let block = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
-                    block.lineWidth = 0.75
-                    block.fill()
-                    block.stroke()
-                } else {
-                    // 严格贴合字形范围，不向左右或上下扩，避免影响相邻文字。
-                    let rect = NSRect(x: textRect.minX + textContainerOrigin.x,
-                                      y: textRect.minY + textContainerOrigin.y,
-                                      width: textRect.width,
-                                      height: textRect.height)
-                    guard rect.intersects(dirtyRect) else { continue }
-                    color.withAlphaComponent(0.28).setFill()
-                    let pill = NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3)
-                    pill.fill()
-                }
-            }
-        }
-        super.draw(dirtyRect)
     }
 
 }

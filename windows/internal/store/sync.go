@@ -142,6 +142,8 @@ func (s *Store) syncDeviceID() (string, error) {
 	return id, s.db.Exec("INSERT INTO meta(key, value) VALUES ('sync_device_id', ?)", id)
 }
 
+func (s *Store) SyncDeviceID() (string, error) { return s.syncDeviceID() }
+
 func (s *Store) syncObjectID(kind string, localID int64) (string, error) {
 	var id string
 	err := s.db.QueryRow("SELECT object_id FROM sync_objects WHERE kind = ? AND local_id = ?", kind, localID).Scan(&id)

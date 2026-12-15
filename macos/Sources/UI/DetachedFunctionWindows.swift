@@ -137,9 +137,7 @@ final class DetachedFunctionWindowManager: NSObject, NSWindowDelegate {
         window.identifier = NSUserInterfaceItemIdentifier("PromptShelf.FunctionWindow.\(page.rawValue)")
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.contentMinSize = page == .workbench
-            ? NSSize(width: 420, height: 420)
-            : NSSize(width: 330, height: 400)
+        window.contentMinSize = NSSize(width: page == .workbench ? 420 : 330, height: 290)
         window.contentView = NSHostingView(rootView: AppEnvironment {
             DetachedFunctionPageView(model: model, page: page)
         })
@@ -216,7 +214,7 @@ private struct DetachedSyncPage: View {
             Divider()
             SyncSettingsView(model: model)
         }
-        .frame(minWidth: 420, minHeight: 520)
+        .frame(minWidth: 420, minHeight: 290)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }
@@ -254,7 +252,7 @@ private struct DetachedHistoryPage: View {
             Divider()
             FunctionHistoryPage(model: model)
         }
-        .frame(minWidth: 320, minHeight: 380)
+        .frame(minWidth: 320, minHeight: 290)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }
@@ -282,7 +280,7 @@ private struct DetachedQuickBallPage: View {
             QuickBallSettingsView(model: model)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 420, minHeight: 520)
+        .frame(minWidth: 420, minHeight: 290)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }
@@ -312,7 +310,7 @@ private struct DetachedWorkbenchPage: View {
             WorkbenchPanel(model: model)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 420, minHeight: 420)
+        .frame(minWidth: 420, minHeight: 290)
         .sheet(isPresented: detachedSaveSheetBinding) {
             SaveWorkbenchSheet(model: model)
         }

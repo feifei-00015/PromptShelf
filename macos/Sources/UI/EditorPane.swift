@@ -3,6 +3,7 @@ import SwiftUI
 struct EditorPane: View {
     @ObservedObject var model: LibraryViewModel
     @ObservedObject var session: EditorSession
+    let shortWindow: Bool
     let onActivate: () -> Void
     let onClose: () -> Void
     @FocusState private var titleFocused: Bool
@@ -95,11 +96,9 @@ struct EditorPane: View {
                         .help("拖动调整左右顺序")
                 }
                 Spacer(minLength: 6)
-                HStack(spacing: 6) {
-                    if session.selectedRevision != nil {
-                        compareButton
-                    }
-                    actionButtons(prompt)
+                ViewThatFits(in: .horizontal) {
+                    headerActions(prompt)
+                    headerActions(prompt).labelStyle(.iconOnly)
                 }
                 .layoutPriority(1)
             }
@@ -130,7 +129,14 @@ struct EditorPane: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.vertical, shortWindow ? 4 : 8)
+    }
+
+    private func headerActions(_ prompt: Prompt) -> some View {
+        HStack(spacing: 6) {
+            if session.selectedRevision != nil { compareButton }
+            actionButtons(prompt)
+        }
     }
 
     private var compareButton: some View {
@@ -259,7 +265,7 @@ struct EditorPane: View {
     // MARK: - 草稿编辑
 
     private func draftEditor(_ prompt: Prompt) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: shortWindow ? 6 : 12) {
             if let editing = session.selectedRevision ?? session.baseRevision {
                 if editing.pending {
                     Label("虚节点 · 暂存中；提交后才会变为正式节点",
@@ -304,12 +310,21 @@ struct EditorPane: View {
                     if focused { onActivate() }
                 }
 
-            if session.baseRevisionEditable && !session.baseRevisionLocked {
-                if session.tagsEditorVisible { tagEditor }
-                if session.summaryEditorVisible { summaryEditor }
-                if session.authorEditorVisible { authorEditor }
-            } else {
-                previewMetadata
+            if session.tagsEditorVisible || session.summaryEditorVisible || session.authorEditorVisible {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: shortWindow ? 6 : 12) {
+                        if session.baseRevisionEditable && !session.baseRevisionLocked {
+                            if session.tagsEditorVisible { tagEditor }
+                            if session.summaryEditorVisible { summaryEditor }
+                            if session.authorEditorVisible { authorEditor }
+                        } else {
+                            previewMetadata
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: shortWindow ? 62 : 220)
+                .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()
@@ -318,7 +333,8 @@ struct EditorPane: View {
                               text: $session.draftBody,
                               styles: $session.placeholderStyles)
         }
-        .padding(18)
+        .padding(.horizontal, shortWindow ? 10 : 18)
+        .padding(.vertical, shortWindow ? 6 : 18)
         .task(id: prompt.id) {
             if prompt.version == 0 { titleFocused = true }
         }
@@ -376,7 +392,7 @@ struct EditorPane: View {
                 TextEditor(text: $session.summary)
                     .font(.callout.italic())
                     .scrollContentBackground(.hidden)
-                    .frame(height: 92)
+                    .frame(height: shortWindow ? 52 : 92)
                     .padding(.horizontal, 4)
                     .focused($summaryFocused)
                     .onChange(of: summaryFocused) { _, focused in
@@ -418,7 +434,10 @@ struct EditorPane: View {
             if !prompt.tags.isEmpty { Text(prompt.tags).foregroundStyle(.secondary) }
             Divider()
             ScrollView {
-                Text(prompt.body).textSelection(.enabled)
+                Text(PlaceholderPreviewText.attributed(prompt.body,
+                                                       styles: prompt.placeholderStyles,
+                                                       palette: model.placeholderPalette))
+                    .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -426,36 +445,39 @@ struct EditorPane: View {
     }
 
     private func revisionPreview(_ revision: Revision) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(revision.title).font(.title2)
-            previewMetadata
-            Text("#\(revision.number)\(revision.versionName.isEmpty ? "" : " · \(revision.versionName)") · \(revision.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption).foregroundStyle(.secondary)
-            if revision.locked {
-                Label("已上锁 · 只读", systemImage: "lock.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            } else if !revision.archived, !session.isBranchTip(revision) {
-                Label("过去节点只读；要修改请先新建分支", systemImage: "lock.doc")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if let sourceID = revision.mergedFromID,
-               let source = session.revisions.first(where: { $0.id == sourceID }) {
-                Label("并入自 \(session.branchName(for: source.branchID)) · v\(source.number)",
-                      systemImage: "arrow.triangle.merge")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if !revision.summary.isEmpty { Text("简要备注：\(revision.summary)").font(.subheadline) }
-            if !revision.details.isEmpty { Text(revision.details).font(.subheadline).textSelection(.enabled) }
-            Divider()
-            ScrollView {
-                Text(revision.body).font(.body.monospaced()).textSelection(.enabled)
+        ScrollView {
+            VStack(alignment: .leading, spacing: shortWindow ? 6 : 12) {
+                Text(revision.title).font(.title2)
+                previewMetadata
+                Text("#\(revision.number)\(revision.versionName.isEmpty ? "" : " · \(revision.versionName)") · \(revision.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption).foregroundStyle(.secondary)
+                if revision.locked {
+                    Label("已上锁 · 只读", systemImage: "lock.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else if !revision.archived, !session.isBranchTip(revision) {
+                    Label("过去节点只读；要修改请先新建分支", systemImage: "lock.doc")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let sourceID = revision.mergedFromID,
+                   let source = session.revisions.first(where: { $0.id == sourceID }) {
+                    Label("并入自 \(session.branchName(for: source.branchID)) · v\(source.number)",
+                          systemImage: "arrow.triangle.merge")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if !revision.summary.isEmpty { Text("简要备注：\(revision.summary)").font(.subheadline) }
+                if !revision.details.isEmpty { Text(revision.details).font(.subheadline).textSelection(.enabled) }
+                Divider()
+                Text(PlaceholderPreviewText.attributed(revision.body,
+                                                       styles: revision.placeholderStyles,
+                                                       palette: model.placeholderPalette))
+                    .font(.body.monospaced()).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(shortWindow ? 10 : 18)
         }
-        .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -505,8 +527,8 @@ struct EditorPane: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .padding(.bottom, 20)
+            .padding(.vertical, shortWindow ? 5 : 10)
+            .padding(.bottom, shortWindow ? 0 : 20)
         }
     }
 

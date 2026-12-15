@@ -1,7 +1,8 @@
 import { Events } from '@wailsio/runtime';
 import { api, errorMessage } from './api';
 import {
-  applyBootstrap, applyPreferences, notify, onChange, promptByID, saveLayout, state, flushAll, flushPane, activePane,
+  applyBootstrap, applyPreferences, notify, onChange, panelCollapsed, promptByID, saveLayout,
+  setPanelCollapsed, state, flushAll, flushPane, activePane,
   paneHasChanges, paneMetadataChanged, saveDraft, copyPaneBody, createPromptNow,
   choosePrompt, revisionInPane, hydratePaneIfNeeded, isPaneEditing,
 } from './state';
@@ -9,7 +10,7 @@ import { t } from './i18n';
 import { h, icon, toast } from './ui';
 import { renderExplorer } from './explorer';
 import { renderEditors, selectRevision } from './editor';
-import { renderFunctionPanel } from './panels';
+import { observeTreeWidth, renderFunctionPanel } from './panels';
 import { openSettings } from './settings';
 import { openFolderDialog, openRenameFolderDialog } from './forms';
 import { openCommitDialog } from './dialogs';
@@ -68,6 +69,7 @@ export function mountApp(): void {
 
     // Editor: rebuild only when the structure changes, so typing keeps focus,
     // caret and IME composition.
+    const previousPane = editorHost.querySelector('.pane-wrap.active');
     const signature = editorSignature();
     if (signature !== lastSignature || !editorHost.firstChild) {
       const scrolls = [...editorHost.querySelectorAll<HTMLElement>('.pane-wrap')].map((wrapper) => ({
@@ -106,9 +108,11 @@ export function mountApp(): void {
       }
     }
     syncActivePane(editorHost);
-
-    panelHost.replaceChildren(renderFunctionPanel());
     applySizes(shell);
+    if (state.panes.length > 1 && previousPane !== editorHost.querySelector('.pane-wrap.active')) {
+      revealActivePane(editorHost);
+    }
+    panelHost.replaceChildren(renderFunctionPanel());
     const pane = activePane();
     const selection = `${pane?.promptID ?? ''}:${pane?.revisionID ?? ''}:${state.right.detached.has('versionTree')}`;
     if (selection !== lastSelection) {
@@ -119,6 +123,17 @@ export function mountApp(): void {
     }
   };
 
+  new ResizeObserver(() => {
+    if (state.panes.length > 1) revealActivePane(editorHost);
+  }).observe(editorHost);
+  window.addEventListener('resize', () => {
+    const wasCollapsed = panelCollapsed();
+    applySizes(shell);
+    if (state.ready && wasCollapsed !== panelCollapsed()) {
+      panelHost.replaceChildren(renderFunctionPanel());
+    }
+  });
+  observeTreeWidth(panelHost, () => panelHost.replaceChildren(renderFunctionPanel()));
   installResizers(shell, sidebarHandle, panelHandle);
   installShortcuts();
   onChange(render);
@@ -150,6 +165,15 @@ export function mountApp(): void {
       window.addEventListener('promptshelf:sync-full-end', () => {
         syncFullRunning = false;
         void autoSyncTick();
+      });
+      window.addEventListener('storage', (event) => {
+        if (event.key !== 'PromptShelf.syncEnabled') return;
+        state.syncEnabled = event.newValue === 'true';
+        state.syncHealth = null;
+        state.syncAttention = false;
+        state.syncError = null;
+        notify();
+        if (state.syncEnabled) void autoSyncTick();
       });
       // Reopen pages that were detached when the app last exited.
       if (!bootstrap.selfTest) {
@@ -221,8 +245,10 @@ async function refreshSyncedPanes(draftPanes: Set<string>): Promise<void> {
 }
 
 function updateSyncIndicator(status: SyncStatus | null, failed = false): void {
-  const health = status?.active ? (status.pendingSnapshot || failed && status.health !== 'red' ? 'yellow' : status.health || 'yellow') : failed ? 'red' : null;
-  const attention = status?.incoming.some((item) => item.status === 'conflict' || item.status === 'error') ?? false;
+  const health = state.syncEnabled
+    ? status?.active ? (status.pendingSnapshot || failed && status.health !== 'red' ? 'yellow' : status.health || 'yellow') : failed ? 'red' : null
+    : null;
+  const attention = state.syncEnabled && (status?.incoming.some((item) => item.status === 'conflict' || item.status === 'error') ?? false);
   if (state.syncHealth !== health || state.syncAttention !== attention) {
     state.syncHealth = health;
     state.syncAttention = attention;
@@ -235,7 +261,7 @@ async function autoSyncTick(): Promise<void> {
   syncRunning = true;
   let current: SyncStatus | null = null;
   const slowTimer = window.setTimeout(() => {
-    if (!syncRunning) return;
+    if (!syncRunning || !state.syncEnabled) return;
     state.syncError = t('同步文件夹响应缓慢，正在等待本次检查结束');
     updateSyncIndicator(current, true);
   }, 10_000);
@@ -246,12 +272,15 @@ async function autoSyncTick(): Promise<void> {
       const editingPanes = editingDraftPanes();
       if (await api.pollExternalChanges()) await refreshSyncedPanes(editingPanes);
     }
+    if (!state.syncEnabled) return;
     current = await api.syncStatus();
+    if (!state.syncEnabled) return;
     updateSyncIndicator(current, state.syncError !== null);
     if (!current.active) { state.syncError = null; syncFailures = 0; nextSyncAttempt = 0; return; }
     if (current.pendingSnapshot) { state.syncError = null; syncFailures = 0; nextSyncAttempt = 0; return; }
     if (state.panes.some((pane) => paneHasChanges(pane) || paneMetadataChanged(pane) || pane.saveState === 'saving')) return;
     const scan = await api.syncScan();
+    if (!state.syncEnabled) return;
     applied = scan.received > 0;
     state.syncError = null;
     syncFailures = 0;
@@ -261,12 +290,14 @@ async function autoSyncTick(): Promise<void> {
     if (state.panes.some((pane) => paneHasChanges(pane) || paneMetadataChanged(pane) || pane.saveState === 'saving')) return;
     draftPanes = editingDraftPanes();
     for (let attempt = 0; attempt < 100; attempt++) {
+      if (!state.syncEnabled) break;
       const item = current.incoming.find((entry) => entry.status === 'ready');
       if (!item) break;
       current = await api.syncApply(item.id, []);
       applied = true;
     }
   } catch (error) {
+    if (!state.syncEnabled) return;
     syncFailures++;
     nextSyncAttempt = Date.now() + [15_000, 30_000, 60_000, 120_000, 300_000][Math.min(syncFailures - 1, 4)];
     state.syncError = errorMessage(error);
@@ -309,16 +340,31 @@ function syncActivePane(host: HTMLElement): void {
   });
 }
 
-function applySizes(shell: HTMLElement): void {
-  const prefs = state.prefs;
-  const sidebar = prefs?.layout.sidebarWidth ?? 240;
-  const page = state.right.page;
-  const width = state.right.collapsed
-    ? 48
-    : page === 'workbench' ? state.right.workbenchWidth : state.right.width;
+function revealActivePane(host: HTMLElement): void {
+  host.querySelector('.pane-wrap.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function applySizes(shell: HTMLElement) {
+  const width = window.innerWidth;
+  const compact = width <= Math.max(980, window.screen.availWidth / 2 + 12);
+  if (compact !== (state.right.compactCollapsed !== null)) {
+    state.right.compactCollapsed = compact ? true : null;
+  }
+  const collapsed = panelCollapsed();
+  const workbench = state.right.page === 'workbench';
+  const minimum = workbench ? 320 : 240;
+  const preferred = workbench ? state.right.workbenchWidth : state.right.width;
+  // Reserve the editor and drag handles before allocating either resizable column.
+  const reserved = compact || collapsed ? 48 + 4 : minimum + 8;
+  const sidebarLimit = Math.max(170, Math.min(430, width - 384 - reserved));
+  const sidebar = Math.min(state.prefs?.layout.sidebarWidth ?? 240, sidebarLimit);
+  const panelLimit = compact ? Math.min(420, width - sidebar - 4) : width - sidebar - 384 - 8;
+  const panel = collapsed ? 48 : Math.min(panelLimit, Math.max(minimum, preferred));
   shell.style.setProperty('--sidebar-width', `${sidebar}px`);
-  shell.style.setProperty('--panel-width', `${width}px`);
-  shell.classList.toggle('panel-collapsed', state.right.collapsed);
+  shell.style.setProperty('--panel-width', `${panel}px`);
+  shell.classList.toggle('panel-collapsed', collapsed);
+  shell.classList.toggle('panel-overlay', compact && !collapsed);
+  return { sidebar, panel };
 }
 
 function installResizers(
@@ -345,7 +391,7 @@ function installResizers(
 
   drag(sidebarHandle, (event) => {
     state.prefs!.layout.sidebarWidth = Math.max(170, Math.min(430, event.clientX));
-    shell.style.setProperty('--sidebar-width', `${state.prefs!.layout.sidebarWidth}px`);
+    state.prefs!.layout.sidebarWidth = applySizes(shell).sidebar;
   }, () => {
     void saveLayout({ sidebarWidth: state.prefs!.layout.sidebarWidth });
   });
@@ -354,10 +400,10 @@ function installResizers(
     const width = Math.max(240, Math.min(900, window.innerWidth - event.clientX));
     if (state.right.page === 'workbench') {
       state.right.workbenchWidth = Math.max(320, width);
-      shell.style.setProperty('--panel-width', `${state.right.workbenchWidth}px`);
+      state.right.workbenchWidth = applySizes(shell).panel;
     } else {
       state.right.width = width;
-      shell.style.setProperty('--panel-width', `${width}px`);
+      state.right.width = applySizes(shell).panel;
     }
   }, () => {
     void saveLayout(state.right.page === 'workbench'
@@ -441,7 +487,7 @@ function subscribeEvents(render: () => void): void {
   });
   Events.On('quickball:open-settings', () => {
     state.right.page = 'quickBall';
-    state.right.collapsed = false;
+    setPanelCollapsed(false);
     render();
   });
   Events.On('library:changed', async (event: { data?: string }) => {
@@ -519,7 +565,7 @@ function renderFatal(message: string): HTMLElement {
 
 export function showWorkspacePage(page: FunctionPage): void {
   state.right.page = page;
-  state.right.collapsed = false;
+  setPanelCollapsed(false);
   notify();
 }
 

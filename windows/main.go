@@ -259,7 +259,7 @@ func (h *wailsHost) OpenPanel(page string, width, height int) error {
 		Width:     width,
 		Height:    height,
 		MinWidth:  320,
-		MinHeight: 420,
+		MinHeight: 300,
 		URL:       "/?window=" + page,
 	})
 	h.mu.Lock()
@@ -332,8 +332,8 @@ func main() {
 		Title:            "PromptShelf",
 		Width:            1180,
 		Height:           760,
-		MinWidth:         860,
-		MinHeight:        560,
+		MinWidth:         560,
+		MinHeight:        300,
 		BackgroundColour: application.NewRGB(24, 26, 31),
 		URL:              "/",
 	})

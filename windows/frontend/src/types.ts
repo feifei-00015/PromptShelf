@@ -273,5 +273,5 @@ export interface SyncIncoming {
   conflicts: string[]; status: string; reason: string; title: string;
   localID?: string; folderID?: string; labels?: Record<string, string>;
 }
-export interface SyncStatus { channels: SyncChannel[]; active: SyncChannel | null; incoming: SyncIncoming[]; health: 'green' | 'yellow' | 'red' | ''; pendingSnapshot?: FullSnapshot }
+export interface SyncStatus { channels: SyncChannel[]; active: SyncChannel | null; device: string; incoming: SyncIncoming[]; health: 'green' | 'yellow' | 'red' | ''; pendingSnapshot?: FullSnapshot }
 export interface SyncScanResult { sent: number; received: number }

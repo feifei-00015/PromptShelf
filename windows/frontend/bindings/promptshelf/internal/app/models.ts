@@ -269,6 +269,7 @@ export interface SyncConfigureRequest {
 export interface SyncStatusResult {
     "channels": store$0.SyncChannel[] | null;
     "active": store$0.SyncChannel | null;
+    "device": string;
     "incoming": store$0.SyncIncoming[] | null;
     "health": string;
     "pendingSnapshot"?: store$0.FullSnapshot | null;

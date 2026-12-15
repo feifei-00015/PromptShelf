@@ -7,6 +7,15 @@ UserDefaults.standard.removeObject(forKey: "PromptShelf.functionPanelCollapsed")
 UserDefaults.standard.removeObject(forKey: "PromptShelf.functionPreferredWindows")
 UserDefaults.standard.removeObject(forKey: "PromptShelf.historyWidth")
 UserDefaults.standard.removeObject(forKey: "PromptShelf.workbenchPanelWidth")
+let previousSyncPreference = UserDefaults.standard.object(forKey: "PromptShelf.syncEnabled")
+UserDefaults.standard.removeObject(forKey: "PromptShelf.syncEnabled")
+defer {
+    if let previousSyncPreference {
+        UserDefaults.standard.set(previousSyncPreference, forKey: "PromptShelf.syncEnabled")
+    } else {
+        UserDefaults.standard.removeObject(forKey: "PromptShelf.syncEnabled")
+    }
+}
 
 func check(_ value: @autoclosure () -> Bool, _ message: String) {
     if !value() { fatalError("FAIL: " + message) }
@@ -63,7 +72,21 @@ check(FunctionPanelMetrics.defaultPanelWidth >= FunctionPanelMetrics.minHistoryW
 model.selectFunctionPage(.workbench)
 check(model.functionPage == .workbench && model.workbenchMode, "选择工作台后右侧切到工作台")
 check(model.functionPanelWidth == model.workbenchPanelWidth, "工作台使用自己的面板宽度")
+model.updateWindowLayout(width: 1140, screenWidth: 2280)
+check(model.functionPanelCollapsed && model.workspaceWidths(for: 1140).panel == 48, "大屏对半分屏只保留图标栏")
+model.toggleFunctionPage(.workbench)
+check(!model.functionPanelCollapsed && model.workbenchMode, "点击当前图标临时展开工作台")
+model.updateWindowLayout(width: 560, screenWidth: 1470)
+let smallLayout = model.workspaceWidths(for: 560)
+check(!model.functionPanelCollapsed && smallLayout.panel + smallLayout.sidebar + 6 <= 560, "同一窄屏模式内拖动不反复收起")
 model.collapseFunctionPanel()
+check(!UserDefaults.standard.bool(forKey: "PromptShelf.functionPanelCollapsed"), "窄屏折叠不改写偏好")
+model.updateWindowLayout(width: 1180, screenWidth: 1470)
+check(!model.functionPanelCollapsed && model.workbenchMode, "恢复宽屏时还原工作台")
+model.collapseFunctionPanel()
+model.updateWindowLayout(width: 720, screenWidth: 1470)
+model.expandFunctionPanel()
+model.updateWindowLayout(width: 1180, screenWidth: 1470)
 check(model.functionPanelCollapsed, "可以折叠右侧功能区")
 check(model.workbenchMode, "折叠不会关闭当前工作台页面")
 model.selectFunctionPage(.versionTree)
@@ -671,6 +694,32 @@ check(model.sessions.count == 2, "点击已打开的提示词只切换活跃窗�
 check(model.activeSession?.promptID == paneB, "已打开提示词不会重复开窗格")
 let focusWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
                            styleMask: [.titled], backing: .buffered, defer: false)
+do {
+    let view = TokenTextView()
+    view.palette = ["#E85D5D", "#5DADE2"]
+    view.string = "前【姓名（c2）】后【多\n行】"
+    view.setSelectedRange(NSRange(location: 0, length: 0))
+    view.applyAppearance()
+    let tokens = PlaceholderSyntax.tokens(in: view.string)
+    let first = tokens[0].range
+    let suffix = tokens[0].suffixRange!
+    func ink(_ index: Int) -> NSColor? {
+        view.textStorage?.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
+    }
+    let blue = NSColor(hex: "#5DADE2")
+    check([first.location, first.location + 1, NSMaxRange(first) - 1].allSatisfy { ink($0) == blue },
+          "占位符左右括号和文字均使用指定前景色")
+    check(ink(0) == .labelColor && ink(NSMaxRange(first)) == .labelColor, "占位符不改变前后正文颜色")
+    check(ink(suffix.location) == .clear, "未编辑时隐藏颜色后缀")
+    check(ink(tokens[1].range.location + 3) == NSColor(hex: "#E85D5D"), "多行占位符使用默认前景色")
+    view.setSelectedRange(NSRange(location: suffix.location, length: 0))
+    view.applyAppearance()
+    check(ink(suffix.location) == blue, "编辑时颜色后缀跟随占位符颜色")
+    view.palette[1] = "#66BB88"
+    view.applyAppearance()
+    check(ink(first.location) == NSColor(hex: "#66BB88"), "调色板变化后更新括号颜色")
+}
+
 let focusContainer = NSView(frame: focusWindow.contentView!.bounds)
 let paneAText = TokenTextView(frame: NSRect(x: 0, y: 0, width: 140, height: 100))
 let paneBText = TokenTextView(frame: NSRect(x: 150, y: 0, width: 140, height: 100))
@@ -793,6 +842,10 @@ try refreshSender.saveDraft(promptID: refreshPromptID, title: "同步编辑器",
 _ = try refreshSender.commit(promptID: refreshPromptID, versionName: "", summary: "初版", details: "")
 _ = try refreshSenderEngine.scanV2()
 let refreshModel = LibraryViewModel(store: refreshReceiver)
+check(!refreshModel.syncEnabled, "同步默认关闭")
+refreshModel.autoSyncTick()
+check(refreshReceiver.prompts.isEmpty && refreshModel.syncStatus == nil, "关闭同步不扫描共享目录")
+refreshModel.setSyncEnabled(true)
 refreshModel.autoSyncTick()
 waitFor { !refreshReceiver.prompts.isEmpty }
 let refreshLocalID = refreshReceiver.prompts.first!.id
@@ -830,6 +883,7 @@ try mailboxSender.saveDraft(promptID: mailboxRefreshID, title: "邮箱编辑器"
 _ = try mailboxSender.commit(promptID: mailboxRefreshID, versionName: "v1", note: "")
 _ = try mailboxSenderEngine.scanV2()
 let mailboxRefreshModel = LibraryViewModel(store: mailboxReceiver)
+mailboxRefreshModel.setSyncEnabled(true)
 mailboxRefreshModel.autoSyncTick()
 waitFor { mailboxReceiver.prompts.count == 1 }
 mailboxRefreshModel.openPrompt(mailboxReceiver.prompts[0].id)
@@ -840,6 +894,9 @@ _ = try mailboxSenderEngine.scanV2()
 mailboxRefreshModel.retrySyncNow()
 waitFor { mailboxRefreshSession.draftBody == "远端新正文" }
 check(mailboxRefreshSession.draftBody == "远端新正文", "邮箱快照接收后当前编辑器原位刷新")
+mailboxRefreshModel.setSyncEnabled(false)
+check(mailboxRefreshModel.syncStatus == nil && !mailboxRefreshModel.syncHasAttention,
+      "关闭同步立即恢复中性状态")
 
 // Mac 与 Go 在 macOS 上可直接打开同一个数据库；另一进程的写入没有同步事件。
 let sharedURL = dir.appendingPathComponent("shared-process.sqlite")
@@ -871,6 +928,7 @@ let failureStore = try LibraryStore(databaseURL: dir.appendingPathComponent("fai
 _ = try SyncEngine(store: failureStore).configure(kind: "cloud", path: missingSyncRoot.path)
 try FileManager.default.removeItem(at: missingSyncRoot)
 let failureModel = LibraryViewModel(store: failureStore)
+failureModel.setSyncEnabled(true)
 let tickStarted = Date()
 failureModel.autoSyncTick()
 check(Date().timeIntervalSince(tickStarted) < 0.5, "同步目录失效时主线程不等待扫描")

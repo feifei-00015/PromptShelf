@@ -1,7 +1,7 @@
 import { api, errorMessage } from './api';
 import {
   activatePane, activePane, closePane, notify, openPrompt, splitPrompt, state, toggleFoldSelection,
-  saveDraft, flushPane, updatePreferences,
+  saveDraft, flushPane, panelCollapsed, setPanelCollapsed, updatePreferences,
 } from './state';
 import { openSettings } from './settings';
 import { QUICK_BALL_COLORS } from './quickball';
@@ -27,6 +27,7 @@ export async function runSelfTest(): Promise<void> {
     check('bootstrap prompts', state.library.prompts.length >= 2, String(state.library.prompts.length));
     const weekly = state.library.prompts.find((prompt) => prompt.title === '周报生成') ?? state.library.prompts[0];
     if (!weekly) throw new Error('no seed prompt');
+    if (panelCollapsed()) setPanelCollapsed(false);
     await openPrompt(weekly.id);
     await waitFor(500);
     const pane = activePane();
@@ -43,6 +44,13 @@ export async function runSelfTest(): Promise<void> {
     check('editor has height', (bodyRect?.height ?? 0) > 180, String(bodyRect?.height));
     check('no horizontal overflow', document.documentElement.scrollWidth <= window.innerWidth + 1,
       `${document.documentElement.scrollWidth}/${window.innerWidth}`);
+    document.querySelector<HTMLButtonElement>('.panel-head .icon-btn')?.click();
+    const rail = rectOf('.function-panel.collapsed');
+    const collapsedEditor = rectOf('.editor-host-shell');
+    check('collapsed rail gives space back to editor', rail?.width === 48 &&
+      collapsedEditor?.right === window.innerWidth - 48);
+    document.querySelector<HTMLButtonElement>('.rail-button')?.click();
+    check('expanded panel restores layout', rectOf('.function-panel')?.width === panelRect?.width);
     const previewRow = document.querySelector<HTMLElement>('.prompt-row');
     previewRow?.dispatchEvent(new MouseEvent('mouseenter'));
     await waitFor(500);
@@ -409,7 +417,7 @@ export async function runSelfTest(): Promise<void> {
 
     // Workbench renders and structural actions round-trip through Go.
     state.right.page = 'workbench';
-    state.right.collapsed = false;
+    setPanelCollapsed(false);
     notify();
     await waitFor(400);
     const initialCards = state.workbench.cards.length;

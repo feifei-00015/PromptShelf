@@ -32,7 +32,7 @@ export function renderExplorer(callbacks: ExplorerCallbacks): HTMLElement {
   // Top chrome
   element.append(
     h('div', { class: 'brand' },
-      h('div', { class: 'brand-mark' }, logoMark()),
+      h('img', { class: 'brand-mark', src: '/promptshelf.png', alt: '', draggable: false }),
       h('div', { class: 'brand-text' },
         h('strong', {}, 'PromptShelf'),
         h('span', {}, t('本地提示词库')))),
@@ -127,18 +127,6 @@ export function renderExplorer(callbacks: ExplorerCallbacks): HTMLElement {
 
   requestAnimationFrame(() => { tree.scrollTop = scrollTop; });
   return element;
-}
-
-function logoMark(): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('width', '22');
-  svg.setAttribute('height', '22');
-  svg.innerHTML = `
-    <rect x="4" y="6" width="24" height="20" rx="5" fill="currentColor" opacity=".16"/>
-    <path d="M9 11h14M9 16h11M9 21h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-    <circle cx="23.5" cy="20.5" r="3.5" fill="currentColor"/>`;
-  return svg;
 }
 
 function actionButton(name: string, label: string, onClick: () => void, active = false): HTMLElement {

@@ -109,7 +109,7 @@ function iconAction(
   label: string, active = false,
 ): HTMLButtonElement {
   return h('button', {
-    class: `icon-btn text-action${active ? ' active' : ''}`, title, type: 'button', disabled,
+    class: `icon-btn text-action${active ? ' active' : ''}`, title, 'aria-label': label, type: 'button', disabled,
     onclick: onClick,
   }, icon(name, 16), h('span', {}, label));
 }
