@@ -8,7 +8,7 @@
 
 <a href="https://feifei-00015.github.io/PromptShelf/"><img src="docs/demo-cover.jpg" width="760" alt="播放 PromptShelf 中文功能演示，时长 2 分 57 秒"></a>
 
-**[▶ 在线看完整演示 · 02:57](https://feifei-00015.github.io/PromptShelf/)**　·　[从 01:57 看定时投递](https://feifei-00015.github.io/PromptShelf/#delivery)　·　[下载 1080p 视频](https://github.com/feifei-00015/PromptShelf/releases/download/v0.1.17/PromptShelf-Demo-zh-CN.mp4)
+**[▶ 在线看完整演示 · 02:57](https://feifei-00015.github.io/PromptShelf/)**　·　[从 01:57 看定时投递](https://feifei-00015.github.io/PromptShelf/#delivery)　·　[1080p 视频文件](https://feifei-00015.github.io/PromptShelf/PromptShelf-Demo-zh-CN.mp4)
 
 [下载最新版](https://github.com/feifei-00015/PromptShelf/releases/tag/v0.1.17) · [定时投递](#定时投递) · [快速开始](#快速开始) · [macOS 使用说明](macos/README.md) · [Windows 使用说明](windows/README.md) · [跨设备同步教程](docs/sync-setup.md) · [更新记录](CHANGELOG.md) · [开发指南](docs/development.md)
 
