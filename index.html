@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PromptShelf · 功能演示</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#141312;color:#faf7f2;font:16px/1.55 system-ui,sans-serif}main{max-width:1060px;margin:auto;padding:3vh 4vw}header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1{font-size:21px;margin:0}a{color:#ffbd62;text-decoration:none}a:hover{text-decoration:underline}video{width:100%;aspect-ratio:16/9;background:black;border-radius:14px;display:block;margin:20px 0}nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px}button{cursor:pointer;color:inherit;font:inherit;font-size:14px;text-align:left;background:#242220;border:1px solid transparent;border-radius:8px;padding:12px}button:hover,button[aria-current=true]{border-color:#eea43d;background:#352b1e}span{color:#ffbd62;margin-right:9px;font-variant-numeric:tabular-nums}footer{margin-top:20px;font-size:14px;color:#bdb8af}</style>
+<main><header><h1>PromptShelf · 功能演示</h1><a href="https://github.com/feifei-00015/PromptShelf">返回 GitHub 项目主页 ↗</a></header>
+<video controls playsinline preload="metadata" poster="demo-cover.jpg" src="PromptShelf-Demo-zh-CN.mp4"></video>
+<nav aria-label="视频章节"></nav>
+<footer>中文配音 · 1080p · 2 分 57 秒<a href="PromptShelf-Demo-zh-CN.mp4" download>下载 MP4 ↓</a></footer></main>
+<script>
+const v=document.querySelector('video'),nav=document.querySelector('nav');
+const chapters=[[0,'开场'],[12,'版本管理'],[45,'模块组合'],[80,'占位符替换'],[96,'快捷球'],[117,'定时投递'],[137,'跨平台同步'],[152.5,'工作区与导出']];
+for(const [t,label] of chapters){const b=document.createElement('button');b.innerHTML='<span>'+new Date(t*1000).toISOString().slice(14,19)+'</span>'+label;b.onclick=()=>{v.currentTime=t;v.play()};nav.append(b)}
+function highlight(){chapters.forEach(([t],i)=>nav.children[i].setAttribute('aria-current',String(v.currentTime>=t&&v.currentTime<(chapters[i+1]?.[0]??Infinity))))}
+v.ontimeupdate=highlight;v.onloadedmetadata=()=>{if(location.hash==='#delivery'){v.currentTime=117;v.play().catch(()=>{})}highlight()};highlight()
+</script></html>
