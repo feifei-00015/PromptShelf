@@ -6,7 +6,11 @@
 
 在 Mac 和 Windows 上管理提示词，保留每一次提交，随时组合和调用。
 
-[快速开始](#快速开始) · [macOS 使用说明](macos/README.md) · [Windows 使用说明](windows/README.md) · [跨设备同步教程](docs/sync-setup.md) · [更新记录](CHANGELOG.md) · [开发指南](docs/development.md)
+<a href="https://feifei-00015.github.io/PromptShelf/"><img src="docs/demo-cover.jpg" width="760" alt="播放 PromptShelf 中文功能演示，时长 2 分 57 秒"></a>
+
+**[▶ 在线看完整演示 · 02:57](https://feifei-00015.github.io/PromptShelf/)**　·　[从 01:57 看定时投递](https://feifei-00015.github.io/PromptShelf/#delivery)　·　[下载 1080p 视频](https://github.com/feifei-00015/PromptShelf/releases/download/v0.1.17/PromptShelf-Demo-zh-CN.mp4)
+
+[下载最新版](https://github.com/feifei-00015/PromptShelf/releases/tag/v0.1.17) · [定时投递](#定时投递) · [快速开始](#快速开始) · [macOS 使用说明](macos/README.md) · [Windows 使用说明](windows/README.md) · [跨设备同步教程](docs/sync-setup.md) · [更新记录](CHANGELOG.md) · [开发指南](docs/development.md)
 
 </div>
 
@@ -15,6 +19,24 @@
 PromptShelf 是一款本地优先的提示词管理器。你可以把聊天记录里反复用到的指令整理成一套自己的提示词库。比如，给同一份周报保留「团队详版」和「管理层摘要」两个分支，比较哪次修改更有效，再把常用的写作要求拿去生成下一份报告。
 
 单机使用无需注册，断网也能编辑、查版本和复制。需要在另一台电脑接着工作时，可以自行开启同步，选择 Syncthing 或网盘传递数据。
+
+## 定时投递
+
+想每天早上收到一份开发日报，或者每隔两小时检查一次构建进度？在右侧打开「定时投递」，一张卡片就能安排好。
+
+1. **写一条提示词。** 直接输入，或从左侧拖入一条已有提示词。可以临时修改，原文保持不变。
+2. **选平台和对话。** 例如把进度检查发到 Codex 的「项目进度」会话，同时让 Antigravity 新建会话。每个平台都能单独指定去向。
+3. **设好时间，确认启用。** 支持仅一次、每天或固定间隔。确认后卡片转为只读，可折叠查看。
+
+<p align="center">
+  <img src="docs/delivery-macos.png" width="900" alt="macOS 定时投递面板，分别设置每两小时检查构建、每天生成日报、单次检查发布清单">
+  <br>
+  <sub>右侧三张任务卡分别演示间隔、每日和单次投递。<a href="https://feifei-00015.github.io/PromptShelf/#delivery">观看操作演示 ↗</a></sub>
+</p>
+
+任务只在设置它的电脑上运行。请保持电脑唤醒、PromptShelf 开启，并按提示完成客户端登录和授权。Codex 任务入队后会继续核对执行结果，无法确认时不会自动重发。
+
+> 定时投递请使用 [macOS 0.1.17 或 Windows 1.0.13 预览版 7 安装包](https://github.com/feifei-00015/PromptShelf/releases/tag/v0.1.17)。当前公开源码尚未包含此功能。
 
 ## 快速开始
 
@@ -25,7 +47,7 @@ PromptShelf 是一款本地优先的提示词管理器。你可以把聊天记�
 
 ## 主要功能
 
-### 轻量安装，本地运行
+### 轻量安装，本地运行（历史版本实测）
 
 | 平台 | 安装包大小 | 运行时 CPU 占用 |
 | --- | ---: | --- |
@@ -62,7 +84,8 @@ Mac 和 Windows 各自保留本地库。首次配对后，PromptShelf 自动识�
 
 | | macOS | Windows |
 | --- | --- | --- |
-| 当前版本 | **0.1.10** | **1.0.11** |
+| 最新安装包 | **0.1.17** | **1.0.13 预览版 7** |
+| 仓库源码 | 0.1.10 | 1.0.11 |
 | 技术栈 | SwiftUI + AppKit + 系统 SQLite3 | Go + Wails v3 + TypeScript + WebView2 |
 | 系统要求 | macOS 14 或更新 | Windows 10 22H2 / Windows 11，x64 |
 | 安装方式 | DMG 拖入「应用程序」 | NSIS 安装包 |
@@ -88,6 +111,7 @@ Mac 和 Windows 各自保留本地库。首次配对后，PromptShelf 自动识�
 | **占位符** | `【名称】`、`【名称（cN）】` 彩色标记，复制时自动剥离；最多 20 种全局颜色 | [macOS](macos/README.md#占位符) · [Windows](windows/README.md#占位符) |
 | **工作台** | 卡片式拼接、编组、换序、生成预览、批量替换占位符、另存为新提示词 | [macOS](macos/README.md#工作台) · [Windows](windows/README.md#工作台) |
 | **快捷球** | 10 个栏位、鼠标旁扇形展开、点选或键盘选择后直接复制 | [macOS](macos/README.md#快捷球) · [Windows](windows/README.md#快捷球) |
+| **定时投递** | 指定平台、对话和发送时间，按任务查看投递状态 | [界面与用法](#定时投递) |
 | **跨端同步** | 共享目录自动同步、完整快照覆盖、冲突待处理面板 | [设置教程](docs/sync-setup.md) · [同步说明](docs/sync.md) |
 
 ## 界面预览
@@ -165,7 +189,7 @@ wails3 package
 - 完整快照会覆盖目标设备的提示词库，覆盖前自动备份为 `prompts.before-full-sync-*.sqlite`。
 - 详细规则、冲突处理和限制见 [同步说明](docs/sync.md)。
 
-## 项目状态
+## 公开源码版本状态
 
 - **macOS 0.1.10**：功能完整，DMG 使用临时签名，尚未经过 Apple 公证。
 - **Windows 1.0.11**：x64 构建与 NSIS 安装包可用，界面已按 macOS 的操作逻辑逐项对齐；输入法、多显示器 / DPI、快捷球透明窗口等仍建议按 [实机验收清单](windows/README.md#实机验收清单) 复验。
